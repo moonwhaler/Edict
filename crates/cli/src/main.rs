@@ -229,7 +229,8 @@ fn tokens_cmd(path: &std::path::Path) -> Result<u8> {
     let kind = if meta.is_dir() { ItemKind::Dir } else { ItemKind::File };
     let root = abs.parent().map(std::path::Path::to_path_buf).unwrap_or_else(|| abs.clone());
     let item = Item::new(abs, root, kind);
-    let tokens = ItemTokens::new(&item);
+    let fs = RealFs;
+    let tokens = ItemTokens::new(&item, &fs);
     let tz = jiff::tz::TimeZone::system();
     let width = TOKENS.iter().map(|t| t.name.len()).max().unwrap_or(0);
     for t in TOKENS {
@@ -304,7 +305,7 @@ fn run(store: &Store, args: RunArgs) -> Result<u8> {
         eprintln!("note: {} hidden entries skipped (use --hidden to include them)", scanned.hidden_skipped);
     }
     let rules = if args.portable { NameRules::Portable } else { NameRules::CurrentOs };
-    let batch = Batch { tz: jiff::tz::TimeZone::system(), params, rules };
+    let batch = Batch { params, rules, ..Default::default() };
     let cands = evaluate(&scanned.items, r, &batch).candidates;
     let policy = match args.on_conflict {
         OnConflict::Fail => ConflictPolicy::Fail,

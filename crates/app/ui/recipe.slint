@@ -1,0 +1,416 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+import { Button, TextField, Toggle, Select, Card, SectionTitle } from "components.slint";
+
+export struct StepCard { kind: string, summary: string, enabled: bool }
+export struct Span { text: string, kind: int }
+// kind: 0 text, 1 switch, 2 choice, 3 number, 4 template
+export struct Field {
+    key: string,
+    kind: int,
+    value: string,
+    checked: bool,
+    choices: [string],
+    current: int,
+    spans: [Span],
+    error: string,
+}
+export struct ParamField { id: string, prompt: string, value: string }
+export struct QuickAction { id: string, title: string, hint: string }
+export struct TokenChip { name: string, value: string }
+
+component TemplateLine inherits HorizontalLayout {
+    in property <[Span]> spans;
+    spacing: 0;
+    alignment: start;
+    for s in root.spans: Text {
+        text: s.text;
+        font-family: "monospace";
+        font-size: Theme.fs-sm;
+        color: s.kind == 1 ? Theme.accent : s.kind == 2 ? Theme.danger : Theme.text-muted;
+        font-weight: s.kind == 1 ? 600 : 400;
+    }
+}
+
+component FieldEditor inherits VerticalLayout {
+    in property <Field> field;
+    in property <[TokenChip]> tokens;
+    callback insert(string, string);
+    callback edited(string, string);
+    callback toggled(string, bool);
+    callback chosen(string, int);
+    spacing: 6px;
+    if root.field.kind != 1: Text { text: Strings.field-label(root.field.key); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
+    if root.field.kind == 0 || root.field.kind == 3 || root.field.kind == 4: TextField {
+        text: root.field.value;
+        mono: root.field.kind == 4;
+        invalid: root.field.error != "";
+        placeholder: root.field.kind == 3 ? "—" : "";
+        edited(t) => { root.edited(root.field.key, t); }
+    }
+    if root.field.kind == 4: TemplateLine { spans: root.field.spans; }
+    if root.field.kind == 4 && root.tokens.length > 0: VerticalLayout {
+        spacing: 4px;
+        Text { text: @tr("Click to insert · values from the selected file"); color: Theme.text-faint; font-size: Theme.fs-sm; }
+        Flickable {
+            height: 64px;
+            content-width: chips.preferred-width;
+            chips := HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for t in root.tokens: Rectangle {
+                    width: tc.preferred-width + 16px;
+                    height: 40px;
+                    border-radius: 6px;
+                    background: tta.has-hover ? Theme.accent-soft : Theme.surface-2;
+                    tc := VerticalLayout {
+                        x: 8px;
+                        alignment: center;
+                        Text { text: "{" + t.name + "}"; font-family: "monospace"; font-size: Theme.fs-sm; color: Theme.accent; }
+                        Text { text: t.value == "" ? "—" : t.value; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; max-width: 180px; }
+                    }
+                    tta := TouchArea { mouse-cursor: pointer; clicked => { root.insert(root.field.key, t.name); } }
+                }
+            }
+        }
+        Text { text: @tr("Filters: |lower |upper |title |trim |replace('a','b') · formats: :02  :%Y-%m-%d · fallback: {{a ?? 'none'}}"); color: Theme.text-faint; font-size: Theme.fs-sm; wrap: word-wrap; }
+    }
+    if root.field.kind == 1: HorizontalLayout {
+        spacing: Theme.s2;
+        Toggle { checked: root.field.checked; label: Strings.field-label(root.field.key); toggled(v) => { root.toggled(root.field.key, v); } }
+        Text { text: Strings.field-label(root.field.key); color: Theme.text; font-size: Theme.fs; vertical-alignment: center; wrap: word-wrap; }
+    }
+    if root.field.kind == 2: Select {
+        values: root.field.choices;
+        current: root.field.current;
+        selected(i) => { root.chosen(root.field.key, i); }
+    }
+    if root.field.error != "": Text { text: root.field.error; color: Theme.danger; font-size: Theme.fs-sm; wrap: word-wrap; }
+}
+
+export component MenuRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> danger;
+    callback clicked;
+    height: 30px;
+    border-radius: 5px;
+    background: ta.has-hover && root.enabled ? Theme.surface-2 : transparent;
+    Text {
+        x: 10px;
+        width: parent.width - 20px;
+        text: root.text;
+        color: !root.enabled ? Theme.text-faint : root.danger ? Theme.danger : Theme.text;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+component StepCardView inherits Rectangle {
+    in property <StepCard> card;
+    in property <int> index;
+    in property <bool> selected;
+    in property <bool> readonly;
+    in property <bool> first;
+    in property <bool> last;
+    callback select();
+    callback toggled(bool);
+    callback move(int);
+    callback remove();
+    callback duplicate();
+    callback save-preset();
+    height: 58px;
+    border-radius: Theme.r-md;
+    background: root.selected ? Theme.accent-soft : ta.has-hover ? Theme.surface-2 : Theme.surface;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+    animate background { duration: Theme.quick; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.select(); } }
+    HorizontalLayout {
+        padding: Theme.s3;
+        spacing: Theme.s3;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: Theme.surface-3;
+                Text { text: root.index + 1; font-size: Theme.fs-sm; font-weight: 600; color: Theme.text-muted; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: Strings.step-title(root.card.kind);
+                font-size: Theme.fs-md;
+                font-weight: 600;
+                color: root.card.enabled ? Theme.text : Theme.text-faint;
+                overflow: elide;
+            }
+            Text { text: root.card.summary; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Toggle {
+                checked: root.card.enabled;
+                enabled: !root.readonly;
+                label: Strings.step-title(root.card.kind);
+                toggled(v) => { root.toggled(v); }
+            }
+        }
+        Rectangle {
+            width: 24px;
+            Image { width: 18px; height: 18px; source: @image-url("icons/ellipsis.svg"); colorize: mta.has-hover ? Theme.text : Theme.text-muted; }
+            mta := TouchArea { enabled: !root.readonly; mouse-cursor: pointer; clicked => { menu.show(); } }
+            menu := PopupWindow {
+                x: -180px;
+                y: 24px;
+                width: 200px;
+                Rectangle {
+                    background: Theme.surface;
+                    border-radius: Theme.r-md;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    drop-shadow-blur: 16px;
+                    drop-shadow-color: Theme.shadow;
+                    VerticalLayout {
+                        padding: 4px;
+                        MenuRow { text: @tr("Move up"); enabled: !root.first; clicked => { root.move(-1); } }
+                        MenuRow { text: @tr("Move down"); enabled: !root.last; clicked => { root.move(1); } }
+                        MenuRow { text: @tr("Duplicate"); clicked => { root.duplicate(); } }
+                        MenuRow { text: @tr("Save as preset…"); clicked => { root.save-preset(); } }
+                        MenuRow { text: @tr("Delete"); danger: true; clicked => { root.remove(); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component RecipePanel inherits Rectangle {
+    in property <string> recipe-name;
+    in property <bool> dirty;
+    in property <bool> readonly;
+    in property <[StepCard]> steps;
+    in property <int> selected: -1;
+    in property <[Field]> fields;
+    in property <[ParamField]> params;
+    in property <[string]> issues;
+    in property <[string]> preset-names;
+    in property <[TokenChip]> tokens;
+    in property <[string]> library-names;
+    in property <int> library-current: -1;
+    callback library-selected(int);
+    callback new-recipe();
+    callback save-recipe();
+    callback save-recipe-as();
+    in property <[Field]> options;
+    in property <bool> options-open;
+    callback toggle-options();
+    callback option-edited(string, string);
+    callback option-toggled(string, bool);
+    callback option-chosen(string, int);
+    callback insert-token(string, string);
+    property <[QuickAction]> quick-actions: [
+        { id: "number", title: @tr("Number them"), hint: @tr("01 - holiday.jpg, 02 - beach.jpg, …") },
+        { id: "replace", title: @tr("Replace text"), hint: @tr("Swap underscores for spaces, or any text") },
+        { id: "case", title: @tr("Fix capitalisation"), hint: @tr("The Dark Side Of The Moon.flac") },
+        { id: "date", title: @tr("Date in front"), hint: @tr("2024-07-15 holiday.jpg") },
+        { id: "photos", title: @tr("Sort into day folders"), hint: @tr("2024/2024-07-15/holiday.jpg") },
+        { id: "clean", title: @tr("Clean up names"), hint: @tr("Drop (1), [HD], extra spaces; safe characters") },
+    ];
+    callback select-step(int);
+    callback toggle-step(int, bool);
+    callback move-step(int, int);
+    callback delete-step(int);
+    callback duplicate-step(int);
+    callback save-preset(int);
+    callback add-step(string);
+    callback add-preset(int);
+    callback field-edited(string, string);
+    callback field-toggled(string, bool);
+    callback field-chosen(string, int);
+    callback param-edited(string, string);
+    callback quick-action(string);
+    callback duplicate-recipe();
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.modifiers.alt && e.text == Key.UpArrow && root.selected > 0 { root.move-step(root.selected, -1); return accept; }
+            if e.modifiers.alt && e.text == Key.DownArrow && root.selected >= 0 && root.selected + 1 < root.steps.length { root.move-step(root.selected, 1); return accept; }
+            reject
+        }
+    }
+    ScrollView {
+        VerticalLayout {
+            padding: Theme.s4;
+            spacing: Theme.s3;
+            alignment: start;
+            HorizontalLayout {
+                spacing: Theme.s2;
+                Select {
+                    horizontal-stretch: 1;
+                    labels: root.library-names;
+                    current: root.library-current;
+                    placeholder: @tr("Open a recipe…");
+                    selected(i) => { root.library-selected(i); }
+                }
+                Button { text: @tr("New"); variant: 2; clicked => { root.new-recipe(); } }
+            }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                Text {
+                    text: root.recipe-name + (root.dirty ? " •" : "");
+                    font-size: Theme.fs-lg;
+                    font-weight: 600;
+                    color: Theme.text;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                if root.readonly: Button { text: @tr("Duplicate to edit"); compact: true; clicked => { root.duplicate-recipe(); } }
+                if !root.readonly: Button { text: @tr("Save"); compact: true; enabled: root.dirty; clicked => { root.save-recipe(); } }
+                Button { text: @tr("Save as…"); compact: true; variant: 2; clicked => { root.save-recipe-as(); } }
+            }
+            for issue in root.issues: Rectangle {
+                background: Theme.danger-soft;
+                border-radius: Theme.r-sm;
+                height: it.preferred-height + 12px;
+                it := Text { x: 8px; width: parent.width - 16px; text: issue; color: Theme.danger; font-size: Theme.fs-sm; wrap: word-wrap; }
+            }
+            if root.params.length > 0: VerticalLayout {
+                spacing: Theme.s2;
+                SectionTitle { text: @tr("ASKS FOR"); }
+                for p in root.params: VerticalLayout {
+                    spacing: 4px;
+                    Text { text: p.prompt; color: Theme.text-muted; font-size: Theme.fs-sm; }
+                    TextField { text: p.value; edited(t) => { root.param-edited(p.id, t); } }
+                }
+            }
+            Rectangle {
+                height: 28px;
+                HorizontalLayout {
+                    SectionTitle { text: @tr("OPTIONS"); vertical-alignment: center; }
+                    Text { text: root.options-open ? "▾" : "▸"; color: Theme.text-muted; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { root.toggle-options(); } }
+            }
+            if root.options-open: Card {
+                height: opts.preferred-height;
+                opts := VerticalLayout {
+                    padding: Theme.s3;
+                    spacing: Theme.s3;
+                    for f in root.options: FieldEditor {
+                        field: f;
+                        edited(k, v) => { root.option-edited(k, v); }
+                        toggled(k, v) => { root.option-toggled(k, v); }
+                        chosen(k, i) => { root.option-chosen(k, i); }
+                    }
+                }
+            }
+            SectionTitle { text: @tr("STEPS"); }
+            if root.steps.length == 0: VerticalLayout {
+                spacing: Theme.s2;
+                Text { text: @tr("Start with a quick action — each one adds steps you can adjust:"); color: Theme.text-muted; font-size: Theme.fs; wrap: word-wrap; }
+                for q in root.quick-actions: Rectangle {
+                    height: 52px;
+                    border-radius: Theme.r-md;
+                    border-width: 1px;
+                    border-color: qta.has-hover ? Theme.accent : Theme.border;
+                    background: qta.has-hover ? Theme.accent-soft : Theme.surface;
+                    VerticalLayout {
+                        padding-left: Theme.s3;
+                        alignment: center;
+                        Text { text: q.title; font-size: Theme.fs-md; font-weight: 600; color: Theme.text; }
+                        Text { text: q.hint; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
+                    }
+                    qta := TouchArea { mouse-cursor: pointer; clicked => { root.quick-action(q.id); } }
+                }
+            }
+            for s[i] in root.steps: VerticalLayout {
+                spacing: Theme.s2;
+                StepCardView {
+                    card: s;
+                    index: i;
+                    selected: i == root.selected;
+                    readonly: root.readonly;
+                    first: i == 0;
+                    last: i + 1 == root.steps.length;
+                    select => { keys.focus(); root.select-step(i == root.selected ? -1 : i); }
+                    toggled(v) => { root.toggle-step(i, v); }
+                    move(d) => { root.move-step(i, d); }
+                    remove => { root.delete-step(i); }
+                    duplicate => { root.duplicate-step(i); }
+                    save-preset => { root.save-preset(i); }
+                }
+                if i == root.selected: Card {
+                    height: editor.preferred-height;
+                    editor := VerticalLayout {
+                        padding: Theme.s3;
+                        spacing: Theme.s3;
+                        Text { text: Strings.step-hint(s.kind); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
+                        for f in root.fields: FieldEditor {
+                            field: f;
+                            tokens: root.tokens;
+                            insert(k, t) => { root.insert-token(k, t); }
+                            edited(k, v) => { root.field-edited(k, v); }
+                            toggled(k, v) => { root.field-toggled(k, v); }
+                            chosen(k, i) => { root.field-chosen(k, i); }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                visible: !root.readonly;
+                height: root.readonly ? 0px : 34px;
+                addbtn := Button {
+                    width: parent.width;
+                    height: parent.height;
+                    text: @tr("Add step");
+                    icon: @image-url("icons/plus.svg");
+                    clicked => { addmenu.show(); }
+                }
+            addmenu := PopupWindow {
+                x: 0;
+                y: parent.height + 4px;
+                width: parent.width;
+                Rectangle {
+                    background: Theme.surface;
+                    border-radius: Theme.r-md;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    drop-shadow-blur: 16px;
+                    drop-shadow-color: Theme.shadow;
+                    VerticalLayout {
+                        padding: 6px;
+                        for k in ["template", "replace", "case", "insert", "remove", "extension", "sanitize"]: Rectangle {
+                            height: 44px;
+                            border-radius: 6px;
+                            background: kta.has-hover ? Theme.surface-2 : transparent;
+                            VerticalLayout {
+                                padding-left: 10px;
+                                alignment: center;
+                                Text { text: Strings.step-title(k); font-size: Theme.fs; font-weight: 600; color: Theme.text; }
+                                Text { text: Strings.step-hint(k); font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
+                            }
+                            kta := TouchArea { clicked => { root.add-step(k); } }
+                        }
+                        if root.preset-names.length > 0: Rectangle { height: 1px; background: Theme.border; }
+                        for p[i] in root.preset-names: MenuRow { text: "★ " + p; clicked => { root.add-preset(i); } }
+                    }
+                }
+            }
+            }
+        }
+    }
+}

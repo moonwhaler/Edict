@@ -2,6 +2,7 @@
 //! through [`Fs`], so the same logic runs against [`RealFs`] and the
 //! in-memory [`FakeFs`] used by property tests.
 
+mod cached;
 mod fake;
 mod real;
 
@@ -12,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub use cached::CachedFs;
 pub use fake::FakeFs;
 pub use real::RealFs;
 
@@ -66,6 +68,20 @@ pub trait Fs: Send + Sync {
     fn create_dir(&self, path: &Path) -> io::Result<()>;
     /// Removes an empty directory.
     fn remove_dir(&self, path: &Path) -> io::Result<()>;
+
+    /// Size and timestamps, for tokens such as `size` and `modified`.
+    fn times(&self, path: &Path) -> io::Result<FileTimes> {
+        let m = std::fs::symlink_metadata(path)?;
+        Ok(FileTimes { len: m.len(), created: m.created().ok(), modified: m.modified().ok() })
+    }
+}
+
+/// Size and timestamps of an entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileTimes {
+    pub len: u64,
+    pub created: Option<std::time::SystemTime>,
+    pub modified: Option<std::time::SystemTime>,
 }
 
 /// `stat` that maps "not found" to `None`.

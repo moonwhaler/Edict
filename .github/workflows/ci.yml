@@ -19,6 +19,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions-rust-lang/setup-rust-toolchain@v1 # reads rust-toolchain.toml
+      - name: system libraries for the app (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxkbcommon-dev libfontconfig1-dev libwayland-dev libudev-dev
       - name: fmt
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
@@ -86,6 +91,10 @@ jobs:
         run: |
           cargo run -q -p edict-cli -- docs --markdown > docs/reference.md
           git diff --exit-code docs/reference.md
+      - name: translation template is up to date
+        run: |
+          cargo install --locked slint-tr-extractor --version 1.19.1
+          tools/i18n-check.sh
 
   deny:
     runs-on: ubuntu-latest

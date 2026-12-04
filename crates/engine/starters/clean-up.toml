@@ -1,0 +1,15 @@
+schema = 1
+name = "Clean up names"
+description = "Removes bracketed extras, tidies spaces and makes names safe everywhere."
+tags = ["clean-up"]
+
+[[step]]
+type = "remove"
+bracketed = true
+trim = true
+trim_chars = "-_."
+collapse_spaces = true
+
+[[step]]
+type = "sanitize"
+target = "portable"

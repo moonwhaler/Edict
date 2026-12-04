@@ -1,0 +1,418 @@
+import "fonts/Inter-400.ttf";
+import "fonts/Inter-500.ttf";
+import "fonts/Inter-600.ttf";
+import "fonts/Inter-700.ttf";
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+import { Button, TextField, Toggle, Select, Modal, SectionTitle, Card } from "components.slint";
+import { PreviewPane, PreviewRow } from "preview.slint";
+import { RecipePanel, StepCard, Field, ParamField, QuickAction, Span, MenuRow, TokenChip } from "recipe.slint";
+
+export { Theme, Strings, PreviewRow, StepCard, Field, ParamField, Span, TokenChip }
+
+export struct HistoryRow { id: string, time: string, is-undo: bool, renames: int, status: string, undone: bool, can-undo: bool }
+
+export component AppWindow inherits Window {
+    title: "Edict";
+    min-width: 960px;
+    min-height: 600px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: Theme.bg;
+    default-font-size: Theme.fs;
+    default-font-family: "Inter";
+
+    // Preview
+    in property <[PreviewRow]> rows;
+    in property <int> filter;
+    in property <int> count-all;
+    in property <int> count-changes;
+    in property <int> count-problems;
+    in property <int> count-unchanged;
+    in property <bool> has-items;
+    in property <bool> drop-supported;
+    in property <bool> busy;
+    in property <string> note;
+    in property <bool> recursive;
+    in property <[string]> recent;
+    // Recipe
+    in property <[string]> library-names;
+    in property <int> library-current: -1;
+    in property <string> recipe-name;
+    in property <bool> dirty;
+    in property <bool> readonly;
+    in property <[StepCard]> steps;
+    in property <int> selected-step: -1;
+    in property <[Field]> fields;
+    in property <[ParamField]> params;
+    in property <[string]> issues;
+    in property <[string]> preset-names;
+    in property <[TokenChip]> tokens;
+    in property <[Field]> options;
+    in property <bool> options-open;
+    in property <string> confirm-text;
+    // Run settings
+    in property <int> policy;
+    in property <bool> portable;
+    in property <bool> can-rename;
+    // Overlays
+    in property <string> toast;
+    in property <bool> toast-undo;
+    in property <bool> running;
+    in property <float> progress;
+    in property <string> progress-text;
+    in property <string> failure;
+    in property <string> recovery;
+    in property <bool> history-open;
+    in property <[HistoryRow]> history;
+    in property <bool> settings-open;
+    in property <int> theme-mode;
+    in property <int> keep-runs;
+    in property <string> prompt-title;
+    in-out property <string> prompt-value;
+
+    callback add-files();
+    callback add-folder();
+    callback paste-paths();
+    callback clear-items();
+    callback recursive-changed(bool);
+    callback open-recent(int);
+    callback filter-changed(int);
+    callback row-pressed(int, bool, bool);
+    callback toggle-exclude(int);
+    callback remove-selected();
+    callback select-all();
+    callback library-selected(int);
+    callback save-recipe();
+    callback save-recipe-as();
+    callback new-recipe();
+    callback duplicate-recipe();
+    callback select-step(int);
+    callback toggle-step(int, bool);
+    callback move-step(int, int);
+    callback delete-step(int);
+    callback duplicate-step(int);
+    callback save-preset(int);
+    callback add-step(string);
+    callback add-preset(int);
+    callback field-edited(string, string);
+    callback field-toggled(string, bool);
+    callback field-chosen(string, int);
+    callback param-edited(string, string);
+    callback quick-action(string);
+    callback toggle-options();
+    callback option-edited(string, string);
+    callback option-toggled(string, bool);
+    callback option-chosen(string, int);
+    callback insert-token(string, string);
+    callback confirm-done(bool);
+    callback policy-changed(int);
+    callback portable-changed(bool);
+    callback rename();
+    callback cancel-run();
+    callback failure-choice(int);
+    callback recovery-choice(int);
+    callback toast-action();
+    callback toast-dismiss();
+    callback open-history();
+    callback close-history();
+    callback undo-run(string);
+    callback undo-last();
+    callback open-settings();
+    callback close-settings();
+    callback theme-changed(int);
+    callback keep-runs-changed(string);
+    callback prompt-done(bool);
+
+    forward-focus: shortcuts;
+    shortcuts := FocusScope {
+        key-pressed(e) => {
+            if e.modifiers.control && (e.text == "o" || e.text == "O") { root.add-files(); return accept; }
+            if e.modifiers.control && (e.text == "s" || e.text == "S") { if e.modifiers.shift { root.save-recipe-as(); } else { root.save-recipe(); } return accept; }
+            if e.modifiers.control && e.text == Key.Return { if root.can-rename { root.rename(); } return accept; }
+            if e.modifiers.control && (e.text == "z" || e.text == "Z") { root.undo-last(); return accept; }
+            if e.text == Key.Escape && root.history-open { root.close-history(); return accept; }
+            reject
+        }
+
+        VerticalLayout {
+            // Top bar
+            Rectangle {
+                height: 52px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: Theme.s4;
+                    padding-right: Theme.s4;
+                    spacing: Theme.s2;
+                    Text { text: "Edict"; font-size: Theme.fs-lg; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                    Rectangle { width: Theme.s3; }
+                    HorizontalLayout {
+                    alignment: start;
+                    spacing: Theme.s2;
+                    VerticalLayout { alignment: center; Button { text: @tr("Add files…"); icon: @image-url("icons/file-plus.svg"); clicked => { root.add-files(); } } }
+                    VerticalLayout { alignment: center; Button { text: @tr("Add folder…"); icon: @image-url("icons/folder-plus.svg"); clicked => { root.add-folder(); } } }
+                    HorizontalLayout {
+                        spacing: Theme.s2;
+                        VerticalLayout { alignment: center; Toggle { checked: root.recursive; label: @tr("Include subfolders"); toggled(v) => { root.recursive-changed(v); } } }
+                        Text { text: @tr("Subfolders"); color: Theme.text-muted; vertical-alignment: center; }
+                    }
+                    if root.has-items: VerticalLayout { alignment: center; Button { text: @tr("Clear"); variant: 2; clicked => { root.clear-items(); } } }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; Button { text: @tr("History"); icon: @image-url("icons/history.svg"); variant: 2; clicked => { root.open-history(); } } }
+                    VerticalLayout { alignment: center; Button { text: @tr("Settings"); icon: @image-url("icons/settings.svg"); variant: 2; clicked => { root.open-settings(); } } }
+                }
+            }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                PreviewPane {
+                    horizontal-stretch: 1;
+                    rows: root.rows;
+                    filter: root.filter;
+                    count-all: root.count-all;
+                    count-changes: root.count-changes;
+                    count-problems: root.count-problems;
+                    count-unchanged: root.count-unchanged;
+                    empty: !root.has-items;
+                    drop-supported: root.drop-supported;
+                    busy: root.busy;
+                    note: root.note;
+                    recent: root.recent;
+                    open-recent(i) => { root.open-recent(i); }
+                    filter-changed(f) => { root.filter-changed(f); }
+                    add-files => { root.add-files(); }
+                    add-folder => { root.add-folder(); }
+                    paste-paths => { root.paste-paths(); }
+                    row-pressed(i, s, c) => { root.row-pressed(i, s, c); }
+                    toggle-exclude(i) => { root.toggle-exclude(i); }
+                    remove-selected => { root.remove-selected(); }
+                    select-all => { root.select-all(); }
+                }
+                RecipePanel {
+                    width: 400px;
+                    recipe-name: root.recipe-name;
+                    dirty: root.dirty;
+                    readonly: root.readonly;
+                    steps: root.steps;
+                    selected: root.selected-step;
+                    fields: root.fields;
+                    params: root.params;
+                    issues: root.issues;
+                    preset-names: root.preset-names;
+                    tokens: root.tokens;
+                    library-names: root.library-names;
+                    library-current: root.library-current;
+                    library-selected(i) => { root.library-selected(i); }
+                    new-recipe => { root.new-recipe(); }
+                    save-recipe => { root.save-recipe(); }
+                    save-recipe-as => { root.save-recipe-as(); }
+                    options: root.options;
+                    options-open: root.options-open;
+                    toggle-options => { root.toggle-options(); }
+                    option-edited(k, v) => { root.option-edited(k, v); }
+                    option-toggled(k, v) => { root.option-toggled(k, v); }
+                    option-chosen(k, i) => { root.option-chosen(k, i); }
+                    insert-token(k, t) => { root.insert-token(k, t); }
+                    select-step(i) => { root.select-step(i); }
+                    toggle-step(i, v) => { root.toggle-step(i, v); }
+                    move-step(i, d) => { root.move-step(i, d); }
+                    delete-step(i) => { root.delete-step(i); }
+                    duplicate-step(i) => { root.duplicate-step(i); }
+                    save-preset(i) => { root.save-preset(i); }
+                    add-step(k) => { root.add-step(k); }
+                    add-preset(i) => { root.add-preset(i); }
+                    field-edited(k, v) => { root.field-edited(k, v); }
+                    field-toggled(k, v) => { root.field-toggled(k, v); }
+                    field-chosen(k, i) => { root.field-chosen(k, i); }
+                    param-edited(k, v) => { root.param-edited(k, v); }
+                    quick-action(id) => { root.quick-action(id); }
+                    duplicate-recipe => { root.duplicate-recipe(); }
+                }
+            }
+            // Bottom bar
+            Rectangle {
+                height: 56px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: Theme.s4;
+                    padding-right: Theme.s4;
+                    spacing: Theme.s3;
+                    Text {
+                        text: root.has-items ? Strings.summary(root.count-changes, root.count-problems, root.count-unchanged) : "";
+                        color: root.count-problems > 0 ? Theme.danger : Theme.text-muted;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Text { text: @tr("Conflicts"); color: Theme.text-muted; vertical-alignment: center; }
+                    VerticalLayout { alignment: center; Select { width: 210px; values: ["fail", "skip", "suffix"]; current: root.policy; selected(i) => { root.policy-changed(i); } } }
+                    HorizontalLayout {
+                        spacing: Theme.s2;
+                        VerticalLayout { alignment: center; Toggle { checked: root.portable; label: @tr("Names safe on every system"); toggled(v) => { root.portable-changed(v); } } }
+                        Text { text: @tr("Safe on every system"); color: Theme.text-muted; vertical-alignment: center; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: Strings.rename-button(root.count-changes);
+                            variant: 1;
+                            enabled: root.can-rename;
+                            clicked => { root.rename(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Toast
+    if root.toast != "": Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 72px;
+        width: trow.preferred-width + 32px;
+        height: 44px;
+        border-radius: 22px;
+        background: Theme.dark ? #f2f2f2 : #1d1e21;
+        drop-shadow-blur: 18px;
+        drop-shadow-color: Theme.shadow;
+        trow := HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 8px;
+            spacing: Theme.s3;
+            Text { text: root.toast; color: Theme.dark ? #1d1e21 : #f2f2f2; vertical-alignment: center; }
+            if root.toast-undo: VerticalLayout { alignment: center; Button { text: @tr("Undo"); compact: true; variant: 1; clicked => { root.toast-action(); } } }
+            VerticalLayout { alignment: center; Button { icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { root.toast-dismiss(); } } }
+        }
+    }
+
+    // History slide-over
+    if root.history-open: Rectangle {
+        background: #0006;
+        TouchArea { clicked => { root.close-history(); } }
+        Rectangle {
+            x: parent.width - self.width;
+            width: 460px;
+            background: Theme.surface;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: Theme.shadow;
+            TouchArea { }
+            VerticalLayout {
+                padding: Theme.s4;
+                spacing: Theme.s3;
+                HorizontalLayout {
+                    Text { text: @tr("History"); font-size: Theme.fs-xl; font-weight: 600; color: Theme.text; horizontal-stretch: 1; }
+                    Button { text: @tr("Close"); variant: 2; clicked => { root.close-history(); } }
+                }
+                Text { text: @tr("Every run is recorded before anything changes, so it can be undone later — also from the command line."); color: Theme.text-muted; wrap: word-wrap; }
+                if root.history.length == 0: Text { text: @tr("No renames yet."); color: Theme.text-faint; }
+                ListView {
+                    for h in root.history: Rectangle {
+                        height: 56px;
+                        HorizontalLayout {
+                            spacing: Theme.s3;
+                            padding-right: Theme.s2;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text {
+                                    text: (h.is-undo ? @tr("Undo · ") : "") + @tr("{n} rename" | "{n} renames" % h.renames);
+                                    font-weight: 600;
+                                    color: h.undone ? Theme.text-faint : Theme.text;
+                                }
+                                Text { text: h.time + " · " + h.status + (h.undone ? " · " + @tr("undone") : ""); color: Theme.text-muted; font-size: Theme.fs-sm; }
+                            }
+                            if h.can-undo: VerticalLayout {
+                                alignment: center;
+                                Button { text: h.is-undo ? @tr("Redo") : @tr("Undo"); compact: true; clicked => { root.undo-run(h.id); } }
+                            }
+                        }
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+                    }
+                }
+            }
+        }
+    }
+
+    // Settings
+    if root.settings-open: Modal {
+        card-width: 480px;
+        Text { text: @tr("Settings"); font-size: Theme.fs-xl; font-weight: 600; color: Theme.text; }
+        SectionTitle { text: @tr("APPEARANCE"); }
+        Select { values: ["system", "light", "dark"]; current: root.theme-mode; selected(i) => { root.theme-changed(i); } }
+        SectionTitle { text: @tr("HISTORY"); }
+        Text { text: @tr("Keep at least this many runs (older runs are also kept for 30 days):"); color: Theme.text-muted; wrap: word-wrap; }
+        TextField { text: root.keep-runs; edited(t) => { root.keep-runs-changed(t); } }
+        HorizontalLayout { alignment: end; Button { text: @tr("Done"); variant: 1; clicked => { root.close-settings(); } } }
+    }
+
+    // Name prompt (save as, preset name)
+    if root.prompt-title != "": Modal {
+        Text { text: root.prompt-title; font-size: Theme.fs-lg; font-weight: 600; color: Theme.text; }
+        TextField {
+            text <=> root.prompt-value;
+            accepted => { root.prompt-done(true); }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.s2;
+            Button { text: @tr("Cancel"); variant: 2; clicked => { root.prompt-done(false); } }
+            Button { text: @tr("Save"); variant: 1; enabled: root.prompt-value != ""; clicked => { root.prompt-done(true); } }
+        }
+    }
+
+    // Confirmation
+    if root.confirm-text != "": Modal {
+        Text { text: root.confirm-text; font-size: Theme.fs-lg; font-weight: 600; color: Theme.text; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.s2;
+            Button { text: @tr("Keep editing"); clicked => { root.confirm-done(false); } }
+            Button { text: @tr("Discard"); variant: 3; clicked => { root.confirm-done(true); } }
+        }
+    }
+
+    // Progress
+    if root.running && root.failure == "": Modal {
+        Text { text: @tr("Renaming…"); font-size: Theme.fs-lg; font-weight: 600; color: Theme.text; }
+        Rectangle {
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.surface-3;
+            Rectangle { x: 0; width: parent.width * root.progress; border-radius: 4px; background: Theme.accent; }
+        }
+        Text { text: root.progress-text; color: Theme.text-muted; }
+        HorizontalLayout { alignment: end; Button { text: @tr("Stop and roll back"); clicked => { root.cancel-run(); } } }
+    }
+
+    // Failure during a run
+    if root.failure != "": Modal {
+        Text { text: @tr("A rename failed"); font-size: Theme.fs-lg; font-weight: 600; color: Theme.text; }
+        Text { text: root.failure; color: Theme.text; wrap: word-wrap; }
+        Text { text: @tr("Nothing has been overwritten. Choose how to continue:"); color: Theme.text-muted; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.s2;
+            Button { text: @tr("Roll back everything"); variant: 3; clicked => { root.failure-choice(2); } }
+            Button { text: @tr("Skip this item"); clicked => { root.failure-choice(1); } }
+            Button { text: @tr("Try again"); variant: 1; clicked => { root.failure-choice(0); } }
+        }
+    }
+
+    // Interrupted run found at start
+    if root.recovery != "": Modal {
+        Text { text: @tr("A previous rename was interrupted"); font-size: Theme.fs-lg; font-weight: 600; color: Theme.text; }
+        Text { text: root.recovery; color: Theme.text; wrap: word-wrap; }
+        Text { text: @tr("Finish it, or put every file back where it was."); color: Theme.text-muted; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.s2;
+            Button { text: @tr("Roll back"); clicked => { root.recovery-choice(1); } }
+            Button { text: @tr("Finish the rename"); variant: 1; clicked => { root.recovery-choice(0); } }
+        }
+    }
+}

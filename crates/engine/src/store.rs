@@ -88,6 +88,57 @@ impl Store {
         Journal::read(&self.journal_path(run_id))
     }
 
+    /// Deletes old journals. A run is kept when it is among the newest
+    /// `keep_runs` runs **or** younger than `keep_days`. A run is always
+    /// deleted together with its whole undo chain (undo runs, redo runs, ...),
+    /// so an undone run can never look undoable again. Incomplete journals,
+    /// unreadable files and the newest chain are never deleted. Returns the
+    /// number of journal files removed.
+    pub fn prune(&self, keep_runs: usize, keep_days: u32) -> io::Result<usize> {
+        let journals: Vec<Journal> = self.journals()?.into_iter().filter_map(Result::ok).collect();
+        let by_id: HashMap<&str, &Journal> = journals.iter().map(|j| (j.header.run_id.as_str(), j)).collect();
+        let root_of = |j: &Journal| -> String {
+            let mut cur = j;
+            for _ in 0..1024 {
+                match cur.header.undo_of.as_deref().and_then(|id| by_id.get(id)) {
+                    Some(parent) => cur = parent,
+                    None => break,
+                }
+            }
+            // An undo whose original is already gone is its own chain root.
+            cur.header
+                .undo_of
+                .clone()
+                .filter(|id| !by_id.contains_key(id.as_str()))
+                .unwrap_or_else(|| cur.header.run_id.clone())
+        };
+        let mut chains: HashMap<String, Vec<&Journal>> = HashMap::new();
+        for j in &journals {
+            chains.entry(root_of(j)).or_default().push(j);
+        }
+        let mut chains: Vec<(jiff::Timestamp, bool, Vec<&Journal>)> = chains
+            .into_values()
+            .map(|js| {
+                let newest = js.iter().map(|j| j.header.created).max().unwrap_or(jiff::Timestamp::UNIX_EPOCH);
+                let incomplete = js.iter().any(|j| j.end.is_none());
+                (newest, incomplete, js)
+            })
+            .collect();
+        chains.sort_by_key(|c| std::cmp::Reverse(c.0));
+        let cutoff = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * i64::from(keep_days));
+        let mut removed = 0;
+        for (rank, (newest, incomplete, js)) in chains.iter().enumerate() {
+            if rank == 0 || rank < keep_runs || *newest >= cutoff || *incomplete {
+                continue;
+            }
+            for j in js {
+                std::fs::remove_file(&j.path)?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
     /// Run ids whose changes are currently undone. An undo that was itself
     /// undone (a redo) no longer counts.
     pub fn undone(&self) -> io::Result<HashSet<String>> {

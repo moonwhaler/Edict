@@ -1,0 +1,8 @@
+schema = 1
+name = "Title Case"
+description = "Capitalise every word; the extension is left alone."
+tags = ["case"]
+
+[[step]]
+type = "case"
+mode = "title"

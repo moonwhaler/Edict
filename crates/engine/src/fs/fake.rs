@@ -6,7 +6,7 @@ use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use unicode_normalization::UnicodeNormalization;
 
-use super::{FileId, Fs, Identity};
+use super::{FileId, FileTimes, Fs, Identity};
 use crate::model::ItemKind;
 
 /// In-memory filesystem for tests.
@@ -225,6 +225,12 @@ impl Fs for FakeFs {
             }
         }
         Ok(())
+    }
+
+    fn times(&self, path: &Path) -> io::Result<FileTimes> {
+        let st = self.read();
+        let e = st.entries.get(&st.key(path)).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        Ok(FileTimes { len: e.len, created: None, modified: None })
     }
 
     fn create_dir(&self, path: &Path) -> io::Result<()> {

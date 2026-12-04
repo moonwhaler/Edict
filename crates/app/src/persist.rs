@@ -1,0 +1,169 @@
+//! Settings, workspace and the per-user folders.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use edict_engine::branding::APP_NAME;
+use serde::{Deserialize, Serialize};
+
+use crate::worker::Inputs;
+
+/// Overrides the config folder (tests, portable installs).
+pub const CONFIG_DIR_ENV: &str = "EDICT_CONFIG_DIR";
+
+pub struct Dirs {
+    pub config: PathBuf,
+    pub data: PathBuf,
+}
+
+impl Dirs {
+    pub fn locate() -> Option<Self> {
+        let data = edict_engine::store::Store::default_location()?;
+        let config = match std::env::var_os(CONFIG_DIR_ENV) {
+            Some(d) => PathBuf::from(d),
+            None => directories::ProjectDirs::from("", "", APP_NAME)?.config_dir().to_path_buf(),
+        };
+        Some(Self { config, data })
+    }
+
+    pub fn recipes(&self) -> PathBuf {
+        self.config.join("recipes")
+    }
+
+    pub fn presets(&self) -> PathBuf {
+        self.config.join("presets")
+    }
+
+    fn settings(&self) -> PathBuf {
+        self.config.join("settings.toml")
+    }
+
+    fn workspace(&self) -> PathBuf {
+        self.data.join("workspace.json")
+    }
+}
+
+fn fifty() -> usize {
+    50
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Settings {
+    /// 0 = follow the system, 1 = light, 2 = dark.
+    #[serde(default)]
+    pub theme: i32,
+    #[serde(default = "fifty")]
+    pub keep_runs: usize,
+    #[serde(default)]
+    pub policy: i32,
+    #[serde(default)]
+    pub portable: bool,
+    /// Folders added recently, newest first.
+    #[serde(default)]
+    pub recent: Vec<PathBuf>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { theme: 0, keep_runs: fifty(), policy: 0, portable: false, recent: Vec::new() }
+    }
+}
+
+impl Settings {
+    pub const MAX_RECENT: usize = 6;
+
+    pub fn remember(&mut self, folder: &Path) {
+        self.recent.retain(|p| p != folder);
+        self.recent.insert(0, folder.to_path_buf());
+        self.recent.truncate(Self::MAX_RECENT);
+    }
+}
+
+/// Days a run is kept regardless of the run count.
+pub const KEEP_DAYS: u32 = 30;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Workspace {
+    #[serde(default)]
+    pub inputs: Inputs,
+    #[serde(default)]
+    pub excluded: Vec<PathBuf>,
+    /// The recipe as edited (TOML), even if unsaved.
+    #[serde(default)]
+    pub recipe_text: String,
+    /// Where it came from: a file path or `starter:<name>`.
+    #[serde(default)]
+    pub recipe_source: Option<String>,
+    /// The source's text when loaded, to keep comments when saving.
+    #[serde(default)]
+    pub recipe_original: Option<String>,
+    #[serde(default)]
+    pub dirty: bool,
+    #[serde(default)]
+    pub params: HashMap<String, String>,
+}
+
+fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
+pub fn load_settings(d: &Dirs) -> Settings {
+    std::fs::read_to_string(d.settings()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
+}
+
+pub fn save_settings(d: &Dirs, s: &Settings) -> std::io::Result<()> {
+    write_atomic(&d.settings(), &toml::to_string(s).map_err(std::io::Error::other)?)
+}
+
+/// The saved workspace, without inputs that no longer exist. Returns how many were dropped.
+pub fn load_workspace(d: &Dirs) -> (Workspace, usize) {
+    let mut w: Workspace =
+        std::fs::read_to_string(d.workspace()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let before = w.inputs.paths.len();
+    w.inputs.paths.retain(|p| p.exists());
+    let dropped = before - w.inputs.paths.len();
+    (w, dropped)
+}
+
+pub fn save_workspace(d: &Dirs, w: &Workspace) -> std::io::Result<()> {
+    write_atomic(&d.workspace(), &serde_json::to_string(w).map_err(std::io::Error::other)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips_and_drops_missing_inputs() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = Dirs { config: dir.path().join("c"), data: dir.path().join("d") };
+        assert_eq!(load_settings(&d), Settings::default());
+        let mut s = Settings { theme: 2, keep_runs: 7, policy: 1, portable: true, recent: Vec::new() };
+        for i in 0..8 {
+            s.remember(Path::new(&format!("/f{i}")));
+        }
+        s.remember(Path::new("/f3"));
+        assert_eq!(s.recent.len(), Settings::MAX_RECENT);
+        assert_eq!(s.recent[0], PathBuf::from("/f3"));
+        save_settings(&d, &s).unwrap();
+        assert_eq!(load_settings(&d), s);
+
+        let existing = dir.path().join("x");
+        std::fs::write(&existing, "").unwrap();
+        let w = Workspace {
+            inputs: Inputs { paths: vec![existing.clone(), dir.path().join("gone")], ..Default::default() },
+            recipe_text: "schema = 1".into(),
+            ..Default::default()
+        };
+        save_workspace(&d, &w).unwrap();
+        let (back, dropped) = load_workspace(&d);
+        assert_eq!(dropped, 1);
+        assert_eq!(back.inputs.paths, vec![existing]);
+        assert_eq!(back.recipe_text, "schema = 1");
+    }
+}

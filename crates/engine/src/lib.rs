@@ -10,6 +10,7 @@ pub mod docs;
 pub mod exec;
 pub mod fs;
 pub mod journal;
+pub mod library;
 pub mod model;
 pub mod names;
 pub mod natural;

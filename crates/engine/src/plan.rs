@@ -11,6 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -242,12 +243,22 @@ fn probe_target(fs: &dyn Fs, target: &Path, source: &Identity) -> Probe {
 /// Builds the plan. Rows keep the order of `cands`. All filesystem reads run
 /// in parallel; conflict resolution and ordering are sequential.
 pub fn build(fs: &dyn Fs, cands: &[Candidate]) -> Plan {
+    match build_cancellable(fs, cands, &AtomicBool::new(false)) {
+        Some(p) => p,
+        None => unreachable!("not cancelled"),
+    }
+}
+
+/// [`build`] that stops early, returning `None`, once `cancel` is set.
+pub fn build_cancellable(fs: &dyn Fs, cands: &[Candidate], cancel: &AtomicBool) -> Option<Plan> {
+    let cancelled = || cancel.load(AtomicOrdering::Relaxed);
     let n = cands.len();
     let src_id: Vec<Option<Identity>>;
     let mut problems: Vec<Vec<Problem>> = vec![Vec::new(); n];
     let mut unchanged = vec![false; n];
     {
-        let stats: Vec<std::io::Result<Option<Identity>>> = cands.par_iter().map(|c| stat_opt(fs, &c.source)).collect();
+        let stats: Vec<std::io::Result<Option<Identity>>> =
+            cands.par_iter().map(|c| if cancelled() { Ok(None) } else { stat_opt(fs, &c.source) }).collect();
         let mut ids = Vec::with_capacity(n);
         for (i, (c, st)) in cands.iter().zip(stats).enumerate() {
             match &c.target {
@@ -268,6 +279,9 @@ pub fn build(fs: &dyn Fs, cands: &[Candidate]) -> Plan {
         }
         src_id = ids;
     }
+    if cancelled() {
+        return None;
+    }
     let target = |i: usize| cands[i].target.as_ref().ok();
     let active: Vec<usize> = (0..n).filter(|&i| !unchanged[i] && problems[i].is_empty()).collect();
 
@@ -280,6 +294,9 @@ pub fn build(fs: &dyn Fs, cands: &[Candidate]) -> Plan {
     );
     let target_keys: Vec<String> =
         active.par_iter().map(|&i| target(i).map(|t| keys.key(t)).unwrap_or_default()).collect();
+    if cancelled() {
+        return None;
+    }
     let mut tkey: Vec<String> = vec![String::new(); n];
     for (&i, k) in active.iter().zip(target_keys) {
         tkey[i] = k;
@@ -301,10 +318,13 @@ pub fn build(fs: &dyn Fs, cands: &[Candidate]) -> Plan {
     let probes: Vec<Option<Probe>> = to_probe
         .par_iter()
         .map(|&i| match (target(i), src_id[i].as_ref()) {
-            (Some(t), Some(sid)) => Some(probe_target(fs, t, sid)),
+            (Some(t), Some(sid)) if !cancelled() => Some(probe_target(fs, t, sid)),
             _ => None,
         })
         .collect();
+    if cancelled() {
+        return None;
+    }
     // Sources by key, only needed when some target is occupied.
     let by_source: HashMap<String, usize> = if probes.iter().any(|p| matches!(p, Some(Probe::Exists(_)))) {
         active.par_iter().map(|&i| (keys.key(&cands[i].source), i)).collect()
@@ -445,7 +465,7 @@ pub fn build(fs: &dyn Fs, cands: &[Candidate]) -> Plan {
             Row { source: c.source.clone(), target: target(i).cloned(), final_path, status }
         })
         .collect();
-    Plan { rows, ops }
+    Some(Plan { rows, ops })
 }
 
 struct Order<'a> {
@@ -523,11 +543,24 @@ pub enum ConflictPolicy {
 /// Plans with a conflict policy applied. Returns the plan and the indices of
 /// rows the policy changed (skipped or suffixed), sorted.
 pub fn build_with_policy(fs: &dyn Fs, cands: &[Candidate], policy: ConflictPolicy) -> (Plan, Vec<usize>) {
+    match build_with_policy_cancellable(fs, cands, policy, &AtomicBool::new(false)) {
+        Some(r) => r,
+        None => unreachable!("not cancelled"),
+    }
+}
+
+/// [`build_with_policy`] that stops early, returning `None`, once `cancel` is set.
+pub fn build_with_policy_cancellable(
+    fs: &dyn Fs,
+    cands: &[Candidate],
+    policy: ConflictPolicy,
+    cancel: &AtomicBool,
+) -> Option<(Plan, Vec<usize>)> {
     let mut work: Vec<Candidate> = cands.to_vec();
     let mut changed: HashSet<usize> = HashSet::new();
     let mut suffix = vec![1usize; cands.len()];
     for _round in 0..64 {
-        let plan = build(fs, &work);
+        let plan = build_cancellable(fs, &work, cancel)?;
         let problem_rows: Vec<usize> = plan
             .rows
             .iter()
@@ -536,7 +569,7 @@ pub fn build_with_policy(fs: &dyn Fs, cands: &[Candidate], policy: ConflictPolic
             .map(|(i, _)| i)
             .collect();
         if problem_rows.is_empty() || policy == ConflictPolicy::Fail {
-            return (plan, sorted(changed));
+            return Some((plan, sorted(changed)));
         }
         let mut progressed = false;
         for &i in &problem_rows {
@@ -566,10 +599,10 @@ pub fn build_with_policy(fs: &dyn Fs, cands: &[Candidate], policy: ConflictPolic
             }
         }
         if !progressed {
-            return (plan, sorted(changed));
+            return Some((plan, sorted(changed)));
         }
     }
-    (build(fs, &work), sorted(changed))
+    Some((build_cancellable(fs, &work, cancel)?, sorted(changed)))
 }
 
 fn sorted(set: HashSet<usize>) -> Vec<usize> {

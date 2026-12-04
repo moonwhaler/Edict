@@ -1,0 +1,15 @@
+schema = 1
+name = "Spaces instead of underscores"
+description = "Underscores and dots between words become spaces."
+tags = ["clean-up"]
+
+[[step]]
+type = "replace"
+find = "[_.]+"
+replace = " "
+regex = true
+
+[[step]]
+type = "remove"
+trim = true
+collapse_spaces = true

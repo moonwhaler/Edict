@@ -1,0 +1,8 @@
+schema = 1
+name = "Date prefix"
+description = "Prefix the modification date: 2024-07-15 holiday.jpg."
+tags = ["dates"]
+
+[[step]]
+type = "template"
+pattern = "{modified:%Y-%m-%d} {stem}"

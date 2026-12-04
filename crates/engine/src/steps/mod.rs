@@ -9,18 +9,20 @@ mod sanitize;
 mod template;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
 pub use case::{Case, CaseMode};
-pub use extension::Extension;
+pub use extension::{ExtCase, Extension};
 pub use insert::{Insert, Position};
 pub use remove::{CharClass, Remove};
 pub use replace::Replace;
 pub use sanitize::Sanitize;
 pub use template::TemplateStep;
 
+use crate::fs::{Fs, RealFs};
 use crate::model::{Item, NameParts, split_name};
 use crate::names::NameRules;
 use crate::template::{CounterValue, EvalError, Lookup, Primary, Template};
@@ -32,11 +34,13 @@ pub struct Batch {
     pub tz: TimeZone,
     pub params: HashMap<String, Value>,
     pub rules: NameRules,
+    /// Where token metadata (size, dates) is read from; a cache in the app.
+    pub fs: Arc<dyn Fs>,
 }
 
 impl Default for Batch {
     fn default() -> Self {
-        Self { tz: TimeZone::system(), params: HashMap::new(), rules: NameRules::CurrentOs }
+        Self { tz: TimeZone::system(), params: HashMap::new(), rules: NameRules::CurrentOs, fs: Arc::new(RealFs) }
     }
 }
 
@@ -274,8 +278,8 @@ pub(crate) mod testing {
     /// path below the root.
     pub fn run(step: &dyn Step, path: &str) -> Result<String, StepError> {
         let item = Item::new(path.into(), "/r".into(), ItemKind::File);
-        let tokens = ItemTokens::new(&item);
-        let batch = Batch { tz: TimeZone::UTC, params: HashMap::new(), rules: NameRules::Portable };
+        let batch = Batch { tz: TimeZone::UTC, rules: NameRules::Portable, ..Default::default() };
+        let tokens = ItemTokens::new(&item, &*batch.fs);
         let counters = CounterTable::default();
         let ctx = EvalCtx { tokens: &tokens, index: 0, batch: &batch, counters: &counters };
         let mut parts = NameParts::from_item(&item).map_err(|p| StepError::Other(p.to_string()))?;

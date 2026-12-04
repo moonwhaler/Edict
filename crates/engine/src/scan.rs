@@ -10,6 +10,7 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -77,6 +78,14 @@ fn kind_matches(kind: ItemKind, filter: KindFilter) -> bool {
 }
 
 pub fn scan(inputs: &[PathBuf], opts: &ScanOptions) -> ScanResult {
+    match scan_cancellable(inputs, opts, &AtomicBool::new(false)) {
+        Some(r) => r,
+        None => unreachable!("not cancelled"),
+    }
+}
+
+/// [`scan`] that stops early, returning `None`, once `cancel` is set.
+pub fn scan_cancellable(inputs: &[PathBuf], opts: &ScanOptions, cancel: &AtomicBool) -> Option<ScanResult> {
     let mut out = ScanResult::default();
     let mut seen: HashSet<PathBuf> = HashSet::new();
     for input in inputs {
@@ -94,8 +103,11 @@ pub fn scan(inputs: &[PathBuf], opts: &ScanOptions) -> ScanResult {
                 continue;
             }
         };
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
         if meta.is_dir() && !opts.dirs_as_items {
-            walk_container(&path, opts, &mut out, &mut seen);
+            walk_container(&path, opts, &mut out, &mut seen, cancel)?;
         } else {
             let kind = if meta.is_dir() { ItemKind::Dir } else { ItemKind::File };
             let root = path.parent().map(Path::to_path_buf).unwrap_or_else(|| path.clone());
@@ -104,10 +116,16 @@ pub fn scan(inputs: &[PathBuf], opts: &ScanOptions) -> ScanResult {
             }
         }
     }
-    out
+    Some(out)
 }
 
-fn walk_container(dir: &Path, opts: &ScanOptions, out: &mut ScanResult, seen: &mut HashSet<PathBuf>) {
+fn walk_container(
+    dir: &Path,
+    opts: &ScanOptions,
+    out: &mut ScanResult,
+    seen: &mut HashSet<PathBuf>,
+    cancel: &AtomicBool,
+) -> Option<()> {
     let depth = if opts.recursive { opts.max_depth.unwrap_or(usize::MAX) } else { 1 };
     let hidden = Cell::new(0usize);
     let walker = walkdir::WalkDir::new(dir)
@@ -125,6 +143,9 @@ fn walk_container(dir: &Path, opts: &ScanOptions, out: &mut ScanResult, seen: &m
             }
         });
     for entry in walker {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
         match entry {
             Ok(e) => {
                 let kind = if e.file_type().is_dir() { ItemKind::Dir } else { ItemKind::File };
@@ -139,4 +160,5 @@ fn walk_container(dir: &Path, opts: &ScanOptions, out: &mut ScanResult, seen: &m
         }
     }
     out.hidden_skipped += hidden.get();
+    Some(())
 }

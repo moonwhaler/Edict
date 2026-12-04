@@ -1,0 +1,9 @@
+schema = 1
+name = "Tidy extensions"
+description = "Lower-case extensions; .jpeg becomes .jpg, .tiff becomes .tif."
+tags = ["clean-up"]
+
+[[step]]
+type = "extension"
+case = "lower"
+map = { jpeg = "jpg", tiff = "tif" }

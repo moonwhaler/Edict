@@ -1,0 +1,192 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+import { Button, Chip } from "components.slint";
+
+// status: 0 unchanged, 1 ok, 2 problem, 3 excluded
+export struct PreviewRow {
+    original: string,
+    folder: string,
+    target: string,
+    status: int,
+    problem: int,
+    problem-arg: string,
+    problem-count: int,
+    selected: bool,
+    adjusted: bool,
+}
+
+component StatusDot inherits Rectangle {
+    in property <int> status;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: status == 1 ? Theme.ok : status == 2 ? Theme.danger : status == 3 ? Theme.warning : Theme.text-faint;
+}
+
+export component PreviewPane inherits Rectangle {
+    in property <[PreviewRow]> rows;
+    in property <int> filter;
+    in property <int> count-all;
+    in property <int> count-changes;
+    in property <int> count-problems;
+    in property <int> count-unchanged;
+    in property <bool> empty;
+    in property <bool> drop-supported;
+    in property <bool> busy;
+    in property <string> note;
+    in property <[string]> recent;
+    callback open-recent(int);
+    callback filter-changed(int);
+    callback add-files();
+    callback add-folder();
+    callback paste-paths();
+    callback row-pressed(int, bool, bool);
+    callback toggle-exclude(int);
+    callback remove-selected();
+    callback select-all();
+    background: Theme.bg;
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Delete || e.text == Key.Backspace { root.remove-selected(); return accept; }
+            if e.modifiers.control && (e.text == "a" || e.text == "A") { root.select-all(); return accept; }
+            if e.modifiers.control && (e.text == "v" || e.text == "V") { root.paste-paths(); return accept; }
+            reject
+        }
+    }
+
+    VerticalLayout {
+        padding: Theme.s4;
+        padding-right: Theme.s2;
+        spacing: Theme.s3;
+        HorizontalLayout {
+            spacing: Theme.s2;
+            alignment: start;
+            Chip { text: @tr("All"); count: root.count-all; selected: root.filter == 0; clicked => { root.filter-changed(0); } }
+            Chip { text: @tr("Changes"); count: root.count-changes; tone: Theme.ok; selected: root.filter == 1; clicked => { root.filter-changed(1); } }
+            Chip { text: @tr("Problems"); count: root.count-problems; tone: Theme.danger; selected: root.filter == 2; clicked => { root.filter-changed(2); } }
+            Chip { text: @tr("Unchanged"); count: root.count-unchanged; selected: root.filter == 3; clicked => { root.filter-changed(3); } }
+            Rectangle { horizontal-stretch: 1; }
+            if root.busy: Text { text: @tr("Updating…"); color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+        }
+        if root.note != "": Text { text: root.note; color: Theme.text-muted; font-size: Theme.fs-sm; }
+        table := Rectangle {
+            vertical-stretch: 1;
+            background: Theme.surface;
+            border-radius: Theme.r-md;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+            VerticalLayout {
+                Rectangle {
+                    height: 32px;
+                    background: Theme.surface-2;
+                    HorizontalLayout {
+                        padding-left: 30px;
+                        padding-right: Theme.s3;
+                        spacing: Theme.s3;
+                        Text { text: @tr("Current name"); width: 42%; color: Theme.text-muted; font-size: Theme.fs-sm; font-weight: 600; vertical-alignment: center; }
+                        Text { text: ""; width: 14px; }
+                        Text { text: @tr("New name"); color: Theme.text-muted; font-size: Theme.fs-sm; font-weight: 600; vertical-alignment: center; }
+                    }
+                }
+                ListView {
+                    for row[i] in root.rows: Rectangle {
+                        height: 30px;
+                        background: row.selected ? Theme.accent-soft : rta.has-hover ? Theme.surface-2 : transparent;
+                        HorizontalLayout {
+                            padding-left: Theme.s3;
+                            padding-right: Theme.s3;
+                            spacing: Theme.s3;
+                            VerticalLayout { alignment: center; StatusDot { status: row.status; } }
+                            HorizontalLayout {
+                                width: 42%;
+                                spacing: 6px;
+                                if row.folder != "": Text { text: row.folder + "/"; color: Theme.text-faint; font-size: Theme.fs; vertical-alignment: center; overflow: elide; max-width: 160px; }
+                                Text {
+                                    text: row.original;
+                                    color: row.status == 3 ? Theme.text-faint : Theme.text;
+                                    font-size: Theme.fs;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                            Text { text: row.status == 1 ? "→" : ""; width: 14px; color: Theme.text-faint; vertical-alignment: center; }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: row.status == 2
+                                    ? Strings.problem(row.problem, row.problem-arg) + (row.problem-count > 1 ? "  (+" + (row.problem-count - 1) + ")" : "")
+                                    : row.status == 3 ? @tr("excluded")
+                                    : row.status == 0 ? @tr("unchanged") : row.target;
+                                color: row.status == 2 ? Theme.danger : row.status == 1 ? (row.adjusted ? Theme.warning : Theme.text) : Theme.text-faint;
+                                font-size: Theme.fs;
+                                font-weight: row.status == 1 ? 500 : 400;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Rectangle {
+                                width: 22px;
+                                opacity: rta.has-hover || row.status == 3 ? 1 : 0;
+                                Image {
+                                    width: 15px;
+                                    height: 15px;
+                                    source: row.status == 3 ? @image-url("icons/rotate-ccw.svg") : @image-url("icons/ban.svg");
+                                    colorize: xta.has-hover ? Theme.text : Theme.text-faint;
+                                }
+                                xta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-exclude(i); } }
+                            }
+                        }
+                        rta := TouchArea {
+                            pointer-event(e) => {
+                                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                    keys.focus();
+                                    root.row-pressed(i, e.modifiers.shift, e.modifiers.control || e.modifiers.meta);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.empty: Rectangle {
+                background: Theme.surface;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: Theme.s4;
+                    Text {
+                        text: root.drop-supported ? @tr("Drop files or folders here") : @tr("Add the files you want to rename");
+                        font-size: Theme.fs-xl;
+                        font-weight: 600;
+                        color: Theme.text;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: @tr("Nothing changes on disk until you press Rename — and every rename can be undone.");
+                        color: Theme.text-muted;
+                        font-size: Theme.fs-md;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: Theme.s2;
+                        Button { text: @tr("Add files…"); icon: @image-url("icons/file-plus.svg"); variant: 1; clicked => { root.add-files(); } }
+                        Button { text: @tr("Add folder…"); icon: @image-url("icons/folder-plus.svg"); clicked => { root.add-folder(); } }
+                        Button { text: @tr("Paste paths"); variant: 2; clicked => { root.paste-paths(); } }
+                    }
+                    if root.recent.length > 0: VerticalLayout {
+                        alignment: center;
+                        spacing: 6px;
+                        Text { text: @tr("Recent folders"); color: Theme.text-faint; font-size: Theme.fs-sm; horizontal-alignment: center; }
+                        for r[i] in root.recent: HorizontalLayout {
+                            alignment: center;
+                            Button { text: r; variant: 2; compact: true; clicked => { root.open-recent(i); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

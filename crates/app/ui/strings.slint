@@ -1,0 +1,158 @@
+// Every user-visible text that does not live in a component goes through
+// here, so the app has a single translation catalogue. Rust calls these
+// functions for its own messages.
+export global Strings {
+    pure public function problem(kind: int, arg: string) -> string {
+        if kind == 1 { return @tr("name is not valid Unicode"); }
+        if kind == 2 { return @tr("name is empty"); }
+        if kind == 3 { return @tr("contains the character “{}”", arg); }
+        if kind == 4 { return @tr("“{}” is a reserved name on Windows", arg); }
+        if kind == 5 { return @tr("ends with a dot or a space"); }
+        if kind == 6 { return @tr("name is too long ({})", arg); }
+        if kind == 7 { return @tr("path is too long ({})", arg); }
+        if kind == 8 { return @tr("would leave its folder"); }
+        if kind == 9 { return @tr("folders can only be renamed in place"); }
+        if kind == 10 { return @tr("same new name as {} other item(s)", arg); }
+        if kind == 11 { return @tr("an item with this name already exists"); }
+        if kind == 12 { return @tr("a parent of the new path is a file"); }
+        if kind == 13 { return @tr("new path is on another drive"); }
+        if kind == 14 { return @tr("no longer exists"); }
+        if kind == 15 { return arg; }
+        if kind == 16 { return @tr("no value for “{}”", arg); }
+        return arg;
+    }
+
+    pure public function step-title(kind: string) -> string {
+        if kind == "template" { return @tr("Template"); }
+        if kind == "replace" { return @tr("Replace"); }
+        if kind == "case" { return @tr("Change case"); }
+        if kind == "insert" { return @tr("Insert"); }
+        if kind == "remove" { return @tr("Remove"); }
+        if kind == "extension" { return @tr("Extension"); }
+        if kind == "sanitize" { return @tr("Make names safe"); }
+        return @tr("Unknown step");
+    }
+
+    pure public function step-hint(kind: string) -> string {
+        if kind == "template" { return @tr("Build names from tokens like {{stem}} or {{modified}}"); }
+        if kind == "replace" { return @tr("Find and replace text or patterns"); }
+        if kind == "case" { return @tr("lower, UPPER, Title or Sentence case"); }
+        if kind == "insert" { return @tr("Add text at the start, end or a position"); }
+        if kind == "remove" { return @tr("Cut characters, brackets or spaces"); }
+        if kind == "extension" { return @tr("Change or tidy the extension"); }
+        if kind == "sanitize" { return @tr("Replace characters not allowed in names"); }
+        return "";
+    }
+
+    pure public function field-label(key: string) -> string {
+        if key == "pattern" { return @tr("Template"); }
+        if key == "scope" { return @tr("Applies to"); }
+        if key == "find" { return @tr("Find"); }
+        if key == "replace" { return @tr("Replace with"); }
+        if key == "regex" { return @tr("Regular expression"); }
+        if key == "case_sensitive" { return @tr("Match case"); }
+        if key == "occurrence" { return @tr("Only match number (empty = all, -1 = last)"); }
+        if key == "mode" { return @tr("Case"); }
+        if key == "text" { return @tr("Text"); }
+        if key == "position" { return @tr("Where"); }
+        if key == "index" { return @tr("At character (overrides Where; negative counts from the end)"); }
+        if key == "first" { return @tr("Remove characters at the start"); }
+        if key == "last" { return @tr("Remove characters at the end"); }
+        if key == "from" { return @tr("Remove from character"); }
+        if key == "count" { return @tr("How many"); }
+        if key == "bracketed" { return @tr("Remove text in brackets"); }
+        if key == "trim" { return @tr("Trim spaces at both ends"); }
+        if key == "trim_chars" { return @tr("Also trim these characters"); }
+        if key == "collapse_spaces" { return @tr("Collapse repeated spaces"); }
+        if key == "set" { return @tr("Set extension to (empty removes it)"); }
+        if key == "case" { return @tr("Extension case"); }
+        if key == "target" { return @tr("Safe on"); }
+        if key == "replacement" { return @tr("Replace forbidden characters with"); }
+        if key == "counter.start" { return @tr("Numbers start at"); }
+        if key == "counter.step" { return @tr("Step"); }
+        if key == "counter.pad" { return @tr("Digits (empty = as needed, 0 = pad to the largest)"); }
+        if key == "counter.reset_on" { return @tr("Count"); }
+        if key == "order.by" { return @tr("Order (decides the numbers)"); }
+        if key == "order.desc" { return @tr("Reverse order"); }
+        if key == "filter.extensions" { return @tr("Only these extensions (comma separated)"); }
+        return key;
+    }
+
+    pure public function choice-label(value: string) -> string {
+        if value == "stem" { return @tr("Name without extension"); }
+        if value == "ext" { return @tr("Extension"); }
+        if value == "name" { return @tr("Whole name"); }
+        if value == "path" { return @tr("Folders and name (/ creates folders)"); }
+        if value == "lower" { return @tr("lower case"); }
+        if value == "upper" { return @tr("UPPER CASE"); }
+        if value == "title" { return @tr("Title Case"); }
+        if value == "sentence" { return @tr("Sentence case"); }
+        if value == "start" { return @tr("At the start"); }
+        if value == "end" { return @tr("At the end"); }
+        if value == "keep" { return @tr("Keep as is"); }
+        if value == "portable" { return @tr("Windows, macOS and Linux"); }
+        if value == "current_os" { return @tr("This computer only"); }
+        if value == "fail" { return @tr("Stop on conflicts"); }
+        if value == "skip" { return @tr("Skip conflicting items"); }
+        if value == "suffix" { return @tr("Add (2), (3), …"); }
+        if value == "system" { return @tr("Follow the system"); }
+        if value == "batch" { return @tr("Across all items"); }
+        if value == "folder" { return @tr("Separately in each folder"); }
+        if value == "added" { return @tr("As added"); }
+        if value == "modified" { return @tr("Modification date"); }
+        if value == "created" { return @tr("Creation date"); }
+        if value == "size" { return @tr("Size"); }
+        if value == "light" { return @tr("Light"); }
+        if value == "dark" { return @tr("Dark"); }
+        return value;
+    }
+
+    pure public function summary(changes: int, problems: int, unchanged: int) -> string {
+        return @tr("{} to rename · {} with problems · {} unchanged", changes, problems, unchanged);
+    }
+
+    pure public function rename-button(n: int) -> string {
+        if n == 0 { return @tr("Rename"); }
+        return @tr("Rename {n} item" | "Rename {n} items" % n);
+    }
+
+    pure public function renamed(n: int) -> string {
+        return @tr("Renamed {n} item" | "Renamed {n} items" % n);
+    }
+
+    pure public function undone(n: int) -> string {
+        return @tr("Undid {n} change" | "Undid {n} changes" % n);
+    }
+
+    pure public function not-matching(n: int) -> string {
+        return @tr("{n} item does not match the recipe’s filter" | "{n} items do not match the recipe’s filter" % n);
+    }
+
+    pure public function hidden-skipped(n: int) -> string {
+        return @tr("{n} hidden item skipped" | "{n} hidden items skipped" % n);
+    }
+
+    pure public function unreadable(n: int) -> string {
+        return @tr("{n} path could not be read" | "{n} paths could not be read" % n);
+    }
+
+    pure public function restored-missing(n: int) -> string {
+        return @tr("{n} saved item no longer exists" | "{n} saved items no longer exist" % n);
+    }
+
+    pure public function partial(done: int, skipped: int) -> string {
+        return @tr("{} changes applied, {} skipped", done, skipped);
+    }
+
+    pure public function recovery-text(applied: int, total: int) -> string {
+        return @tr("{} of {} changes had been applied when it stopped.", applied, total);
+    }
+    pure public function discard-text() -> string { return @tr("Discard the unsaved changes to this recipe?"); }
+    pure public function save-as-title() -> string { return @tr("Save recipe as"); }
+    pure public function preset-title() -> string { return @tr("Save step as preset"); }
+    pure public function rolled-back() -> string { return @tr("Nothing was renamed: all changes were rolled back"); }
+    pure public function recipe-blocked() -> string { return @tr("This recipe cannot run in this version"); }
+    pure public function untitled() -> string { return @tr("Untitled recipe"); }
+    pure public function op-failed(what: string, why: string) -> string { return @tr("Could not rename {}: {}", what, why); }
+    pure public function changed-since-preview() -> string { return @tr("The file changed on disk since the preview."); }
+}

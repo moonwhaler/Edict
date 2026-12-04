@@ -19,6 +19,8 @@ allow = [
     "Unlicense",
     "Zlib",
     "GPL-3.0-or-later",
+    # Slint is GPL-3.0-only (or proprietary), so the app binary is GPL-3.0-only.
+    "GPL-3.0-only",
     "LGPL-2.1-or-later",
 ]
 

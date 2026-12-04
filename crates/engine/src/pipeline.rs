@@ -3,6 +3,7 @@
 
 use std::cmp::Ordering;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
 use rayon::prelude::*;
 
@@ -26,22 +27,40 @@ pub struct Evaluation {
 }
 
 pub fn evaluate(items: &[Item], recipe: &Recipe, batch: &Batch) -> Evaluation {
-    let tokens: Vec<ItemTokens<'_>> = items.iter().map(ItemTokens::new).collect();
+    match evaluate_cancellable(items, recipe, batch, &AtomicBool::new(false)) {
+        Some(e) => e,
+        None => unreachable!("not cancelled"),
+    }
+}
+
+/// [`evaluate`] that stops early, returning `None`, once `cancel` is set.
+pub fn evaluate_cancellable(items: &[Item], recipe: &Recipe, batch: &Batch, cancel: &AtomicBool) -> Option<Evaluation> {
+    let cancelled = || cancel.load(AtomicOrdering::Relaxed);
+    let tokens: Vec<ItemTokens<'_>> = items.iter().map(|i| ItemTokens::new(i, &*batch.fs)).collect();
     let order = sort_order(&tokens, &recipe.order.by, batch);
+    if cancelled() {
+        return None;
+    }
     let counters = counter_table(&tokens, &order, recipe, batch);
+    if cancelled() {
+        return None;
+    }
     let candidates = order
         .par_iter()
         .enumerate()
         .map(|(pos, &i)| {
+            if cancelled() {
+                return None;
+            }
             let ctx = EvalCtx { tokens: &tokens[i], index: pos, batch, counters: &counters };
-            Candidate {
+            Some(Candidate {
                 source: items[i].path.clone(),
                 kind: items[i].kind,
                 target: evaluate_item(&ctx, &recipe.steps, batch.rules),
-            }
+            })
         })
-        .collect();
-    Evaluation { order, candidates }
+        .collect::<Option<Vec<_>>>()?;
+    Some(Evaluation { order, candidates })
 }
 
 /// Computes the target of one item.

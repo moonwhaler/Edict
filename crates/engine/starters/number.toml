@@ -1,0 +1,12 @@
+# Puts a running number in front of every name: "01 - holiday.jpg".
+schema = 1
+name = "Number files"
+description = "A running number in front of every name, padded to the batch size."
+tags = ["numbering"]
+
+[[counter]]
+pad = "auto"
+
+[[step]]
+type = "template"
+pattern = "{n} - {stem}"

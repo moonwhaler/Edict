@@ -2,10 +2,10 @@
 //! audio, image, video and hash providers plug in here later.
 
 use std::sync::OnceLock;
-use std::time::SystemTime;
 
 use jiff::tz::TimeZone;
 
+use crate::fs::{FileTimes, Fs};
 use crate::model::{Item, ItemKind, NameParts};
 use crate::value::{Value, ValueKind};
 
@@ -46,24 +46,18 @@ pub fn find(name: &str) -> Option<&'static TokenInfo> {
     TOKENS.iter().find(|t| t.name == name)
 }
 
-#[derive(Debug, Clone)]
-struct Meta {
-    len: u64,
-    created: Option<SystemTime>,
-    modified: Option<SystemTime>,
-}
-
 /// Per-item token source. Metadata is read lazily, at most once, and only
 /// when a token needs it.
 pub struct ItemTokens<'a> {
     item: &'a Item,
+    fs: &'a dyn Fs,
     original: Option<NameParts>,
-    meta: OnceLock<Option<Meta>>,
+    meta: OnceLock<Option<FileTimes>>,
 }
 
 impl<'a> ItemTokens<'a> {
-    pub fn new(item: &'a Item) -> Self {
-        Self { item, original: NameParts::from_item(item).ok(), meta: OnceLock::new() }
+    pub fn new(item: &'a Item, fs: &'a dyn Fs) -> Self {
+        Self { item, fs, original: NameParts::from_item(item).ok(), meta: OnceLock::new() }
     }
 
     pub fn item(&self) -> &'a Item {
@@ -74,16 +68,8 @@ impl<'a> ItemTokens<'a> {
         self.original.as_ref()
     }
 
-    fn meta(&self) -> Option<&Meta> {
-        self.meta
-            .get_or_init(|| {
-                std::fs::symlink_metadata(&self.item.path).ok().map(|m| Meta {
-                    len: m.len(),
-                    created: m.created().ok(),
-                    modified: m.modified().ok(),
-                })
-            })
-            .as_ref()
+    fn meta(&self) -> Option<&FileTimes> {
+        self.meta.get_or_init(|| self.fs.times(&self.item.path).ok()).as_ref()
     }
 
     fn component(&self, up: usize) -> Value {

@@ -1,0 +1,296 @@
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+
+export component FocusRing inherits Rectangle {
+    in property <bool> show;
+    border-radius: Theme.r-sm + 2px;
+    border-width: show ? 2px : 0px;
+    border-color: Theme.accent;
+}
+
+// 0 = secondary, 1 = primary, 2 = ghost, 3 = danger
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <int> variant: 0;
+    in property <bool> enabled: true;
+    in property <bool> compact: false;
+    callback clicked;
+    min-height: compact ? 26px : 32px;
+    min-width: content.preferred-width + (compact ? 16px : 24px);
+    border-radius: Theme.r-sm;
+    opacity: enabled ? 1 : 0.5;
+    background: variant == 1
+        ? (ta.has-hover && enabled ? Theme.accent-hover : Theme.accent)
+        : (ta.has-hover && enabled ? Theme.surface-2 : (variant == 2 ? transparent : Theme.surface));
+    border-width: variant == 0 ? 1px : 0px;
+    border-color: Theme.border;
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    forward-focus: fs;
+    content := HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: 16px;
+                height: 16px;
+                colorize: label.color;
+            }
+        }
+        label := Text {
+            text: root.text;
+            color: root.variant == 1 ? Theme.on-accent : root.variant == 3 ? Theme.danger : Theme.text;
+            font-size: Theme.fs;
+            font-weight: root.variant == 1 ? 600 : 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            reject
+        }
+    }
+    FocusRing { show: fs.has-focus; x: -3px; y: -3px; width: root.width + 6px; height: root.height + 6px; }
+}
+
+export component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> mono: false;
+    in property <bool> invalid: false;
+    out property <bool> focused: input.has-focus;
+    callback edited(string);
+    callback accepted(string);
+    min-height: 32px;
+    border-radius: Theme.r-sm;
+    border-width: 1px;
+    border-color: root.invalid ? Theme.danger : input.has-focus ? Theme.accent : Theme.border;
+    background: Theme.surface;
+    clip: true;
+    forward-focus: input;
+    accessible-role: text-input;
+    accessible-placeholder-text: root.placeholder;
+    animate border-color { duration: Theme.quick; }
+    input := TextInput {
+        accessible-role: none;
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        vertical-alignment: center;
+        single-line: true;
+        color: Theme.text;
+        selection-background-color: Theme.accent-soft;
+        selection-foreground-color: Theme.text;
+        font-size: Theme.fs;
+        font-family: root.mono ? "monospace" : "";
+        text <=> root.text;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(self.text); }
+    }
+    Text {
+        visible: root.text == "";
+        x: 10px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.placeholder;
+        color: Theme.text-faint;
+        font-size: Theme.fs;
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback toggled(bool);
+    width: 34px;
+    height: 20px;
+    border-radius: 10px;
+    opacity: enabled ? 1 : 0.5;
+    background: checked ? Theme.accent : Theme.surface-3;
+    animate background { duration: Theme.quick; }
+    accessible-role: switch;
+    accessible-checked: root.checked;
+    accessible-label: root.label;
+    forward-focus: fs;
+    knob := Rectangle {
+        x: root.checked ? parent.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: white;
+        drop-shadow-blur: 2px;
+        drop-shadow-color: #0003;
+        animate x { duration: Theme.quick; easing: ease-out; }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.checked = !root.checked; root.toggled(root.checked); }
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return { root.checked = !root.checked; root.toggled(root.checked); return accept; }
+            reject
+        }
+    }
+    FocusRing { show: fs.has-focus; border-radius: 12px; x: -3px; y: -3px; width: root.width + 6px; height: root.height + 6px; }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <int> count: -1;
+    in property <bool> selected;
+    in property <color> tone: Theme.text-muted;
+    callback clicked;
+    height: 28px;
+    min-width: row.preferred-width + 20px;
+    border-radius: 14px;
+    background: root.selected ? Theme.accent-soft : ta.has-hover ? Theme.surface-2 : transparent;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+    accessible-role: button;
+    accessible-label: root.text;
+    animate background { duration: Theme.quick; }
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        Text { text: root.text; color: root.selected ? Theme.accent : Theme.text; font-size: Theme.fs; vertical-alignment: center; }
+        if root.count >= 0: Text { text: root.count; color: root.tone; font-size: Theme.fs-sm; font-weight: 600; vertical-alignment: center; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// A dropdown over a list of values; labels come from Strings.choice-label
+// unless explicit labels are given.
+export component Select inherits Rectangle {
+    in property <[string]> values;
+    in property <[string]> labels;
+    in property <int> current;
+    in property <bool> enabled: true;
+    in property <string> placeholder;
+    callback selected(int);
+    min-width: 120px;
+    height: 32px;
+    border-radius: Theme.r-sm;
+    border-width: 1px;
+    border-color: fs.has-focus ? Theme.accent : Theme.border;
+    background: ta.has-hover ? Theme.surface-2 : Theme.surface;
+    opacity: enabled ? 1 : 0.5;
+    accessible-role: combobox;
+    forward-focus: fs;
+    function label-of(i: int) -> string {
+        if i < 0 { return ""; }
+        if root.labels.length > i { return root.labels[i]; }
+        if root.values.length > i { return Strings.choice-label(root.values[i]); }
+        return "";
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            text: root.current < 0 ? root.placeholder : root.label-of(root.current);
+            color: root.current < 0 ? Theme.text-faint : Theme.text;
+            font-size: Theme.fs;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text { text: "▾"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+    }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { popup.show(); } }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.DownArrow && root.current + 1 < max(root.values.length, root.labels.length) { root.selected(root.current + 1); return accept; }
+            if e.text == Key.UpArrow && root.current > 0 { root.selected(root.current - 1); return accept; }
+            if e.text == " " || e.text == Key.Return { popup.show(); return accept; }
+            reject
+        }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: max(root.width, 220px);
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.r-md;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: Theme.shadow;
+            VerticalLayout {
+                padding: 4px;
+                for _[i] in max(root.values.length, root.labels.length): Rectangle {
+                    height: 30px;
+                    border-radius: 5px;
+                    background: ita.has-hover ? Theme.surface-2 : (i == root.current ? Theme.accent-soft : transparent);
+                    Text {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        height: parent.height;
+                        text: root.label-of(i);
+                        color: Theme.text;
+                        font-size: Theme.fs;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    ita := TouchArea { clicked => { root.selected(i); } }
+                }
+            }
+        }
+    }
+}
+
+export component Card inherits Rectangle {
+    background: Theme.surface;
+    border-radius: Theme.r-md;
+    border-width: 1px;
+    border-color: Theme.border;
+}
+
+export component SectionTitle inherits Text {
+    color: Theme.text-muted;
+    font-size: Theme.fs-sm;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+}
+
+// A dimmed full-window layer with a centred card.
+export component Modal inherits Rectangle {
+    in property <length> card-width: 440px;
+    background: #0008;
+    TouchArea { }
+    card := Rectangle {
+        width: min(root.width - 48px, root.card-width);
+        height: inner.preferred-height;
+        background: Theme.surface;
+        border-radius: Theme.r-lg;
+        drop-shadow-blur: 30px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.shadow;
+        inner := VerticalLayout {
+            padding: Theme.s6;
+            spacing: Theme.s3;
+            @children
+        }
+    }
+}
