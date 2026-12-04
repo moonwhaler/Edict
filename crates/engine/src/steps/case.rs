@@ -1,0 +1,61 @@
+use serde::{Deserialize, Serialize};
+
+use super::{EvalCtx, NameParts, Scope, Step, StepError, edit_scope, yes};
+use crate::text;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaseMode {
+    Lower,
+    Upper,
+    /// Every word capitalised.
+    Title,
+    /// First letter capitalised.
+    Sentence,
+}
+
+/// Changes letter case.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Case {
+    pub mode: CaseMode,
+    #[serde(default)]
+    pub scope: Scope,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+impl Step for Case {
+    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+        edit_scope(parts, ctx.item(), self.scope, |t| {
+            Ok(match self.mode {
+                CaseMode::Lower => t.to_lowercase(),
+                CaseMode::Upper => t.to_uppercase(),
+                CaseMode::Title => text::title_case(t),
+                CaseMode::Sentence => text::sentence_case(t),
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::testing::run;
+    use super::*;
+
+    fn case(mode: CaseMode, scope: Scope) -> Case {
+        Case { mode, scope, enabled: true, when: None }
+    }
+
+    #[test]
+    fn modes() {
+        assert_eq!(
+            run(&case(CaseMode::Title, Scope::Stem), "/r/the WALL - part_two.MP3").unwrap(),
+            "The Wall - Part_Two.MP3"
+        );
+        assert_eq!(run(&case(CaseMode::Lower, Scope::Ext), "/r/A.JPG").unwrap(), "A.jpg");
+        assert_eq!(run(&case(CaseMode::Upper, Scope::Name), "/r/a.b").unwrap(), "A.B");
+        assert_eq!(run(&case(CaseMode::Sentence, Scope::Stem), "/r/HELLO world.txt").unwrap(), "Hello world.txt");
+    }
+}

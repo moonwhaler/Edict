@@ -1,0 +1,46 @@
+[package]
+name = "edict-engine"
+description = "UI-free rename engine: steps, planner, journal, undo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+directories = "6.0.0"
+globset = "0.4.22"
+jiff = { version = "1.1.0", features = ["serde"] }
+rayon = "1.12.0"
+regex = "1.13.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+toml = "1.2.3"
+toml_edit = { version = "0.25.21", features = ["serde"] }
+unicode-normalization = "0.1.26"
+unicode-segmentation = "1.13.3"
+walkdir = "2.5.1"
+
+[target."cfg(unix)".dependencies]
+rustix = { version = "1.1.6", features = ["fs"] }
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
+
+[dev-dependencies]
+criterion = "0.8"
+gungraun = "0.20"
+proptest = "1.12.0"
+tempfile = "3.27.0"
+
+[[bench]]
+name = "pipeline"
+harness = false
+
+[[bench]]
+name = "instructions"
+harness = false

@@ -1,0 +1,170 @@
+use std::collections::HashMap;
+
+use jiff::tz::TimeZone;
+
+use super::eval::CounterValue;
+use super::*;
+use crate::value::Value;
+
+struct L {
+    tokens: HashMap<&'static str, Value>,
+    params: HashMap<&'static str, Value>,
+    counter: Option<CounterValue>,
+    tz: TimeZone,
+}
+
+impl L {
+    fn new() -> Self {
+        let tz = TimeZone::fixed(jiff::tz::offset(2));
+        let date: jiff::ZonedDateTime = "2024-03-09T23:30:00+02:00[+02:00]".parse().unwrap();
+        let tokens = HashMap::from([
+            ("artist", Value::Str("AC/DC".into())),
+            ("title", Value::Str("back in black".into())),
+            ("track", Value::Str("3/12".into())),
+            ("year", Value::Int(1980)),
+            ("empty", Value::Str(String::new())),
+            ("modified", Value::DateTime(date)),
+            ("album", Value::Missing),
+        ]);
+        let params = HashMap::from([("disc", Value::Str("2".into()))]);
+        Self { tokens, params, counter: Some(CounterValue { value: Value::Int(7), width: None, auto_width: 3 }), tz }
+    }
+}
+
+impl Lookup for L {
+    fn token(&self, name: &str) -> Value {
+        self.tokens.get(name).cloned().unwrap_or(Value::Missing)
+    }
+    fn param(&self, name: &str) -> Option<Value> {
+        self.params.get(name).cloned()
+    }
+    fn counter(&self, name: Option<&str>) -> Option<CounterValue> {
+        if name.is_none() { self.counter.clone() } else { None }
+    }
+    fn tz(&self) -> &TimeZone {
+        &self.tz
+    }
+}
+
+fn r(t: &str) -> Result<String, EvalError> {
+    Template::parse(t).unwrap().render(&L::new())
+}
+
+fn err(t: &str) -> TemplateError {
+    Template::parse(t).unwrap_err()
+}
+
+#[test]
+fn renders() {
+    assert_eq!(r("plain").unwrap(), "plain");
+    assert_eq!(r("{{literal}}").unwrap(), "{literal}");
+    assert_eq!(r("{artist} - {title|title}").unwrap(), "AC_DC - Back In Black");
+    assert_eq!(r("{track|num:02}").unwrap(), "03");
+    assert_eq!(r("{year:6}").unwrap(), "001980");
+    assert_eq!(r("{n:003} {n:3} {n:03} {n:auto}").unwrap(), "007 007 007 007");
+    assert_eq!(r("{n|roman|upper}").unwrap(), "VII");
+    assert_eq!(r("{modified:%Y-%m-%d_%H%M}").unwrap(), "2024-03-09_2330");
+    assert_eq!(r("{modified|utc:%Y-%m-%d_%H%M}").unwrap(), "2024-03-09_2130");
+    assert_eq!(r("{modified}").unwrap(), "2024-03-09");
+    assert_eq!(r("{album ?? 'Unknown'}").unwrap(), "Unknown");
+    assert_eq!(r("{album ?? artist ?? 'x'}").unwrap(), "AC_DC");
+    assert_eq!(r("{empty|default('none')}").unwrap(), "none");
+    assert_eq!(r("{title[0..4]}").unwrap(), "back");
+    assert_eq!(r("{title[-5..]|upper}").unwrap(), "BLACK");
+    assert_eq!(r("{$disc:2}").unwrap(), "02");
+    assert_eq!(r("{title|replace(' ', '_')}").unwrap(), "back_in_black");
+    assert_eq!(r("{'a:b' }").unwrap(), "a:b");
+    assert_eq!(r("{title|replace('}', '{')}").unwrap(), "back in black");
+}
+
+#[test]
+fn missing_values_are_errors_not_empty_text() {
+    assert_eq!(r("{album}").unwrap_err(), EvalError::Missing { name: "album".into() });
+    assert_eq!(r("{album ?? nothing}").unwrap_err(), EvalError::Missing { name: "album".into() });
+}
+
+#[test]
+fn runtime_errors() {
+    assert!(matches!(r("{title:02}"), Err(EvalError::Format { .. })));
+    assert!(matches!(r("{title:%Y}"), Err(EvalError::Format { .. })));
+    assert!(matches!(r("{title:auto}"), Err(EvalError::Format { .. })));
+    assert!(matches!(r("{$nope}"), Err(EvalError::UnknownParam { .. })));
+    assert!(matches!(r("{n.other}"), Err(EvalError::UnknownCounter { .. })));
+}
+
+#[test]
+fn parse_errors_have_spans() {
+    let e = err("ab{title");
+    assert_eq!(e.span, 2..8);
+    let e = err("x}");
+    assert_eq!(e.span, 1..2);
+    let e = err("{title|}");
+    assert!(e.message.contains("filter name"), "{e:?}");
+    let e = err("{title:xyz}");
+    assert_eq!(e.span, 7..10);
+    let e = err("{}");
+    assert!(e.message.contains("empty"));
+    let e = err("{a b}");
+    assert_eq!(e.span, 3..4);
+    let e = err("{'open}");
+    assert!(e.message.contains("unclosed") || e.message.contains("unterminated"), "{e:?}");
+    assert!(err("{n.a.b}").message.contains("counters"));
+}
+
+#[test]
+fn slices_and_ranges_lex() {
+    let t = Template::parse("{title[1..3]}").unwrap();
+    let Part::Expr(e) = &t.parts[0] else { panic!() };
+    assert_eq!(e.alts[0].slice, Some(Slice { start: Some(1), end: Some(3) }));
+    let t = Template::parse("{title[..-2]}").unwrap();
+    let Part::Expr(e) = &t.parts[0] else { panic!() };
+    assert_eq!(e.alts[0].slice, Some(Slice { start: None, end: Some(-2) }));
+}
+
+#[test]
+fn filter_checks() {
+    let t = Template::parse("{a|lower|nope|replace('x')|lpad(3)}").unwrap();
+    let errs = t.check_filters();
+    assert_eq!(errs.len(), 2);
+    assert!(errs[0].message.contains("unknown filter"));
+    assert!(errs[1].message.contains("replace(find, with)"));
+}
+
+#[test]
+fn references() {
+    let t = Template::parse("{artist ?? $who} {n} {n.disc} {'lit'}").unwrap();
+    let refs: Vec<Primary> = t.references().into_iter().map(|r| r.primary).collect();
+    assert_eq!(
+        refs,
+        vec![
+            Primary::Token("artist".into()),
+            Primary::Param("who".into()),
+            Primary::Counter(None),
+            Primary::Counter(Some("disc".into())),
+        ]
+    );
+}
+
+mod props {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    proptest! {
+        #[test]
+        fn parser_never_panics(s in "\\PC{0,40}") {
+            let _ = Template::parse(&s);
+        }
+
+        #[test]
+        fn parser_never_panics_on_template_like_input(s in "[a-z{}|:.?$'\\[\\]()0-9 ,-]{0,30}") {
+            let _ = Template::parse(&s);
+        }
+
+        #[test]
+        fn literal_text_round_trips(s in "[^{}]{0,30}") {
+            let t = Template::parse(&s).unwrap();
+            prop_assert_eq!(t.render(&L::new()).unwrap(), s);
+        }
+    }
+}
