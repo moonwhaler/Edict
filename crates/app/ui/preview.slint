@@ -100,8 +100,16 @@ export component PreviewPane inherits Rectangle {
                 }
                 ListView {
                     for row[i] in root.rows: Rectangle {
-                        height: 30px;
+                        height: Theme.row-h;
                         background: row.selected ? Theme.accent-soft : rta.has-hover ? Theme.surface-2 : transparent;
+                        // A faint line between rows helps the eye along wider rows.
+                        if Theme.density > 0: Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            x: Theme.s3;
+                            width: parent.width - 2 * Theme.s3;
+                            background: Theme.border.with-alpha(0.6);
+                        }
                         // Below the row's content so the exclude button on top gets its clicks.
                         rta := TouchArea {
                             pointer-event(e) => {

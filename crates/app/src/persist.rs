@@ -63,11 +63,26 @@ pub struct Settings {
     pub recent: Vec<PathBuf>,
     #[serde(default)]
     pub layout: Layout,
+    /// 0 compact, 1 comfortable, 2 spacious.
+    #[serde(default = "comfortable")]
+    pub density: i32,
+}
+
+fn comfortable() -> i32 {
+    1
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: 0, keep_runs: fifty(), policy: 0, portable: false, recent: Vec::new(), layout: Layout::default() }
+        Self {
+            theme: 0,
+            keep_runs: fifty(),
+            policy: 0,
+            portable: false,
+            recent: Vec::new(),
+            layout: Layout::default(),
+            density: 1,
+        }
     }
 }
 

@@ -10,7 +10,8 @@ import { WorkbenchPage, FlowRow, PinRow, CompanionRow } from "workbench.slint";
 import { PreviewPane, PreviewRow } from "preview.slint";
 import { RecipePanel, StepCard, Field, ParamField, QuickAction, Span, MenuRow, TokenChip, LibraryItem } from "recipe.slint";
 
-export { Theme, Strings, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
+import { Util } from "strings.slint";
+export { Theme, Strings, Util, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
 
 export struct HistoryRow { id: string, time: string, is-undo: bool, renames: int, status: string, undone: bool, can-undo: bool }
 
@@ -31,6 +32,8 @@ export component AppWindow inherits Window {
     callback layout-changed(float);
     callback recipe-open-changed(bool);
     out property <bool> narrow: root.width < 900px;
+    property <bool> portable-hover;
+    property <string> portable-hint: @tr("Also checks every new name against the rules of Windows and macOS (no < > : \" \\ | ? *, no names like CON or NUL, no dot or space at the end, length limits), so files survive a USB stick, a NAS or another computer. Names that break a rule show as problems; nothing is changed. The “Make names safe” step fixes them.");
     // Smallest widths of the preview and the docked recipe panel.
     property <length> min-preview: 420px;
     property <length> min-recipe: 320px;
@@ -115,6 +118,8 @@ export component AppWindow inherits Window {
     in property <[string]> preset-names;
     in property <[TokenChip]> tokens;
     in property <[LibraryItem]> library;
+    in property <bool> library-filtered;
+    callback library-search(string);
     in property <int> result-state;
     in property <string> result-before;
     in property <string> result-after;
@@ -193,6 +198,7 @@ export component AppWindow inherits Window {
     callback open-settings();
     callback close-settings();
     callback theme-changed(int);
+    callback density-changed(int);
     callback keep-runs-changed(string);
     callback prompt-done(bool);
     callback cancel-preview();
@@ -205,6 +211,8 @@ export component AppWindow inherits Window {
             if e.modifiers.control && (e.text == "s" || e.text == "S") { if e.modifiers.shift { root.save-recipe-as(); } else { root.save-recipe(); } return accept; }
             if e.modifiers.control && e.text == Key.Return { if root.can-rename { root.rename(); } return accept; }
             if e.modifiers.control && (e.text == "z" || e.text == "Z") { root.undo-last(); return accept; }
+            if e.modifiers.control && e.modifiers.alt && e.text == Key.UpArrow && Theme.density < 2 { root.density-changed(Theme.density + 1); return accept; }
+            if e.modifiers.control && e.modifiers.alt && e.text == Key.DownArrow && Theme.density > 0 { root.density-changed(Theme.density - 1); return accept; }
             if e.text == Key.Escape && root.history-open { root.close-history(); return accept; }
             if e.text == Key.Escape && root.narrow && root.recipe-open { root.recipe-open = false; root.recipe-open-changed(false); return accept; }
             reject
@@ -328,8 +336,19 @@ export component AppWindow inherits Window {
                     VerticalLayout { alignment: center; Select { width: root.narrow ? 150px : 210px; values: ["fail", "skip", "suffix"]; current: root.policy; selected(i) => { root.policy-changed(i); } } }
                     HorizontalLayout {
                         spacing: Theme.s2;
-                        VerticalLayout { alignment: center; Toggle { checked: root.portable; label: @tr("Names safe on every system"); toggled(v) => { root.portable-changed(v); } } }
-                        Text { text: @tr("Safe on every system"); color: Theme.text-muted; vertical-alignment: center; }
+                        VerticalLayout { alignment: center; Toggle { checked: root.portable; label: @tr("Check names for Windows & Mac too"); toggled(v) => { root.portable-changed(v); } } }
+                        Text { text: root.narrow ? @tr("Windows & Mac") : @tr("Check names for Windows & Mac too"); color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+                        // ⓘ with an explanation on hover.
+                        Rectangle {
+                            width: 18px;
+                            accessible-role: text;
+                            accessible-label: root.portable-hint;
+                            Text { text: "ⓘ"; font-size: Theme.fs-md; color: ita.has-hover ? Theme.accent : Theme.text-faint; }
+                            ita := TouchArea {
+                                mouse-cursor: help;
+                                changed has-hover => { root.portable-hover = self.has-hover; }
+                            }
+                        }
                     }
                     VerticalLayout {
                         alignment: center;
@@ -379,6 +398,8 @@ export component AppWindow inherits Window {
                 params: root.params;
                 tokens: root.tokens;
                 library: root.library;
+                    library-filtered: root.library-filtered;
+                    library-search(q) => { root.library-search(q); }
                 preset-names: root.preset-names;
                 win-width: root.width;
                 win-height: root.height;
@@ -442,6 +463,8 @@ export component AppWindow inherits Window {
             preset-names: root.preset-names;
             tokens: root.tokens;
             library: root.library;
+                    library-filtered: root.library-filtered;
+                    library-search(q) => { root.library-search(q); }
             result-state: root.result-state;
             result-before: root.result-before;
             result-after: root.result-after;
@@ -494,6 +517,27 @@ export component AppWindow inherits Window {
             Text { text: root.toast; color: Theme.dark ? #1d1e21 : #f2f2f2; vertical-alignment: center; }
             if root.toast-undo: VerticalLayout { alignment: center; Button { text: @tr("Undo"); compact: true; variant: 1; clicked => { root.toast-action(); } } }
             VerticalLayout { alignment: center; Button { icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { root.toast-dismiss(); } } }
+        }
+    }
+
+    // Explanation of the Windows & Mac check (above everything else).
+    if root.portable-hover: Rectangle {
+        width: min(360px, root.width - 32px);
+        height: phint.preferred-height + 20px;
+        x: root.width - self.width - 16px;
+        y: root.height - root.bottom-bar - self.height - 8px;
+        background: Theme.dark ? #f2f2f2 : #1d1e21;
+        border-radius: Theme.r-sm;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: Theme.shadow;
+        phint := Text {
+            x: 10px;
+            y: 10px;
+            width: parent.width - 20px;
+            text: root.portable-hint;
+            font-size: Theme.fs-sm;
+            color: Theme.dark ? #1d1e21 : #f2f2f2;
+            wrap: word-wrap;
         }
     }
 
@@ -551,6 +595,12 @@ export component AppWindow inherits Window {
         Text { text: @tr("Settings"); font-size: Theme.fs-xl; font-weight: 600; color: Theme.text; }
         SectionTitle { text: @tr("APPEARANCE"); }
         Select { values: ["system", "light", "dark"]; current: root.theme-mode; selected(i) => { root.theme-changed(i); } }
+        Text { text: @tr("Density of lists and cards (Ctrl+Alt+↑/↓):"); color: Theme.text-muted; wrap: word-wrap; }
+        Segmented {
+            labels: [@tr("Compact"), @tr("Comfortable"), @tr("Spacious")];
+            current: Theme.density;
+            selected(i) => { root.density-changed(i); }
+        }
         SectionTitle { text: @tr("HISTORY"); }
         Text { text: @tr("Keep at least this many runs (older runs are also kept for 30 days):"); color: Theme.text-muted; wrap: word-wrap; }
         TextField { text: root.keep-runs; edited(t) => { root.keep-runs-changed(t); } }

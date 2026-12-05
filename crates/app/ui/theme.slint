@@ -41,6 +41,15 @@ export global Theme {
     out property <length> fs-lg: 16px;
     out property <length> fs-xl: 20px;
 
+    // Density: 0 compact, 1 comfortable (default), 2 spacious. Rows and
+    // cards take their heights from here.
+    in-out property <int> density: 1;
+    out property <length> row-h: density == 0 ? 28px : density == 1 ? 36px : 44px;
+    out property <length> card-h: density == 0 ? 50px : density == 1 ? 58px : 68px;
+    out property <length> card-pad: density == 0 ? 6px : density == 1 ? 9px : 13px;
+    out property <length> list-h: density == 0 ? 28px : density == 1 ? 34px : 40px;
+    out property <length> gap: density == 0 ? 6px : density == 1 ? 8px : 12px;
+
     out property <duration> quick: 120ms;
     out property <duration> calm: 180ms;
 }

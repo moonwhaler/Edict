@@ -271,6 +271,64 @@ pub fn diff(before: &str, after: &str, show_removed: bool) -> Vec<(String, i32)>
     out
 }
 
+/// Only what changed, for a step card: "+ text" for insertions, "− text"
+/// for removals, "old → new" for replacements, at most three edits
+/// ("… +2 more" after that). Spaces at the edges of an edit show as ␣.
+pub fn change_summary(spans: &[(String, i32)]) -> Vec<(String, i32)> {
+    let show = |s: &str| {
+        let t = s.trim();
+        if t.is_empty() {
+            "␣".repeat(s.chars().count().min(3))
+        } else {
+            let lead = if s.starts_with(' ') { "␣" } else { "" };
+            let tail = if s.ends_with(' ') { "␣" } else { "" };
+            format!("{lead}{t}{tail}")
+        }
+    };
+    // Consecutive changed spans form one edit: (removed, inserted).
+    let mut edits: Vec<(String, String)> = Vec::new();
+    let mut open = false;
+    for (text, kind) in spans {
+        match *kind {
+            REMOVED | INSERTED => {
+                if !open {
+                    edits.push((String::new(), String::new()));
+                    open = true;
+                }
+                let e = edits.last_mut().expect("just pushed");
+                if *kind == REMOVED { e.0.push_str(text) } else { e.1.push_str(text) }
+            }
+            _ => open = false,
+        }
+    }
+    let mut out: Vec<(String, i32)> = Vec::new();
+    for (n, (rem, ins)) in edits.iter().enumerate() {
+        if n == 3 {
+            out.push((format!("  … +{} more", edits.len() - 3), SAME));
+            break;
+        }
+        if n > 0 {
+            out.push(("   ".into(), SAME));
+        }
+        match (rem.is_empty(), ins.is_empty()) {
+            (true, false) => {
+                out.push(("+ ".into(), SAME));
+                out.push((show(ins), INSERTED));
+            }
+            (false, true) => {
+                out.push(("− ".into(), SAME));
+                out.push((show(rem), REMOVED));
+            }
+            _ => {
+                out.push((show(rem), REMOVED));
+                out.push((" → ".into(), SAME));
+                out.push((show(ins), INSERTED));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,6 +409,20 @@ mod tests {
         w.stop_at = Some(3);
         w.clamp_stop(4);
         assert_eq!(w.stop_at, None, "a stop after the last step means no stop");
+    }
+
+    #[test]
+    fn change_summary_lists_edits_only() {
+        let s =
+            |a: &str, b: &str| -> String { change_summary(&diff(a, b, true)).into_iter().map(|(t, _)| t).collect() };
+        assert_eq!(s("IMG_0042", "2026-12-05 IMG_0042"), "+ 2026-12-05␣");
+        assert_eq!(s("my_file", "my file"), "_ → ␣");
+        assert_eq!(s("IMG_0042", "Img_0042"), "MG → mg");
+        assert_eq!(s("a [HD]", "a"), "− ␣[HD]");
+        assert_eq!(s("same", "same"), "");
+        assert_eq!(s("a1b2c3d4", "aXbXcXdX"), "1 → X   2 → X   3 → X  … +1 more");
+        let kinds: Vec<i32> = change_summary(&diff("x", "x1", true)).into_iter().map(|(_, k)| k).collect();
+        assert_eq!(kinds, [SAME, INSERTED]);
     }
 
     #[test]

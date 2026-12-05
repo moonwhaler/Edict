@@ -2,7 +2,7 @@ import { ScrollView, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 import { Button, TextField, Toggle, Select, Card, SectionTitle, Splitter, DiffLine, DiffPart } from "components.slint";
-import { FieldEditor, MenuRow, Field, ParamField, TokenChip, LibraryItem } from "recipe.slint";
+import { FieldEditor, MenuRow, Field, ParamField, TokenChip, LibraryItem, StepLibrary } from "recipe.slint";
 
 // One step in the Workbench flow. state: 0 none, 1 applied, 2 skipped
 // (condition), 3 turned off, 4 failed (note), 5 not reached, 6 after the stop.
@@ -30,7 +30,6 @@ component FlowItem inherits Rectangle {
     callback drag-move(length);
     callback drag-end(bool);
     property <bool> dim: root.data.state == 6 || !root.data.enabled;
-    height: body.preferred-height + 16px;
     border-radius: Theme.r-md;
     border-width: 1px;
     border-color: root.lifted || root.selected ? Theme.accent : root.stopped-here ? Theme.warning : Theme.border;
@@ -59,10 +58,10 @@ component FlowItem inherits Rectangle {
         }
         clicked => { if !self.was-drag { root.select(); } }
     }
+    // The layout sizes the card, so every line stays inside it.
     body := HorizontalLayout {
-        x: 0;
-        y: 8px;
-        width: parent.width;
+        padding-top: Theme.card-pad;
+        padding-bottom: Theme.card-pad;
         padding-left: 6px;
         padding-right: Theme.s3;
         spacing: Theme.s2;
@@ -110,9 +109,13 @@ component FlowItem inherits Rectangle {
             }
             if root.data.summary != "": Text { text: root.data.summary; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
             if root.data.state == 4: Text { text: root.data.note; font-size: Theme.fs-sm; color: Theme.danger; overflow: elide; }
-            if root.data.state != 4 && root.data.name.length > 0: HorizontalLayout {
+            if root.data.state == 1 && root.data.name.length == 0 && root.data.folder == "": Text {
+                text: @tr("no change for this file");
+                font-size: Theme.fs-sm;
+                color: Theme.text-faint;
+            }
+            if root.data.state == 1 && root.data.name.length > 0: HorizontalLayout {
                 spacing: 4px;
-                Text { text: "→"; font-size: Theme.fs-sm; color: Theme.accent; vertical-alignment: center; }
                 DiffLine {
                     horizontal-stretch: 1;
                     parts: root.data.name;
@@ -307,6 +310,8 @@ export component WorkbenchPage inherits Rectangle {
     in property <[ParamField]> params;
     in property <[TokenChip]> tokens;
     in property <[LibraryItem]> library;
+    in property <bool> library-filtered;
+    callback library-search(string);
     in property <[string]> preset-names;
     in property <length> win-width;
     in property <length> win-height;
@@ -402,17 +407,25 @@ export component WorkbenchPage inherits Rectangle {
         header := Card {
             height: hl.preferred-height;
             hl := VerticalLayout {
-                padding: Theme.s4;
+                padding-top: Theme.s4;
+                padding-bottom: Theme.s4;
+                padding-left: Theme.s6;
+                padding-right: Theme.s6;
                 spacing: 6px;
                 HorizontalLayout {
                     spacing: Theme.s2;
-                    Text {
-                        text: root.has-example ? "📁 " + root.folder : @tr("Add files to pick an example");
-                        font-size: Theme.fs-sm;
-                        color: Theme.text-muted;
-                        overflow: elide;
+                    // Where the example is and what it is called now; click to search.
+                    Rectangle {
                         horizontal-stretch: 1;
-                        vertical-alignment: center;
+                        Text {
+                            width: 100%;
+                            text: root.has-example ? "📁 " + root.folder + "  ·  " + root.original : @tr("Add files to pick an example");
+                            font-size: Theme.fs-sm;
+                            color: ota.has-hover ? Theme.text : Theme.text-muted;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                        ota := TouchArea { mouse-cursor: text; clicked => { root.start-search(); } }
                     }
                     Button { text: "◀"; compact: true; variant: 2; enabled: root.can-back; clicked => { root.back(); keys.focus(); } }
                     Button { text: "▶"; compact: true; variant: 2; enabled: root.can-forward; clicked => { root.forward(); keys.focus(); } }
@@ -430,17 +443,11 @@ export component WorkbenchPage inherits Rectangle {
                     }
                     Button { text: root.pinned ? @tr("📌 Pinned") : @tr("📌 Pin"); compact: true; variant: root.pinned ? 1 : 0; enabled: root.has-example; clicked => { root.pin(); keys.focus(); } }
                 }
-                if !root.searching: HorizontalLayout {
-                    spacing: Theme.s3;
-                    DiffLine {
-                        parts: [{ text: root.original, kind: 0 }];
-                        size: Theme.fs-xl;
-                        base: Theme.text-muted;
-                        max-width: (parent.width - 30px) * 0.42;
-                        TouchArea { mouse-cursor: text; clicked => { root.start-search(); } }
-                    }
-                    if root.has-example: Text { text: "→"; font-size: Theme.fs-xl; color: Theme.accent; vertical-alignment: center; }
-                    DiffLine { horizontal-stretch: 1; parts: root.target; size: Theme.fs-xl; weight: 700; fade-to: Theme.surface; }
+                // The new name: what this is all about.
+                if !root.searching && root.has-example: DiffLine {
+                    parts: root.target;
+                    size: Theme.fs-xl;
+                    weight: 600;
                 }
                 if root.searching: VerticalLayout {
                     spacing: 4px;
@@ -495,7 +502,7 @@ export component WorkbenchPage inherits Rectangle {
         }
         // Pinned examples
         for p[i] in root.pins: Rectangle {
-            height: 30px;
+            height: Theme.list-h;
             border-radius: Theme.r-sm;
             background: pta.has-hover ? Theme.surface-2 : Theme.surface;
             border-width: 1px;
@@ -509,7 +516,11 @@ export component WorkbenchPage inherits Rectangle {
                 if p.problem: VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.danger; } }
                 Text { text: (p.folder != "" ? p.folder + "/" : "") + p.original; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; max-width: (parent.width - 60px) * 0.4; vertical-alignment: center; }
                 Text { text: "→"; font-size: Theme.fs-sm; color: Theme.text-faint; vertical-alignment: center; }
-                DiffLine { horizontal-stretch: 1; parts: p.target; size: Theme.fs-sm; weight: 500; fade-to: pta.has-hover ? Theme.surface-2 : Theme.surface; }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    DiffLine { parts: p.target; size: Theme.fs-sm; weight: 500; }
+                }
                 Button { text: "✕"; compact: true; variant: 2; clicked => { root.unpin(i); keys.focus(); } }
             }
         }
@@ -523,7 +534,7 @@ export component WorkbenchPage inherits Rectangle {
                 ScrollView {
                     VerticalLayout {
                         padding-right: Theme.s2;
-                        spacing: Theme.s2;
+                        spacing: Theme.gap;
                         alignment: start;
                         if root.stop-at >= 0: Rectangle {
                             height: 30px;
@@ -563,7 +574,7 @@ export component WorkbenchPage inherits Rectangle {
                                 : root.drag-y < self.top + self.height / 2 ? (i == 0 || root.drag-y >= self.top - Theme.s2 ? i : -1)
                                 : (i + 1 == root.flow.length || root.drag-y < self.top + self.height + Theme.s2 ? i + 1 : -1);
                             changed slot => { if self.slot >= 0 { root.drop-slot = self.slot; } }
-                            height: item.height;
+                            height: item.preferred-height;
                             item := FlowItem {
                                 width: parent.width;
                                 data: s;
@@ -606,48 +617,22 @@ export component WorkbenchPage inherits Rectangle {
                                 height: parent.height;
                                 text: @tr("Add step");
                                 icon: @image-url("icons/plus.svg");
-                                clicked => { addmenu.show(); }
+                                clicked => { root.library-search(""); addmenu.show(); }
                             }
                             addmenu := PopupWindow {
+                                close-policy: close-on-click-outside;
                                 property <length> btn-y: parent.absolute-position.y - root.absolute-position.y;
                                 x: 0;
                                 width: parent.width;
                                 height: min(500px, root.height - 16px);
                                 y: self.btn-y + parent.height + 4px + self.height <= root.height ? parent.height + 4px : max(8px - self.btn-y, -self.height - 4px);
-                                Rectangle {
-                                    clip: true;
-                                    background: Theme.surface;
-                                    border-radius: Theme.r-md;
-                                    border-width: 1px;
-                                    border-color: Theme.border;
-                                    drop-shadow-blur: 16px;
-                                    drop-shadow-color: Theme.shadow;
-                                    ScrollView {
-                                        VerticalLayout {
-                                            padding: 6px;
-                                            for item[li] in root.library: VerticalLayout {
-                                                if li == 0 || root.library[li - 1].group != item.group: Rectangle {
-                                                    height: li == 0 ? 22px : 30px;
-                                                    Text { x: 10px; y: parent.height - self.height - 4px; text: Strings.group-title(item.group); font-size: 11px; font-weight: 700; color: Theme.text-faint; }
-                                                }
-                                                Rectangle {
-                                                    height: 34px;
-                                                    border-radius: 6px;
-                                                    background: lta.has-hover ? Theme.surface-2 : transparent;
-                                                    HorizontalLayout {
-                                                        padding-left: 10px;
-                                                        padding-right: 10px;
-                                                        spacing: Theme.s3;
-                                                        Text { text: Strings.step-title(item.kind); font-size: Theme.fs; font-weight: 600; color: Theme.text; vertical-alignment: center; }
-                                                        Text { text: Strings.step-example(item.kind); font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; }
-                                                    }
-                                                    lta := TouchArea { clicked => { root.add-step(item.kind); } }
-                                                }
-                                            }
-                                            if root.preset-names.length > 0: Rectangle { height: 1px; background: Theme.border; }
-                                            for p[pi] in root.preset-names: MenuRow { text: "★ " + p; clicked => { root.add-preset(pi); } }
-                                        }
-                                    }
+                                StepLibrary {
+                                    library: root.library;
+                                    preset-names: root.preset-names;
+                                    filtered: root.library-filtered;
+                                    search(q) => { root.library-search(q); }
+                                    add-step(k) => { root.add-step(k); addmenu.close(); }
+                                    add-preset(i) => { root.add-preset(i); addmenu.close(); }
                                 }
                             }
                         }
@@ -719,6 +704,8 @@ export component WorkbenchPage inherits Rectangle {
         x: root.ghost-x - root.absolute-position.x;
         y: root.drag-y - root.grab-y - root.absolute-position.y;
         width: root.ghost-w;
+        // Its own height, not the page's (it is placed outside any layout).
+        height: self.preferred-height;
         drop-shadow-blur: 24px;
         drop-shadow-offset-y: 8px;
         drop-shadow-color: Theme.shadow;

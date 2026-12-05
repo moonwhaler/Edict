@@ -196,6 +196,47 @@ pub fn specs(kind: &str) -> &'static [Spec] {
     }
 }
 
+/// Extra words people may search for, per step (English; the translated
+/// titles and descriptions are searched too).
+const LIBRARY_KEYWORDS: &[(&str, &str)] = &[
+    ("replace", "find search substitute swap text regex underscore"),
+    ("insert", "add prefix suffix append prepend text"),
+    ("remove", "delete cut strip trim characters digits brackets spaces"),
+    ("case", "upper lower title capital capitalise capitalize"),
+    ("swap", "exchange reorder artist title around separator"),
+    ("shorten", "truncate length limit cut long max characters"),
+    ("set", "rename new name text fixed"),
+    ("number", "counter count sequence index serial numbering enumerate"),
+    ("date", "time day month year timestamp exif taken modified created"),
+    ("pad_numbers", "zero leading zeros sort digits padding"),
+    ("info", "tag tags metadata artist album title track camera lens exif"),
+    ("folders", "folder directory move sort organise organize subfolder year month"),
+    ("clean", "tidy brackets underscores dots"),
+    ("sanitize", "safe invalid forbidden characters windows portable ascii"),
+    ("extension", "ext suffix jpeg jpg lower upper map"),
+    ("clear", "empty blank erase name"),
+    ("template", "custom advanced pattern tokens expression"),
+];
+
+/// Library entries matching every word of `query` (case-insensitive) in
+/// the step's searchable text (`text_of(kind)`: translated title,
+/// description and example) or its keywords. An empty query keeps all.
+pub fn search_library(query: &str, text_of: &dyn Fn(&str, &str) -> String) -> Vec<(&'static str, &'static str)> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    LIBRARY
+        .iter()
+        .copied()
+        .filter(|(group, kind)| {
+            if words.is_empty() {
+                return true;
+            }
+            let keywords = LIBRARY_KEYWORDS.iter().find(|(k, _)| k == kind).map_or("", |(_, w)| w);
+            let hay = format!("{kind} {keywords} {}", text_of(group, kind)).to_lowercase();
+            words.iter().all(|w| hay.contains(w.as_str()))
+        })
+        .collect()
+}
+
 /// Defaults that differ from "absent" (switches whose serde default is true).
 fn default_true(key: &str) -> bool {
     matches!(key, "case_sensitive" | "enabled" | "square" | "curly" | "fallback" | "at_word")
@@ -1072,6 +1113,22 @@ mod tests {
         let mut r = recipe("[[step]]\ntype = \"template\"\npattern = \"{stem} \"\n");
         insert_token(&mut r, 0, "pattern", "modified").unwrap();
         assert_eq!(fields(&r, 0)[0].value, "{stem} {modified}");
+    }
+
+    #[test]
+    fn library_search_finds_steps_by_words() {
+        let text = |_: &str, kind: &str| format!("title of {kind}");
+        let kinds = |q: &str| search_library(q, &text).into_iter().map(|(_, k)| k).collect::<Vec<_>>();
+        assert_eq!(kinds("").len(), LIBRARY.len());
+        assert_eq!(kinds("counter"), ["number"]);
+        assert!(kinds("Directory").contains(&"folders"));
+        assert!(kinds("exif").contains(&"date") && kinds("exif").contains(&"info"));
+        assert_eq!(kinds("zero leading"), ["pad_numbers"]);
+        assert!(kinds("nothing-like-this").is_empty());
+        assert_eq!(kinds("title of shorten"), ["shorten"], "translated text is searched too");
+        for (_, k) in LIBRARY {
+            assert!(LIBRARY_KEYWORDS.iter().any(|(kk, _)| kk == k), "{k} has keywords");
+        }
     }
 
     #[test]

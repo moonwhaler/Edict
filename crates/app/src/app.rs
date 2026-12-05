@@ -24,8 +24,14 @@ use crate::runner::{self, Choice, Event, Work};
 use crate::worker::{Inputs, Job, Worker};
 use crate::{
     AppWindow, CompanionRow, DiffPart, Field, FlowRow, HistoryRow, LibraryItem, ParamField, PinRow, Span, StepCard,
-    Strings, Theme, TokenChip,
+    Strings, Theme, TokenChip, Util,
 };
+
+/// Every word of `query` appears in `text`, ignoring case.
+fn matches_words(text: &str, query: &str) -> bool {
+    let text = text.to_lowercase();
+    query.split_whitespace().all(|w| text.contains(&w.to_lowercase()))
+}
 
 enum Prompt {
     SaveAs,
@@ -470,13 +476,13 @@ impl Ctx {
                 let stopped = st.wb.stop_at.is_some_and(|k| i > k);
                 let state = trace.and_then(|t| t.steps.get(i)).map(|t| &t.state);
                 let (prev_dir, prev_file) = split(&prev);
-                let same = || diff(&prev_file, &prev_file, false);
+                let same = Vec::new;
                 let mut folder = String::new();
                 let (code, name, note) = match state {
                     _ if stopped => (6, same(), String::new()),
                     Some(TraceState::Done(n)) => {
                         let (dir, file) = split(n);
-                        let d = diff(&prev_file, &file, true);
+                        let d = crate::workbench::change_summary(&diff(&prev_file, &file, true));
                         if dir != prev_dir {
                             folder = dir;
                         }
@@ -1227,6 +1233,7 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
     {
         let s = st.borrow();
         ui.global::<Theme>().set_mode(s.settings.theme);
+        ui.global::<Theme>().set_density(s.settings.density.clamp(0, 2));
         ui.set_theme_mode(s.settings.theme);
         ui.set_policy(s.settings.policy);
         ui.set_portable(s.settings.portable);
@@ -1286,6 +1293,23 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         ui.set_recovery(ui.global::<Strings>().invoke_recovery_text(applied as i32, j.ops.len() as i32));
     }
 
+    {
+        ui.global::<Util>().on_matches(|text, query| matches_words(&text, &query));
+        let weak = ui.as_weak();
+        ui.global::<Util>().on_first_match(move |values, labels, key, query| {
+            let Some(ui) = weak.upgrade() else { return -1 };
+            let strings = ui.global::<Strings>();
+            let n = values.row_count().max(labels.row_count());
+            (0..n)
+                .find(|&i| {
+                    let label = labels.row_data(i).filter(|_| i < labels.row_count()).unwrap_or_else(|| {
+                        strings.invoke_choice_label_for(key.clone(), values.row_data(i).unwrap_or_default())
+                    });
+                    matches_words(&label, &query)
+                })
+                .map_or(-1, |i| i as i32)
+        });
+    }
     wire(ui, &ctx);
     Ok(App {
         _timers: Vec::new(),
@@ -1558,6 +1582,26 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
             }
             None => {}
         }
+    });
+    on!(on_library_search, |c, query| {
+        let Some(ui) = c.ui() else { return };
+        let s = ui.global::<Strings>();
+        // Group titles are left out: "Numbers & dates" would make every
+        // step of that group match "date".
+        let text = |_group: &str, kind: &str| {
+            format!(
+                "{} {} {}",
+                s.invoke_step_title(kind.into()),
+                s.invoke_step_hint(kind.into()),
+                s.invoke_step_example(kind.into())
+            )
+        };
+        let items: Vec<LibraryItem> = recipe_edit::search_library(&query, &text)
+            .into_iter()
+            .map(|(group, kind)| LibraryItem { group: group.into(), kind: kind.into() })
+            .collect();
+        ui.set_library(ModelRc::new(VecModel::from(items)));
+        ui.set_library_filtered(!query.trim().is_empty());
     });
     on!(on_mode_changed, |c, mode| {
         c.set_mode(mode);
@@ -1930,6 +1974,14 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
             ui.set_settings_open(false);
         }
     });
+    on!(on_density_changed, |c, i| {
+        let d = i.clamp(0, 2);
+        if let Some(ui) = c.ui() {
+            ui.global::<Theme>().set_density(d);
+        }
+        c.st.borrow_mut().settings.density = d;
+        c.save_settings();
+    });
     on!(on_theme_changed, |c, i| {
         c.st.borrow_mut().settings.theme = i;
         if let Some(ui) = c.ui() {
@@ -2095,6 +2147,28 @@ mod tests {
         ui.invoke_select_step(-1);
         click("Add step");
         shot("2-library");
+        ui.invoke_library_search("date".into());
+        shot("2b-library-search");
+        ui.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
+        // A long dropdown with its search box, filtered.
+        ui.invoke_add_step("info".into());
+        // The "Value" dropdown of the info step (the one below the step cards).
+        let value_select = ElementHandle::find_by_element_type_name(&ui, "Select")
+            .filter(|s| s.absolute_position().y > 400.0 && s.absolute_position().x > 800.0)
+            .min_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+        if let Some(sel) = value_select {
+            let (p, s) = (sel.absolute_position(), sel.size());
+            let c = slint::LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0);
+            ui.window().dispatch_event(WindowEvent::PointerPressed { position: c, button: PointerEventButton::Left });
+            ui.window().dispatch_event(WindowEvent::PointerReleased { position: c, button: PointerEventButton::Left });
+            shot("2c-select-open");
+            for ch in "cam".chars() {
+                ui.window().dispatch_event(WindowEvent::KeyPressed { text: ch.to_string().into() });
+                ui.window().dispatch_event(WindowEvent::KeyReleased { text: ch.to_string().into() });
+            }
+            shot("2d-select-search");
+            ui.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
+        }
         ui.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
         ui.window().dispatch_event(WindowEvent::KeyReleased { text: slint::platform::Key::Escape.into() });
         ui.invoke_add_step("template".into());
@@ -2143,6 +2217,26 @@ mod tests {
         ui.invoke_wb_pick(0);
         preview_now(&_app);
         shot("5-workbench");
+        // Mid-drag: the floating card keeps its own height.
+        {
+            let cards: Vec<_> = ElementHandle::find_by_element_type_name(&ui, "FlowItem").collect();
+            if let Some(c) = cards.get(1) {
+                let (p, s) = (c.absolute_position(), c.size());
+                let start = slint::LogicalPosition::new(p.x + 200.0, p.y + s.height / 2.0);
+                ui.window().dispatch_event(WindowEvent::PointerMoved { position: start });
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerPressed { position: start, button: PointerEventButton::Left });
+                for dy in [10.0, 40.0, 90.0] {
+                    let to = slint::LogicalPosition::new(start.x, start.y + dy);
+                    ui.window().dispatch_event(WindowEvent::PointerMoved { position: to });
+                }
+                shot("5b-workbench-drag");
+                ui.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
+                let to = slint::LogicalPosition::new(start.x, start.y + 90.0);
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerReleased { position: to, button: PointerEventButton::Left });
+            }
+        }
         ui.invoke_wb_stop(2);
         preview_now(&_app);
         shot("6-workbench-stop");
@@ -2187,6 +2281,24 @@ mod tests {
         ui.invoke_mode_changed(0);
         ui.invoke_select_step(1);
         shot("9-simple-long");
+        for d in 0..3 {
+            ui.invoke_density_changed(d);
+            shot(&format!("10-density-{d}"));
+        }
+        // The portable-names hint on hover.
+        ui.invoke_density_changed(1);
+        let info = i_slint_backend_testing::ElementQuery::from_root(&ui)
+            .match_descendants()
+            .match_predicate(|e| {
+                e.accessible_label().is_some_and(|l| l.starts_with("Also checks")) && e.size().width < 30.0
+            })
+            .find_first();
+        if let Some(i) = info {
+            let (p, s) = (i.absolute_position(), i.size());
+            let pos = slint::LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0);
+            ui.window().dispatch_event(WindowEvent::PointerMoved { position: pos });
+        }
+        shot("11-portable-hint");
     }
 
     fn element(ui: &AppWindow, type_name: &str) -> i_slint_backend_testing::ElementHandle {
@@ -2344,7 +2456,7 @@ mod tests {
         let row1 = flow.row_data(1).unwrap();
         assert_eq!(row1.state, 1, "applied");
         let name: String = row1.name.iter().map(|p| p.text.to_string()).collect();
-        assert_eq!(name, "1 A_1.txt");
+        assert_eq!(name, "+ 1␣", "only what the step changed");
         assert!(row1.name.iter().any(|p| p.kind == crate::workbench::INSERTED));
 
         // Random: another file.
@@ -2400,6 +2512,57 @@ mod tests {
         ui.invoke_wb_stop(0);
         ui.invoke_mode_changed(0);
         assert_eq!(app.ctx.st.borrow().wb.stop_at, None);
+    }
+
+    #[test]
+    fn long_dropdowns_search_as_you_type() {
+        assert!(matches_words("Camera model", "cam MOD"));
+        assert!(!matches_words("Camera model", "lens"));
+        let (_dir, ui, _app) = setup();
+        ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+        ui.show().unwrap();
+        // The recipe chooser lists more than six recipes: it has a search box.
+        // The recipe chooser at the top of the recipe panel.
+        let select = i_slint_backend_testing::ElementHandle::find_by_element_type_name(&ui, "Select")
+            .find(|s| s.absolute_position().y < 200.0)
+            .expect("recipe chooser");
+        press_release(&ui, center(&select));
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+        for ch in "photo".chars() {
+            key(&ui, &ch.to_string());
+        }
+        key(&ui, &SharedString::from(slint::platform::Key::Return));
+        assert!(ui.get_recipe_name().contains("Photo"), "{}", ui.get_recipe_name());
+
+        // The steps library: typing narrows it, Enter adds the first match.
+        ui.invoke_new_recipe();
+        ui.invoke_add_step("case".into());
+        ui.invoke_select_step(-1);
+        let add = i_slint_backend_testing::ElementHandle::find_by_accessible_label(&ui, "Add step")
+            .find(|e| e.type_name().is_some_and(|t| t == "Button"))
+            .expect("add step button");
+        press_release(&ui, center(&add));
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+        for ch in "counter".chars() {
+            key(&ui, &ch.to_string());
+        }
+        assert_eq!(ui.get_library().row_count(), 1);
+        key(&ui, &SharedString::from(slint::platform::Key::Return));
+        let kinds: Vec<String> = ui.get_steps().iter().map(|s| s.kind.to_string()).collect();
+        assert_eq!(kinds.last().map(String::as_str), Some("number"), "{kinds:?}");
+    }
+
+    #[test]
+    fn density_is_applied_and_remembered() {
+        let (dir, ui, _app) = setup();
+        assert_eq!(ui.global::<Theme>().get_density(), 1, "comfortable by default");
+        ui.invoke_density_changed(2);
+        assert_eq!(ui.global::<Theme>().get_density(), 2);
+        assert!(ui.global::<Theme>().get_row_h() > 40.0);
+        let saved = persist::load_settings(&Dirs { config: dir.path().join("config"), data: dir.path().join("data") });
+        assert_eq!(saved.density, 2);
+        ui.invoke_density_changed(9);
+        assert_eq!(ui.global::<Theme>().get_density(), 2, "clamped");
     }
 
     #[test]

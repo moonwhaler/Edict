@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Strings } from "strings.slint";
+import { Strings, Util } from "strings.slint";
 
 export component FocusRing inherits Rectangle {
     in property <bool> show;
@@ -208,11 +208,23 @@ export component Select inherits Rectangle {
     opacity: enabled ? 1 : 0.5;
     accessible-role: combobox;
     forward-focus: fs;
+    property <int> count: max(root.values.length, root.labels.length);
+    // Long lists get a search box (matching is done in Rust: Util.matches).
+    property <bool> searchable: root.count > 6;
+    property <string> query;
     function label-of(i: int) -> string {
         if i < 0 { return ""; }
         if root.labels.length > i { return root.labels[i]; }
         if root.values.length > i { return Strings.choice-label-for(root.key, root.values[i]); }
         return "";
+    }
+    function open() {
+        root.query = "";
+        popup.show();
+    }
+    function pick(i: int) {
+        root.selected(i);
+        popup.close();
     }
     HorizontalLayout {
         padding-left: 10px;
@@ -228,23 +240,25 @@ export component Select inherits Rectangle {
         }
         Text { text: "▾"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
     }
-    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { popup.show(); } }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.open(); } }
     // Without this a FocusScope that doesn't have focus yet swallows the
     // first press (it takes focus instead), so clicks needed doing twice.
     fs := FocusScope {
         enabled: root.enabled;
         focus-on-click: false;
         key-pressed(e) => {
-            if e.text == Key.DownArrow && root.current + 1 < max(root.values.length, root.labels.length) { root.selected(root.current + 1); return accept; }
+            if e.text == Key.DownArrow && root.current + 1 < root.count { root.selected(root.current + 1); return accept; }
             if e.text == Key.UpArrow && root.current > 0 { root.selected(root.current - 1); return accept; }
-            if e.text == " " || e.text == Key.Return { popup.show(); return accept; }
+            if e.text == " " || e.text == Key.Return { root.open(); return accept; }
             reject
         }
     }
     popup := PopupWindow {
         x: 0;
         y: root.height + 4px;
-        width: max(root.width, 220px);
+        width: max(root.width, 240px);
+        // Picking closes it (see pick); clicks in the search box must not.
+        close-policy: close-on-click-outside;
         Rectangle {
             background: Theme.surface;
             border-radius: Theme.r-md;
@@ -253,23 +267,54 @@ export component Select inherits Rectangle {
             drop-shadow-blur: 16px;
             drop-shadow-offset-y: 4px;
             drop-shadow-color: Theme.shadow;
+            clip: true;
             VerticalLayout {
                 padding: 4px;
-                for _[i] in max(root.values.length, root.labels.length): Rectangle {
-                    height: 30px;
-                    border-radius: 5px;
-                    background: ita.has-hover ? Theme.surface-2 : (i == root.current ? Theme.accent-soft : transparent);
-                    Text {
-                        x: 10px;
-                        width: parent.width - 20px;
-                        height: parent.height;
-                        text: root.label-of(i);
-                        color: Theme.text;
-                        font-size: Theme.fs;
-                        vertical-alignment: center;
-                        overflow: elide;
+                spacing: 4px;
+                // Focused once the popup is up (focusing during creation is lost).
+                Timer {
+                    interval: 10ms;
+                    running: root.searchable;
+                    triggered => { search.focus(); self.running = false; }
+                }
+                search := TextField {
+                    visible: root.searchable;
+                    height: root.searchable ? 30px : 0px;
+                    placeholder: @tr("Search…");
+                    text <=> root.query;
+                    accepted => {
+                        if Util.first-match(root.values, root.labels, root.key, root.query) >= 0 {
+                            root.pick(Util.first-match(root.values, root.labels, root.key, root.query));
+                        }
                     }
-                    ita := TouchArea { clicked => { root.selected(i); } }
+                }
+                if root.searchable && Util.first-match(root.values, root.labels, root.key, root.query) < 0: Text {
+                    text: @tr("Nothing matches");
+                    font-size: Theme.fs-sm;
+                    color: Theme.text-muted;
+                }
+                ScrollView {
+                    height: min(root.count * 30px, 330px);
+                    VerticalLayout {
+                        for _[i] in root.count: Rectangle {
+                            property <bool> shown: !root.searchable || root.query == "" || Util.matches(root.label-of(i), root.query);
+                            visible: self.shown;
+                            height: self.shown ? 30px : 0px;
+                            border-radius: 5px;
+                            background: ita.has-hover ? Theme.surface-2 : (i == root.current ? Theme.accent-soft : transparent);
+                            Text {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                text: root.label-of(i);
+                                color: Theme.text;
+                                font-size: Theme.fs;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            ita := TouchArea { clicked => { root.pick(i); } }
+                        }
+                    }
                 }
             }
         }

@@ -284,7 +284,7 @@ component StepCardView inherits Rectangle {
     callback drag-end(bool);
     property <bool> hover: ta.has-hover || root.ghost;
     property <bool> draggable: !root.readonly && !root.ghost;
-    height: 58px;
+    height: Theme.card-h;
     border-radius: Theme.r-md;
     background: root.lifted ? transparent
         : root.selected ? Theme.accent-soft
@@ -424,6 +424,74 @@ component StepCardView inherits Rectangle {
 }
 
 
+// The steps library shown by "Add step": a search box (filtered live in
+// Rust) above the grouped list. Enter adds the first match.
+export component StepLibrary inherits Rectangle {
+    in property <[LibraryItem]> library;
+    in property <[string]> preset-names;
+    in property <bool> filtered;
+    callback search(string);
+    callback add-step(string);
+    callback add-preset(int);
+    background: Theme.surface;
+    border-radius: Theme.r-md;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-blur: 16px;
+    drop-shadow-color: Theme.shadow;
+    clip: true;
+    VerticalLayout {
+        padding: 6px;
+        spacing: 4px;
+        // Focused once the popup is up (focusing during creation is lost).
+        Timer {
+            interval: 10ms;
+            running: true;
+            triggered => { search.focus(); self.running = false; }
+        }
+        search := TextField {
+            height: 34px;
+            placeholder: @tr("Search steps: number, date, folder, case…");
+            edited(t) => { root.search(t); }
+            accepted(t) => { if root.library.length > 0 { root.add-step(root.library[0].kind); } }
+        }
+        if root.library.length == 0: Text {
+            text: @tr("No step matches. Try other words, or “Custom name” for anything else.");
+            font-size: Theme.fs-sm;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                for item[li] in root.library: VerticalLayout {
+                    if li == 0 || root.library[li - 1].group != item.group: Rectangle {
+                        height: li == 0 ? 22px : 30px;
+                        Text { x: 10px; y: parent.height - self.height - 4px; text: Strings.group-title(item.group); font-size: 11px; font-weight: 700; letter-spacing: 0.4px; color: Theme.text-faint; }
+                    }
+                    Rectangle {
+                        height: Theme.list-h;
+                        border-radius: 6px;
+                        background: lta.has-hover || (root.filtered && li == 0) ? Theme.surface-2 : transparent;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: Theme.s3;
+                            Text { text: Strings.step-title(item.kind); font-size: Theme.fs; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                            Text { text: Strings.step-example(item.kind); font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                        lta := TouchArea { clicked => { root.add-step(item.kind); } }
+                    }
+                }
+                if !root.filtered && root.preset-names.length > 0: Rectangle { height: 1px; background: Theme.border; }
+                if !root.filtered: VerticalLayout {
+                    for p[pi] in root.preset-names: MenuRow { text: "★ " + p; clicked => { root.add-preset(pi); } }
+                }
+            }
+        }
+    }
+}
+
 export component RecipePanel inherits Rectangle {
     in property <string> recipe-name;
     in property <bool> dirty;
@@ -436,6 +504,9 @@ export component RecipePanel inherits Rectangle {
     in property <[string]> preset-names;
     in property <[TokenChip]> tokens;
     in property <[LibraryItem]> library;
+    // The library is narrowed by a search.
+    in property <bool> library-filtered;
+    callback library-search(string);
     // The window's size, so popups stay inside it.
     in property <length> win-width: 1280px;
     in property <length> win-height: 800px;
@@ -723,9 +794,10 @@ export component RecipePanel inherits Rectangle {
                     height: parent.height;
                     text: @tr("Add step");
                     icon: @image-url("icons/plus.svg");
-                    clicked => { addmenu.show(); }
+                    clicked => { root.library-search(""); addmenu.show(); }
                 }
             addmenu := PopupWindow {
+                close-policy: close-on-click-outside;
                 // Below the button when it fits, otherwise above it (or as
                 // high as the panel allows).
                 property <length> btn-y: parent.absolute-position.y - root.absolute-position.y;
@@ -733,56 +805,13 @@ export component RecipePanel inherits Rectangle {
                 height: min(500px, root.height - 16px);
                 y: self.btn-y + parent.height + 4px + self.height <= root.height ? parent.height + 4px : max(8px - self.btn-y, -self.height - 4px);
                 width: parent.width;
-                Rectangle {
-                    clip: true;
-                    background: Theme.surface;
-                    border-radius: Theme.r-md;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    drop-shadow-blur: 16px;
-                    drop-shadow-color: Theme.shadow;
-                    ScrollView {
-                    VerticalLayout {
-                        padding: 6px;
-                        for item[i] in root.library: VerticalLayout {
-                            if i == 0 || root.library[i - 1].group != item.group: Rectangle {
-                                height: i == 0 ? 22px : 30px;
-                                Text {
-                                    x: 10px;
-                                    y: parent.height - self.height - 4px;
-                                    text: Strings.group-title(item.group);
-                                    font-size: 11px;
-                                    font-weight: 700;
-                                    letter-spacing: 0.4px;
-                                    color: Theme.text-faint;
-                                }
-                            }
-                            Rectangle {
-                                height: 34px;
-                                border-radius: 6px;
-                                background: kta.has-hover ? Theme.surface-2 : transparent;
-                                HorizontalLayout {
-                                    padding-left: 10px;
-                                    padding-right: 10px;
-                                    spacing: Theme.s3;
-                                    Text { text: Strings.step-title(item.kind); font-size: Theme.fs; font-weight: 600; color: Theme.text; vertical-alignment: center; }
-                                    Text {
-                                        text: Strings.step-example(item.kind);
-                                        font-size: Theme.fs-sm;
-                                        color: Theme.text-muted;
-                                        overflow: elide;
-                                        horizontal-stretch: 1;
-                                        horizontal-alignment: right;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                                kta := TouchArea { clicked => { root.add-step(item.kind); } }
-                            }
-                        }
-                        if root.preset-names.length > 0: Rectangle { height: 1px; background: Theme.border; }
-                        for p[i] in root.preset-names: MenuRow { text: "★ " + p; clicked => { root.add-preset(i); } }
-                    }
-                    }
+                StepLibrary {
+                    library: root.library;
+                    preset-names: root.preset-names;
+                    filtered: root.library-filtered;
+                    search(q) => { root.library-search(q); }
+                    add-step(k) => { root.add-step(k); addmenu.close(); }
+                    add-preset(i) => { root.add-preset(i); addmenu.close(); }
                 }
             }
             }

@@ -431,3 +431,11 @@ export global Strings {
     pure public function op-failed(what: string, why: string) -> string { return @tr("Could not rename {}: {}", what, why); }
     pure public function changed-since-preview() -> string { return @tr("The file changed on disk since the preview."); }
 }
+
+// Helpers implemented in Rust (Slint has no substring search).
+export global Util {
+    // Every word of `query` appears in `text` (case-insensitive).
+    pure callback matches(string, string) -> bool;
+    // Index of the first entry of a dropdown whose label matches, or -1.
+    pure callback first-match([string], [string], string, string) -> int;
+}
