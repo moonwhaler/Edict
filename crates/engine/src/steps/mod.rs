@@ -2,6 +2,7 @@
 
 mod case;
 mod clean;
+mod clear;
 mod extension;
 mod insert;
 mod remove;
@@ -17,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 pub use case::{Case, CaseMode};
 pub use clean::Clean;
+pub use clear::Clear;
 pub use extension::{ExtCase, Extension};
 pub use insert::{Insert, Position};
 pub use remove::{CharClass, Remove};
@@ -282,6 +284,7 @@ pub enum StepConfig {
     Extension(Extension),
     Sanitize(Sanitize),
     Clean(Clean),
+    Clear(Clear),
     /// A step type this version does not know. The recipe still loads and
     /// saves intact, but cannot run.
     #[serde(other)]
@@ -299,6 +302,7 @@ macro_rules! each_step {
             StepConfig::Extension($s) => $e,
             StepConfig::Sanitize($s) => $e,
             StepConfig::Clean($s) => $e,
+            StepConfig::Clear($s) => $e,
             StepConfig::Unknown => $u,
         }
     };

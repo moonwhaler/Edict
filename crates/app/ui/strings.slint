@@ -35,6 +35,7 @@ export global Strings {
         if kind == "extension" { return @tr("Extension"); }
         if kind == "sanitize" { return @tr("Make names safe"); }
         if kind == "clean" { return @tr("Clean up"); }
+        if kind == "clear" { return @tr("Clear name"); }
         return @tr("Unknown step");
     }
 
@@ -47,6 +48,7 @@ export global Strings {
         if kind == "extension" { return @tr("Change or tidy the extension"); }
         if kind == "sanitize" { return @tr("Replace characters not allowed in names"); }
         if kind == "clean" { return @tr("Remove [tags], {{extras}} and underscores"); }
+        if kind == "clear" { return @tr("Empty the name, keep the extension, then build a new one"); }
         return "";
     }
 

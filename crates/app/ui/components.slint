@@ -57,8 +57,11 @@ export component Button inherits Rectangle {
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
+    // Without this a FocusScope that doesn't have focus yet swallows the
+    // first press (it takes focus instead), so clicks needed doing twice.
     fs := FocusScope {
         enabled: root.enabled;
+        focus-on-click: false;
         key-pressed(e) => {
             if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
             reject
@@ -143,8 +146,11 @@ export component Toggle inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.checked = !root.checked; root.toggled(root.checked); }
     }
+    // Without this a FocusScope that doesn't have focus yet swallows the
+    // first press (it takes focus instead), so clicks needed doing twice.
     fs := FocusScope {
         enabled: root.enabled;
+        focus-on-click: false;
         key-pressed(e) => {
             if e.text == " " || e.text == Key.Return { root.checked = !root.checked; root.toggled(root.checked); return accept; }
             reject
@@ -216,8 +222,11 @@ export component Select inherits Rectangle {
         Text { text: "▾"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
     }
     ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { popup.show(); } }
+    // Without this a FocusScope that doesn't have focus yet swallows the
+    // first press (it takes focus instead), so clicks needed doing twice.
     fs := FocusScope {
         enabled: root.enabled;
+        focus-on-click: false;
         key-pressed(e) => {
             if e.text == Key.DownArrow && root.current + 1 < max(root.values.length, root.labels.length) { root.selected(root.current + 1); return accept; }
             if e.text == Key.UpArrow && root.current > 0 { root.selected(root.current - 1); return accept; }

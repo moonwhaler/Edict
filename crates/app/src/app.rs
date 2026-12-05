@@ -1053,6 +1053,20 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
         recipe_edit::set_enabled(&mut c.st.borrow_mut().recipe, i as usize, v);
         c.recipe_changed();
     });
+    on!(on_move_step_to, |c, from, slot| {
+        let moved = {
+            let mut st = c.st.borrow_mut();
+            let (Ok(from), Ok(slot)) = (usize::try_from(from), usize::try_from(slot)) else { return };
+            let to = recipe_edit::move_to(&mut st.recipe.steps, from, slot);
+            if let Some(to) = to {
+                st.selected_step = recipe_edit::follow_move(st.selected_step, from, to);
+            }
+            to.is_some()
+        };
+        if moved {
+            c.recipe_changed();
+        }
+    });
     on!(on_move_step, |c, i, d| {
         {
             let mut st = c.st.borrow_mut();
@@ -1302,6 +1316,71 @@ mod tests {
         let ui = AppWindow::new().unwrap();
         let app = install(&ui, Vec::new(), Some(dirs)).unwrap();
         (dir, ui, app)
+    }
+
+    #[test]
+    fn one_click_is_enough() {
+        // A FocusScope above a TouchArea used to swallow the first press
+        // (it takes focus instead), so buttons needed two clicks.
+        use i_slint_backend_testing::ElementHandle;
+        use slint::platform::PointerEventButton;
+        let (_dir, ui, _app) = setup();
+        ui.window().set_size(slint::LogicalSize::new(1200.0, 800.0));
+        ui.show().unwrap();
+        let find = |label: &str| {
+            ElementHandle::find_by_accessible_label(&ui, label)
+                .find(|e| {
+                    matches!(
+                        e.accessible_role(),
+                        Some(
+                            i_slint_backend_testing::AccessibleRole::Button
+                                | i_slint_backend_testing::AccessibleRole::Switch
+                        )
+                    )
+                })
+                .unwrap_or_else(|| panic!("no button {label}"))
+        };
+        assert!(!ui.get_settings_open());
+        find("Settings").mock_single_click(PointerEventButton::Left);
+        assert!(ui.get_settings_open(), "one click on a Button");
+        find("Done").mock_single_click(PointerEventButton::Left);
+        assert!(!ui.get_settings_open());
+
+        let toggle = find("Include subfolders");
+        assert_eq!(toggle.accessible_checked(), Some(false));
+        toggle.mock_single_click(PointerEventButton::Left);
+        assert_eq!(toggle.accessible_checked(), Some(true), "one click on a Toggle");
+    }
+
+    #[test]
+    fn steps_reorder_by_dragging() {
+        use i_slint_backend_testing::ElementHandle;
+        use slint::platform::PointerEventButton;
+        let (_dir, ui, _app) = setup();
+        ui.window().set_size(slint::LogicalSize::new(1200.0, 900.0));
+        ui.show().unwrap();
+        for k in ["template", "replace", "case"] {
+            ui.invoke_add_step(k.into());
+        }
+        ui.invoke_select_step(-1);
+        let kinds = || ui.get_steps().iter().map(|s| s.kind.to_string()).collect::<Vec<_>>();
+        let cards = || ElementHandle::find_by_element_type_name(&ui, "StepCardView").collect::<Vec<_>>();
+        assert_eq!(cards().len(), 3);
+
+        // First card dropped into the lower half of the last one: it moves to the end.
+        let last = &cards()[2];
+        let target = slint::LogicalPosition::new(
+            last.absolute_position().x + 100.0,
+            last.absolute_position().y + last.size().height * 0.8,
+        );
+        cards()[0].mock_drag(target, PointerEventButton::Left);
+        assert_eq!(kinds(), ["replace", "case", "template"]);
+        assert_eq!(cards().len(), 3, "the floating copy is gone after the drop");
+        assert_eq!(ui.get_selected_step(), -1, "a drag doesn't select");
+
+        // A plain click still selects.
+        cards()[1].mock_single_click(PointerEventButton::Left);
+        assert_eq!(ui.get_selected_step(), 1);
     }
 
     #[test]

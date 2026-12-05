@@ -102,6 +102,15 @@ export component PreviewPane inherits Rectangle {
                     for row[i] in root.rows: Rectangle {
                         height: 30px;
                         background: row.selected ? Theme.accent-soft : rta.has-hover ? Theme.surface-2 : transparent;
+                        // Below the row's content so the exclude button on top gets its clicks.
+                        rta := TouchArea {
+                            pointer-event(e) => {
+                                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                    keys.focus();
+                                    root.row-pressed(i, e.modifiers.shift, e.modifiers.control || e.modifiers.meta);
+                                }
+                            }
+                        }
                         HorizontalLayout {
                             padding-left: Theme.s3;
                             padding-right: Theme.s3;
@@ -144,14 +153,6 @@ export component PreviewPane inherits Rectangle {
                                     colorize: xta.has-hover ? Theme.text : Theme.text-faint;
                                 }
                                 xta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-exclude(i); } }
-                            }
-                        }
-                        rta := TouchArea {
-                            pointer-event(e) => {
-                                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                                    keys.focus();
-                                    root.row-pressed(i, e.modifiers.shift, e.modifiers.control || e.modifiers.meta);
-                                }
                             }
                         }
                     }

@@ -190,6 +190,11 @@ pub fn evaluate_item(ctx: &EvalCtx<'_>, steps: &[CompiledStep<'_>], rules: NameR
         problems.extend(check_dir_component(d, rules));
     }
     problems.extend(check_name(&parts.file_name(), rules));
+    if parts.stem.is_empty() && parts.ext.is_some() && !problems.contains(&Problem::EmptyName) {
+        // Only an extension left (after a clear step, say): ".jpg" would be a
+        // hidden file, not a name.
+        problems.push(Problem::EmptyName);
+    }
     if item.kind == ItemKind::Dir {
         if out.action == crate::plan::Action::Copy {
             problems.push(Problem::CopyFolder);
@@ -477,6 +482,15 @@ mod tests {
                 Err(e) => format!("ERR {e:?}"),
             })
             .collect()
+    }
+
+    #[test]
+    fn clear_then_build_a_new_name() {
+        let r = "schema = 1\nname = \"x\"\n[[step]]\ntype = \"clear\"\n[[step]]\ntype = \"insert\"\ntext = \"photo {n:2}\"\n";
+        assert_eq!(targets(r, &["IMG_7.JPG", "x.tar.gz"]), ["photo 01.JPG", "photo 02.tar.gz"]);
+        // Nothing added after clearing: only the extension would be left.
+        let r = "schema = 1\nname = \"x\"\n[[step]]\ntype = \"clear\"\n";
+        assert_eq!(targets(r, &["a.jpg"]), ["ERR [EmptyName]"]);
     }
 
     #[test]

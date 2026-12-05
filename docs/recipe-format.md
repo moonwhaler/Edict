@@ -85,6 +85,7 @@ afterwards) or `"path"` (folders below the root plus the stem, joined with
 | `extension` | `set` (new extension; `""` removes it), `case` (`"lower"`/`"upper"`), `map` (`{ jpeg = "jpg" }`). |
 | `sanitize` | `target` (`"portable"` default, or `"current_os"`), `replacement` (default `"_"`), `ascii` (transliterate to plain ASCII first: "Ä" becomes "A"). |
 | `clean` | `square`, `curly` (default `true`), `round` (default `false`): remove bracketed segments; `separators` (default `"_"`): characters that become spaces; then whitespace is collapsed and separators trimmed at both ends. |
+| `clear` | No settings. Empties the name and keeps the extension and folders, so the following steps build a new name (`clear`, then insert `photo {n:03}`). If nothing is added afterwards, the row reports an empty name. |
 
 ## Lookup tables
 

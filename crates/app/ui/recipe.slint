@@ -121,6 +121,9 @@ export component MenuRow inherits Rectangle {
     ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
+// One step in the list. Drag anywhere on it to reorder (a short move
+// first, so clicks still select); the switch turns the step off without
+// removing it.
 component StepCardView inherits Rectangle {
     in property <StepCard> card;
     in property <int> index;
@@ -128,29 +131,91 @@ component StepCardView inherits Rectangle {
     in property <bool> readonly;
     in property <bool> first;
     in property <bool> last;
+    // The floating copy that follows the pointer while dragging.
+    in property <bool> ghost;
+    // This step is the one being dragged: only its outline stays behind.
+    in property <bool> lifted;
     callback select();
     callback toggled(bool);
     callback move(int);
     callback remove();
     callback duplicate();
     callback save-preset();
+    // Pointer offset inside the card, the card's absolute x and width.
+    callback drag-start(length, length, length);
+    // Absolute pointer y.
+    callback drag-move(length);
+    callback drag-end(bool);
+    property <bool> hover: ta.has-hover || root.ghost;
+    property <bool> draggable: !root.readonly && !root.ghost;
     height: 58px;
     border-radius: Theme.r-md;
-    background: root.selected ? Theme.accent-soft : ta.has-hover ? Theme.surface-2 : Theme.surface;
+    background: root.lifted ? transparent
+        : root.selected ? Theme.accent-soft
+        : root.hover && root.card.enabled ? Theme.surface-2
+        : root.card.enabled ? Theme.surface : Theme.bg;
     border-width: 1px;
-    border-color: root.selected ? Theme.accent : Theme.border;
-    animate background { duration: Theme.quick; }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.select(); } }
-    HorizontalLayout {
+    border-color: root.lifted ? Theme.accent : root.selected || root.ghost ? Theme.accent : Theme.border;
+    drop-shadow-blur: root.ghost ? 24px : 0px;
+    drop-shadow-offset-y: root.ghost ? 8px : 0px;
+    drop-shadow-color: Theme.shadow;
+    animate background, border-color { duration: Theme.quick; }
+    ta := TouchArea {
+        // Set once a press turned into a drag, so its release doesn't also select.
+        property <bool> dragging;
+        property <bool> was-drag;
+        mouse-cursor: root.readonly ? MouseCursor.pointer : self.dragging ? MouseCursor.grabbing : MouseCursor.pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                self.was-drag = false;
+            }
+            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && self.dragging {
+                self.dragging = false;
+                root.drag-end(e.kind == PointerEventKind.up);
+            }
+        }
+        moved => {
+            if root.draggable && self.pressed {
+                if !self.dragging && abs(self.mouse-y - self.pressed-y) > 4px {
+                    self.dragging = true;
+                    self.was-drag = true;
+                    root.drag-start(self.pressed-y, root.absolute-position.x, root.width);
+                }
+                if self.dragging {
+                    root.drag-move(self.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
+        clicked => {
+            if !self.was-drag { root.select(); }
+        }
+    }
+    content := HorizontalLayout {
         padding: Theme.s3;
+        padding-left: root.readonly ? Theme.s3 : 4px;
         spacing: Theme.s3;
+        opacity: root.lifted ? 0 : root.card.enabled ? 1 : 0.55;
+        animate opacity { duration: Theme.quick; }
+        if !root.readonly: VerticalLayout {
+            alignment: center;
+            Image {
+                width: 14px;
+                height: 18px;
+                source: @image-url("icons/grip-vertical.svg");
+                colorize: root.hover ? Theme.text-muted : Theme.text-faint;
+                opacity: root.hover ? 1 : 0.5;
+                animate opacity { duration: Theme.quick; }
+            }
+        }
         VerticalLayout {
             alignment: center;
             Rectangle {
                 width: 22px;
                 height: 22px;
                 border-radius: 11px;
-                background: Theme.surface-3;
+                background: root.card.enabled ? Theme.surface-3 : transparent;
+                border-width: root.card.enabled ? 0px : 1px;
+                border-color: Theme.border;
                 Text { text: root.index + 1; font-size: Theme.fs-sm; font-weight: 600; color: Theme.text-muted; }
             }
         }
@@ -158,14 +223,29 @@ component StepCardView inherits Rectangle {
             horizontal-stretch: 1;
             alignment: center;
             spacing: 2px;
-            Text {
-                text: Strings.step-title(root.card.kind);
-                font-size: Theme.fs-md;
-                font-weight: 600;
-                color: root.card.enabled ? Theme.text : Theme.text-faint;
-                overflow: elide;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: Strings.step-title(root.card.kind);
+                    font-size: Theme.fs-md;
+                    font-weight: 600;
+                    color: root.card.enabled ? Theme.text : Theme.text-muted;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                if !root.card.enabled: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 16px;
+                        width: off.preferred-width + 10px;
+                        border-radius: 8px;
+                        background: Theme.surface-3;
+                        off := Text { text: @tr("Off"); font-size: 11px; font-weight: 600; color: Theme.text-muted; }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
             }
-            Text { text: root.card.summary; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
+            if root.card.summary != "": Text { text: root.card.summary; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
         }
         VerticalLayout {
             alignment: center;
@@ -179,7 +259,7 @@ component StepCardView inherits Rectangle {
         Rectangle {
             width: 24px;
             Image { width: 18px; height: 18px; source: @image-url("icons/ellipsis.svg"); colorize: mta.has-hover ? Theme.text : Theme.text-muted; }
-            mta := TouchArea { enabled: !root.readonly; mouse-cursor: pointer; clicked => { menu.show(); } }
+            mta := TouchArea { enabled: !root.readonly && !root.ghost; mouse-cursor: pointer; clicked => { menu.show(); } }
             menu := PopupWindow {
                 x: -180px;
                 y: 24px;
@@ -193,6 +273,7 @@ component StepCardView inherits Rectangle {
                     drop-shadow-color: Theme.shadow;
                     VerticalLayout {
                         padding: 4px;
+                        MenuRow { text: root.card.enabled ? @tr("Turn off") : @tr("Turn on"); clicked => { root.toggled(!root.card.enabled); } }
                         MenuRow { text: @tr("Move up"); enabled: !root.first; clicked => { root.move(-1); } }
                         MenuRow { text: @tr("Move down"); enabled: !root.last; clicked => { root.move(1); } }
                         MenuRow { text: @tr("Duplicate"); clicked => { root.duplicate(); } }
@@ -204,6 +285,7 @@ component StepCardView inherits Rectangle {
         }
     }
 }
+
 
 export component RecipePanel inherits Rectangle {
     in property <string> recipe-name;
@@ -243,6 +325,8 @@ export component RecipePanel inherits Rectangle {
     callback select-step(int);
     callback toggle-step(int, bool);
     callback move-step(int, int);
+    // Drag and drop: move step `from` into gap `slot` (0 = before the first step).
+    callback move-step-to(int, int);
     callback delete-step(int);
     callback duplicate-step(int);
     callback save-preset(int);
@@ -258,14 +342,31 @@ export component RecipePanel inherits Rectangle {
     border-width: 1px;
     border-color: Theme.border;
     forward-focus: keys;
+    // Drag state: the step being dragged, the gap it would land in, the
+    // absolute pointer y and where on the card it was grabbed.
+    property <int> drag-from: -1;
+    property <int> drop-slot: -1;
+    property <length> drag-y;
+    property <length> grab-y;
+    property <length> ghost-x;
+    property <length> ghost-w;
+    // The gap to highlight; none when dropping would change nothing.
+    property <int> shown-slot: root.drag-from < 0 || root.drop-slot == root.drag-from || root.drop-slot == root.drag-from + 1 ? -1 : root.drop-slot;
+    function end-drag(commit: bool) {
+        if commit && root.shown-slot >= 0 { root.move-step-to(root.drag-from, root.shown-slot); }
+        root.drag-from = -1;
+        root.drop-slot = -1;
+    }
     keys := FocusScope {
         key-pressed(e) => {
+            if e.text == Key.Escape && root.drag-from >= 0 { root.end-drag(false); return accept; }
+            if e.text == " " && !root.readonly && root.selected >= 0 && root.selected < root.steps.length { root.toggle-step(root.selected, !root.steps[root.selected].enabled); return accept; }
             if e.modifiers.alt && e.text == Key.UpArrow && root.selected > 0 { root.move-step(root.selected, -1); return accept; }
             if e.modifiers.alt && e.text == Key.DownArrow && root.selected >= 0 && root.selected + 1 < root.steps.length { root.move-step(root.selected, 1); return accept; }
             reject
         }
     }
-    ScrollView {
+    sv := ScrollView {
         VerticalLayout {
             padding: Theme.s4;
             spacing: Theme.s3;
@@ -353,37 +454,71 @@ export component RecipePanel inherits Rectangle {
                     qta := TouchArea { mouse-cursor: pointer; clicked => { root.quick-action(q.id); } }
                 }
             }
-            for s[i] in root.steps: VerticalLayout {
-                spacing: Theme.s2;
-                StepCardView {
-                    card: s;
-                    index: i;
-                    selected: i == root.selected;
-                    readonly: root.readonly;
-                    first: i == 0;
-                    last: i + 1 == root.steps.length;
-                    select => { keys.focus(); root.select-step(i == root.selected ? -1 : i); }
-                    toggled(v) => { root.toggle-step(i, v); }
-                    move(d) => { root.move-step(i, d); }
-                    remove => { root.delete-step(i); }
-                    duplicate => { root.duplicate-step(i); }
-                    save-preset => { root.save-preset(i); }
+            for s[i] in root.steps: row := Rectangle {
+                // Which gap the pointer is over: the upper half of a card means
+                // before it, the lower half (or its open editor) after it.
+                property <length> top: self.absolute-position.y;
+                property <int> slot: root.drag-from < 0 ? -1
+                    : root.drag-y < self.top + 29px ? (i == 0 || root.drag-y >= self.top - Theme.s3 ? i : -1)
+                    : (i + 1 == root.steps.length || root.drag-y < self.top + self.height + Theme.s3 ? i + 1 : -1);
+                changed slot => {
+                    if self.slot >= 0 { root.drop-slot = self.slot; }
                 }
-                if i == root.selected: Card {
-                    height: editor.preferred-height;
-                    editor := VerticalLayout {
-                        padding: Theme.s3;
-                        spacing: Theme.s3;
-                        Text { text: Strings.step-hint(s.kind); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
-                        for f in root.fields: FieldEditor {
-                            field: f;
-                            tokens: root.tokens;
-                            insert(k, t) => { root.insert-token(k, t); }
-                            edited(k, v) => { root.field-edited(k, v); }
-                            toggled(k, v) => { root.field-toggled(k, v); }
-                            chosen(k, i) => { root.field-chosen(k, i); }
+                height: col.preferred-height;
+                col := VerticalLayout {
+                    spacing: Theme.s2;
+                    StepCardView {
+                        card: s;
+                        index: i;
+                        selected: i == root.selected;
+                        readonly: root.readonly;
+                        first: i == 0;
+                        last: i + 1 == root.steps.length;
+                        lifted: i == root.drag-from;
+                        select => { keys.focus(); root.select-step(i == root.selected ? -1 : i); }
+                        toggled(v) => { root.toggle-step(i, v); }
+                        move(d) => { root.move-step(i, d); }
+                        remove => { root.delete-step(i); }
+                        duplicate => { root.duplicate-step(i); }
+                        save-preset => { root.save-preset(i); }
+                        drag-start(grab, x, w) => {
+                            keys.focus();
+                            root.grab-y = grab;
+                            root.ghost-x = x;
+                            root.ghost-w = w;
+                            root.drop-slot = i;
+                            root.drag-from = i;
+                        }
+                        drag-move(y) => { root.drag-y = y; }
+                        drag-end(commit) => { if root.drag-from >= 0 { root.end-drag(commit); } }
+                    }
+                    if i == root.selected: Card {
+                        height: editor.preferred-height;
+                        editor := VerticalLayout {
+                            padding: Theme.s3;
+                            spacing: Theme.s3;
+                            Text { text: Strings.step-hint(s.kind); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
+                            for f in root.fields: FieldEditor {
+                                field: f;
+                                tokens: root.tokens;
+                                insert(k, t) => { root.insert-token(k, t); }
+                                edited(k, v) => { root.field-edited(k, v); }
+                                toggled(k, v) => { root.field-toggled(k, v); }
+                                chosen(k, i) => { root.field-chosen(k, i); }
+                            }
                         }
                     }
+                }
+                // Drop marker in the gap above (or, for the last step, below).
+                for at in [i, i + 1]: Rectangle {
+                    visible: root.shown-slot == at && (at == i || i + 1 == root.steps.length);
+                    x: 0;
+                    y: at == i ? -Theme.s3 / 2 - 1px : row.height + Theme.s3 / 2 - 1px;
+                    width: row.width;
+                    height: 2px;
+                    background: Theme.accent;
+                    border-radius: 1px;
+                    Rectangle { x: -3px; y: -2px; width: 6px; height: 6px; border-radius: 3px; background: Theme.accent; }
                 }
             }
             Rectangle {
@@ -409,7 +544,7 @@ export component RecipePanel inherits Rectangle {
                     drop-shadow-color: Theme.shadow;
                     VerticalLayout {
                         padding: 6px;
-                        for k in ["template", "replace", "case", "insert", "remove", "clean", "extension", "sanitize"]: Rectangle {
+                        for k in ["template", "replace", "case", "insert", "remove", "clean", "clear", "extension", "sanitize"]: Rectangle {
                             height: 44px;
                             border-radius: 6px;
                             background: kta.has-hover ? Theme.surface-2 : transparent;
@@ -429,4 +564,25 @@ export component RecipePanel inherits Rectangle {
             }
         }
     }
+    // The card under the pointer while dragging.
+    if root.drag-from >= 0 && root.drag-from < root.steps.length: StepCardView {
+        ghost: true;
+        card: root.steps[root.drag-from];
+        index: root.drag-from;
+        x: root.ghost-x - root.absolute-position.x;
+        y: root.drag-y - root.grab-y - root.absolute-position.y;
+        width: root.ghost-w;
+    }
+    // Scroll when dragging near the top or bottom edge.
+    Timer {
+        interval: 16ms;
+        running: root.drag-from >= 0 && (root.drag-y < sv.absolute-position.y + 40px || root.drag-y > sv.absolute-position.y + sv.height - 40px);
+        triggered => {
+            sv.content-y = clamp(
+                sv.content-y + (root.drag-y < sv.absolute-position.y + 40px ? 8px : -8px),
+                min(0px, sv.visible-height - sv.content-height),
+                0px);
+        }
+    }
 }
+

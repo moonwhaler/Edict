@@ -75,6 +75,7 @@ const CLEAN: &[Spec] = &[
     c("scope", SCOPES),
     WHEN,
 ];
+const CLEAR: &[Spec] = &[WHEN];
 
 pub fn specs(kind: &str) -> &'static [Spec] {
     match kind {
@@ -86,6 +87,7 @@ pub fn specs(kind: &str) -> &'static [Spec] {
         "extension" => EXTENSION,
         "sanitize" => SANITIZE,
         "clean" => CLEAN,
+        "clear" => CLEAR,
         _ => &[],
     }
 }
@@ -105,6 +107,7 @@ pub fn kind_of(step: &StepConfig) -> &'static str {
         StepConfig::Extension(_) => "extension",
         StepConfig::Sanitize(_) => "sanitize",
         StepConfig::Clean(_) => "clean",
+        StepConfig::Clear(_) => "clear",
         StepConfig::Unknown => "unknown",
     }
 }
@@ -345,6 +348,33 @@ pub fn apply(recipe: &mut Recipe, index: usize, key: &str, edit: Edit) -> Result
     Ok(())
 }
 
+/// Moves step `from` into gap `slot` (0 = before the first step, `len` =
+/// after the last) and returns where it ends up, or `None` when nothing moves.
+pub fn move_to<T>(items: &mut Vec<T>, from: usize, slot: usize) -> Option<usize> {
+    if from >= items.len() || slot > items.len() || slot == from || slot == from + 1 {
+        return None;
+    }
+    let item = items.remove(from);
+    let to = if slot > from { slot - 1 } else { slot };
+    items.insert(to, item);
+    Some(to)
+}
+
+/// Where a selected index goes when the step at `from` moves to `to`.
+pub fn follow_move(selected: i32, from: usize, to: usize) -> i32 {
+    let Ok(s) = usize::try_from(selected) else { return selected };
+    let s = if s == from {
+        to
+    } else if from < s && s <= to {
+        s - 1
+    } else if to <= s && s < from {
+        s + 1
+    } else {
+        s
+    };
+    i32::try_from(s).unwrap_or(-1)
+}
+
 pub fn set_enabled(recipe: &mut Recipe, index: usize, enabled: bool) {
     let Some(step) = recipe.steps.get(index) else { return };
     let mut t = table(step);
@@ -365,6 +395,7 @@ pub fn new_step(kind: &str) -> Option<StepConfig> {
         "extension" => "case = \"lower\"",
         "sanitize" => "target = \"portable\"",
         "clean" => "square = true\ncurly = true\nseparators = \"_\"",
+        "clear" => "",
         _ => return None,
     };
     toml::from_str(&format!("type = \"{kind}\"\n{body}")).ok()
@@ -474,6 +505,8 @@ pub fn summary(step: &StepConfig, label: &dyn Fn(&str) -> String) -> String {
             }
             out
         }
+        // The title says it all ("Clear name").
+        StepConfig::Clear(_) => String::new(),
         StepConfig::Unknown => String::new(),
     }
 }
@@ -808,8 +841,32 @@ mod tests {
     }
 
     #[test]
+    fn drag_and_drop_moves() {
+        let mut v = vec!['a', 'b', 'c', 'd'];
+        assert_eq!(move_to(&mut v, 0, 3), Some(2));
+        assert_eq!(v, ['b', 'c', 'a', 'd']);
+        assert_eq!(move_to(&mut v, 3, 0), Some(0));
+        assert_eq!(v, ['d', 'b', 'c', 'a']);
+        assert_eq!(move_to(&mut v, 1, 4), Some(3));
+        assert_eq!(v, ['d', 'c', 'a', 'b']);
+        // Dropping into the gaps right next to it changes nothing.
+        assert_eq!(move_to(&mut v, 1, 1), None);
+        assert_eq!(move_to(&mut v, 1, 2), None);
+        assert_eq!(move_to(&mut v, 9, 0), None);
+        assert_eq!(move_to(&mut v, 0, 9), None);
+
+        // The selection stays on the same step.
+        assert_eq!(follow_move(0, 0, 2), 2);
+        assert_eq!(follow_move(1, 0, 2), 0);
+        assert_eq!(follow_move(2, 0, 2), 1);
+        assert_eq!(follow_move(3, 0, 2), 3);
+        assert_eq!(follow_move(0, 3, 0), 1);
+        assert_eq!(follow_move(-1, 3, 0), -1);
+    }
+
+    #[test]
     fn new_steps_and_quick_actions_are_valid() {
-        for k in ["template", "replace", "case", "insert", "remove", "clean", "extension", "sanitize"] {
+        for k in ["template", "replace", "case", "insert", "remove", "clean", "clear", "extension", "sanitize"] {
             assert!(new_step(k).is_some(), "{k}");
         }
         for q in ["number", "replace", "case", "date", "photos", "music", "clean", "hash"] {

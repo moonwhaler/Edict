@@ -94,6 +94,7 @@ export component AppWindow inherits Window {
     callback select-step(int);
     callback toggle-step(int, bool);
     callback move-step(int, int);
+    callback move-step-to(int, int);
     callback delete-step(int);
     callback duplicate-step(int);
     callback save-preset(int);
@@ -227,6 +228,7 @@ export component AppWindow inherits Window {
                     select-step(i) => { root.select-step(i); }
                     toggle-step(i, v) => { root.toggle-step(i, v); }
                     move-step(i, d) => { root.move-step(i, d); }
+                    move-step-to(i, s) => { root.move-step-to(i, s); }
                     delete-step(i) => { root.delete-step(i); }
                     duplicate-step(i) => { root.duplicate-step(i); }
                     save-preset(i) => { root.save-preset(i); }
