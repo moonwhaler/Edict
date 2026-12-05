@@ -13,10 +13,10 @@ import { WorkbenchPage, FlowRow, PinRow, CompanionRow } from "workbench.slint";
 import { PreviewPane, PreviewRow, Goals, GoalCard, Names } from "preview.slint";
 import { Details, DetailsPanel, FileValue } from "inspector.slint";
 import { Problems, ProblemsPanel, ProblemGroup, FixOffer, CoverageNote } from "problems.slint";
-import { RecipePanel, StepForm, SentencePart, StepCard, Field, ParamField, QuickAction, Span, MenuRow, TokenChip, LibraryItem } from "recipe.slint";
+import { RecipePanel, StepForm, SentencePart, Conditions, CondRow, StepCard, Field, ParamField, QuickAction, Span, MenuRow, TokenChip, LibraryItem } from "recipe.slint";
 
 import { Util } from "strings.slint";
-export { Theme, Strings, Util, Details, FileValue, Names, CoverageNote, Problems, ProblemGroup, FixOffer, StepForm, SentencePart, Goals, GoalCard, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
+export { Theme, Strings, Util, Conditions, CondRow, Details, FileValue, Names, CoverageNote, Problems, ProblemGroup, FixOffer, StepForm, SentencePart, Goals, GoalCard, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
 
 export struct HistoryRow { id: string, time: string, is-undo: bool, renames: int, status: string, undone: bool, can-undo: bool }
 

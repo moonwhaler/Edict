@@ -2,7 +2,101 @@
 
 use super::*;
 
+/// Changes a condition through the builder: reads the rows the text stands
+/// for, lets `change` edit them, and writes the text back the usual way.
+/// `key` is "filter.when" for the recipe's filter, else the selected step's.
+fn change_condition(c: &Ctx, key: &str, typing: bool, change: impl FnOnce(&mut crate::cond_edit::Simple)) {
+    let filter = key == "filter.when";
+    let (step, text) = {
+        let st = c.st.borrow();
+        let step = st.selected_step;
+        let text = if filter {
+            st.recipe.filter.when.clone().unwrap_or_default()
+        } else {
+            match st.recipe.steps.get(step.max(0) as usize) {
+                Some(s) if step >= 0 => s.when().unwrap_or_default().to_owned(),
+                _ => return,
+            }
+        };
+        (step, text)
+    };
+    let Some(mut rows) = crate::cond_edit::parse(&text) else { return };
+    change(&mut rows);
+    let text = Edit::Text(crate::cond_edit::write(&rows));
+    let done = {
+        let mut st = c.st.borrow_mut();
+        if filter {
+            recipe_edit::apply_option(&mut st.recipe, key, text).is_ok()
+        } else {
+            recipe_edit::apply(&mut st.recipe, step as usize, "when", text).is_ok()
+        }
+    };
+    if done {
+        c.st.borrow_mut().history.typing = typing;
+        c.recipe_changed();
+        if filter {
+            // The filter decides which items exist: scan again.
+            c.changed(true);
+        }
+    }
+}
+
 pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
+    {
+        use crate::cond_edit::{Row, ops_for};
+        let conditions = ui.global::<crate::Conditions>();
+        conditions.set_tokens(ModelRc::new(VecModel::from(
+            cond_tokens().into_iter().map(SharedString::from).collect::<Vec<_>>(),
+        )));
+        let c = ctx.clone();
+        conditions.on_add(move |key| {
+            // Start from something true for the selected file: its own extension.
+            let ext = c
+                .focus_path()
+                .and_then(|p| p.extension().map(|e| e.to_string_lossy().to_lowercase()))
+                .unwrap_or_else(|| "jpg".into());
+            change_condition(&c, &key, false, |s| s.rows.push(Row { token: "ext".into(), op: "is", value: ext }));
+        });
+        let c = ctx.clone();
+        conditions.on_remove(move |key, row| {
+            change_condition(&c, &key, false, |s| {
+                if (row as usize) < s.rows.len() {
+                    s.rows.remove(row as usize);
+                }
+            });
+        });
+        let c = ctx.clone();
+        conditions.on_set_token(move |key, row, token| {
+            change_condition(&c, &key, false, |s| {
+                let Some(r) = s.rows.get_mut(row.max(0) as usize) else { return };
+                r.token = token.to_string();
+                // A comparison the new value can't do falls back to "is".
+                if !ops_for(&r.token).contains(&r.op) {
+                    r.op = "is";
+                }
+                r.value.clear();
+            });
+        });
+        let c = ctx.clone();
+        conditions.on_set_op(move |key, row, op| {
+            change_condition(&c, &key, false, |s| {
+                let Some(r) = s.rows.get_mut(row.max(0) as usize) else { return };
+                if let Some(op) = ops_for(&r.token).iter().find(|o| **o == op.as_str()) {
+                    r.op = op;
+                }
+            });
+        });
+        let c = ctx.clone();
+        conditions.on_set_value(move |key, row, value| {
+            change_condition(&c, &key, true, |s| {
+                if let Some(r) = s.rows.get_mut(row.max(0) as usize) {
+                    r.value = value.to_string();
+                }
+            });
+        });
+        let c = ctx.clone();
+        conditions.on_set_any(move |key, any| change_condition(&c, &key, false, |s| s.any = any));
+    }
     macro_rules! on {
         ($name:ident, |$c:ident $(, $arg:ident)*| $body:block) => {{
             let $c = ctx.clone();

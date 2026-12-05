@@ -90,6 +90,10 @@ pub struct Preview {
     /// Values the recipe uses that some files lack: (token, files that
     /// have it, files in all).
     pub coverage: Vec<(String, usize, usize)>,
+    /// Per recipe step: files its condition left out; and how many files
+    /// the steps ran for in all.
+    pub skipped: Vec<usize>,
+    pub evaluated: usize,
     /// Rows changed by the conflict policy (sorted).
     pub adjusted: Vec<usize>,
     pub not_matching: usize,
@@ -347,6 +351,8 @@ fn run(
             .filter(|(have, _)| *have < items.len())
             .map(|(have, name)| ((*name).to_owned(), have, items.len()))
             .collect();
+        let skipped = eval.skipped.clone();
+        let evaluated = items.iter().filter(|i| !i.group.as_ref().is_some_and(|g| g.is_companion())).count();
         let focus = job.focus.clone().or_else(|| eval.order.first().map(|&i| items[i].path.clone()));
         let trace = focus.and_then(|f| trace_item(&items, &eval, &job.recipe, &batch, &f));
         let mut cands = std::mem::take(&mut eval.candidates);
@@ -408,6 +414,8 @@ fn run(
             excluded,
             manual,
             coverage,
+            skipped,
+            evaluated,
             adjusted,
             not_matching: prep.not_matching,
             hidden_skipped: cache.hidden_skipped,

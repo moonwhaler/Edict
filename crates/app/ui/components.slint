@@ -146,7 +146,7 @@ export component Toggle inherits Rectangle {
     border-radius: 10px;
     opacity: enabled ? 1 : 0.5;
     // Ink, not the accent: a list of switches shouldn't shout.
-    background: checked ? Theme.text : Theme.surface-3;
+    background: checked ? Theme.text : Theme.dark ? Theme.text-faint : Theme.surface-3;
     animate background { duration: Theme.quick; }
     accessible-role: switch;
     accessible-checked: root.checked;

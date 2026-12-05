@@ -6,7 +6,28 @@ import { Button, TextField, Toggle, Select, Card, SectionTitle } from "component
 export struct StepCard { kind: string, summary: string, enabled: bool }
 export struct Span { text: string, kind: int }
 // kind: 0 text, 1 switch, 2 choice, 3 number, 4 template
+// One row of a condition: value, comparison, text. ops are the comparisons
+// that fit the value; hint is the selected file's own value.
+export struct CondRow { token: string, token-index: int, op: string, op-index: int, value: string, ops: [string], hint: string }
+export global Conditions {
+    // Every value a condition can test, in picker order.
+    in property <[string]> tokens;
+    // "applies to 37 of 412 files", for a step's condition and the recipe's filter.
+    in property <string> step-note;
+    in property <string> filter-note;
+    callback set-token(string, int, string);
+    callback set-op(string, int, string);
+    callback set-value(string, int, string);
+    callback add(string);
+    callback remove(string, int);
+    callback set-any(string, bool);
+}
+
 export struct Field {
+    cond: [CondRow],
+    cond-any: bool,
+    // The condition can be shown as rows (otherwise only as text).
+    cond-simple: bool,
     key: string,
     kind: int,
     value: string,
@@ -176,6 +197,127 @@ component TemplateLine inherits Rectangle {
     }
 }
 
+// A condition as rows of pickers, or as text for those who want it.
+component ConditionEditor inherits VerticalLayout {
+    in property <Field> field;
+    callback edited(string);
+    property <bool> want-text;
+    property <bool> as-text: root.want-text || !root.field.cond-simple;
+    property <bool> help;
+    property <string> note: root.field.key == "filter.when" ? Conditions.filter-note : Conditions.step-note;
+    spacing: 6px;
+    if !root.as-text: VerticalLayout {
+        spacing: Theme.s2;
+        for r[i] in root.field.cond: VerticalLayout {
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 4px;
+                Select {
+                    horizontal-stretch: 1;
+                    key: "cond.token";
+                    values: Conditions.tokens;
+                    current: r.token-index;
+                    placeholder: r.token;
+                    accessible-label: @tr("Value to test");
+                    selected(n) => { Conditions.set-token(root.field.key, i, Conditions.tokens[n]); }
+                }
+                Select {
+                    width: 150px;
+                    key: "cond.op";
+                    values: r.ops;
+                    current: r.op-index;
+                    accessible-label: @tr("Comparison");
+                    selected(n) => { Conditions.set-op(root.field.key, i, r.ops[n]); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                if r.op != "has" && r.op != "has_not": TextField {
+                    horizontal-stretch: 1;
+                    mono: true;
+                    text: r.value;
+                    bound: r.value;
+                    placeholder: r.op == "one_of" ? @tr("jpg, png, …") : r.hint != "" ? r.hint : "…";
+                    accessible-label: @tr("Compare with");
+                    edited(t) => { Conditions.set-value(root.field.key, i, t); }
+                }
+                if r.op == "has" || r.op == "has_not": Rectangle { horizontal-stretch: 1; }
+                Button { icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { Conditions.remove(root.field.key, i); } }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Button { text: root.field.cond.length == 0 ? @tr("Add a condition") : @tr("Add another"); icon: @image-url("icons/plus.svg"); compact: true; clicked => { Conditions.add(root.field.key); } }
+            if root.field.cond.length > 1: Select {
+                width: 170px;
+                key: "cond.any";
+                values: ["all", "any"];
+                current: root.field.cond-any ? 1 : 0;
+                selected(n) => { Conditions.set-any(root.field.key, n == 1); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+    if root.as-text: TextField {
+        text: root.field.value;
+        bound: root.field.value;
+        mono: true;
+        invalid: root.field.error != "";
+        placeholder: "ext in ['jpg', 'png']";
+        edited(t) => { root.edited(t); }
+    }
+    if root.as-text && root.field.spans.length > 0: TemplateLine { spans: root.field.spans; }
+    if root.field.value != "" && root.note != "" && root.field.error == "": Text { text: root.note; color: Theme.text-muted; font-size: Theme.fs-sm; }
+    HorizontalLayout {
+        spacing: Theme.s3;
+        alignment: start;
+        if root.field.cond-simple: Rectangle {
+            width: sw.preferred-width;
+            height: 20px;
+            sw := Text { text: root.as-text ? @tr("Use the builder") : @tr("Write it myself"); color: sta.has-hover ? Theme.text : Theme.text-muted; font-size: Theme.fs-sm; }
+            sta := TouchArea { mouse-cursor: pointer; clicked => { root.want-text = !root.want-text; } }
+        }
+        if !root.field.cond-simple: Text { text: @tr("This condition is too detailed for the builder."); color: Theme.text-faint; font-size: Theme.fs-sm; }
+        if root.as-text: Rectangle {
+            width: hl.preferred-width;
+            height: 20px;
+            hl := Text { text: root.help ? @tr("Hide help") : @tr("? How to write conditions"); color: hta.has-hover ? Theme.text : Theme.text-muted; font-size: Theme.fs-sm; }
+            hta := TouchArea { mouse-cursor: pointer; clicked => { root.help = !root.help; } }
+        }
+    }
+    if root.as-text && root.help: VerticalLayout {
+        spacing: 4px;
+        Text {
+            text: @tr("Compare a value with ==  !=  <  <=  >  >=, test it against a pattern with ~, or against a list with in. Join with and, or, not, and group with ( ). exists(value) is true when the file has that value. Text goes in 'quotes'; values are the same as in templates, without the braces. Click an example to use it:");
+            color: Theme.text-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+        for ex in [
+            { code: "ext in ['jpg', 'png', 'heic']", what: @tr("only these file types") },
+            { code: "exists(audio.artist)", what: @tr("only files that have an artist") },
+            { code: "audio.year >= 2000 and audio.year < 2010", what: @tr("released in the 2000s") },
+            { code: "stem ~ '^IMG_'", what: @tr("name starts with IMG_") },
+            { code: "not (ext in ['txt', 'nfo'])", what: @tr("everything but these types") },
+            { code: "size > 10000000", what: @tr("larger than 10 MB") },
+            { code: "exif.date >= '2024-01-01'", what: @tr("taken in 2024 or later") },
+            { code: "kind == 'folder'", what: @tr("folders only") },
+        ]: Rectangle {
+            height: 24px;
+            border-radius: 4px;
+            background: eta.has-hover ? Theme.surface-2 : transparent;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: Theme.s2;
+                Text { text: ex.code; font-family: Theme.mono; font-size: 11px; color: Theme.token; vertical-alignment: center; }
+                Text { text: ex.what; font-size: Theme.fs-sm; color: Theme.text-muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            }
+            eta := TouchArea { mouse-cursor: pointer; clicked => { root.edited(ex.code); } }
+        }
+    }
+}
+
 export component FieldEditor inherits VerticalLayout {
     in property <Field> field;
     in property <length> win-width: 1280px;
@@ -191,12 +333,16 @@ export component FieldEditor inherits VerticalLayout {
     callback pick(string);
     spacing: 6px;
     if root.field.kind != 1 && !root.bare: Text { text: Strings.field-label(root.field.key); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
-    if root.field.kind == 0 || root.field.kind == 3 || root.field.kind == 4 || root.field.kind == 6: TextField {
+    if root.field.kind == 6: ConditionEditor {
+        field: root.field;
+        edited(t) => { root.edited(root.field.key, t); }
+    }
+    if root.field.kind == 0 || root.field.kind == 3 || root.field.kind == 4: TextField {
         text: root.field.value;
         bound: root.field.value;
-        mono: root.field.kind == 4 || root.field.kind == 6;
+        mono: root.field.kind == 4;
         invalid: root.field.error != "";
-        placeholder: root.field.kind == 3 ? "—" : root.field.kind == 6 ? "ext in ['jpg', 'png']" : "";
+        placeholder: root.field.kind == 3 ? "—" : "";
         edited(t) => { root.edited(root.field.key, t); }
     }
     if root.field.kind == 5: HorizontalLayout {
@@ -211,7 +357,7 @@ export component FieldEditor inherits VerticalLayout {
         }
         Button { text: @tr("Choose…"); compact: true; variant: 2; clicked => { root.pick(root.field.key); } }
     }
-    if (root.field.kind == 4 || root.field.kind == 6) && root.field.spans.length > 0: TemplateLine { spans: root.field.spans; }
+    if root.field.kind == 4 && root.field.spans.length > 0: TemplateLine { spans: root.field.spans; }
     if root.field.kind == 4: InsertPicker {
         tokens: root.tokens;
         win-width: root.win-width;
@@ -818,23 +964,12 @@ export component RecipePanel inherits Rectangle {
                 }
             }
             SectionTitle { text: @tr("STEPS"); }
-            if root.steps.length == 0: VerticalLayout {
-                spacing: Theme.s2;
-                Text { text: @tr("Start with a quick action — each one adds steps you can adjust:"); color: Theme.text-muted; font-size: Theme.fs; wrap: word-wrap; }
-                for q in root.quick-actions: Rectangle {
-                    height: 52px;
-                    border-radius: Theme.r-md;
-                    border-width: 1px;
-                    border-color: qta.has-hover ? Theme.accent : Theme.border;
-                    background: qta.has-hover ? Theme.accent-soft : Theme.surface;
-                    VerticalLayout {
-                        padding-left: Theme.s3;
-                        alignment: center;
-                        Text { text: q.title; font-size: Theme.fs-md; font-weight: 600; color: Theme.text; }
-                        Text { text: q.hint; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
-                    }
-                    qta := TouchArea { mouse-cursor: pointer; clicked => { root.quick-action(q.id); } }
-                }
+            // The goal cards beside the list are the way to start; no second list here.
+            if root.steps.length == 0: Text {
+                text: @tr("No steps yet. Pick a goal on the left, or add a step.");
+                color: Theme.text-muted;
+                font-size: Theme.fs;
+                wrap: word-wrap;
             }
             for s[i] in root.steps: row := Rectangle {
                 // Which gap the pointer is over: the upper half of a card means

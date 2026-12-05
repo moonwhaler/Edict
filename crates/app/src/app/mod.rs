@@ -36,7 +36,6 @@ use crate::{
     ParamField, PinRow, ProblemGroup, Problems, SentencePart, Span, StepCard, StepForm, Strings, Theme, TokenChip,
     Util,
 };
-#[cfg(test)]
 use view::*;
 
 /// Every word of `query` appears in `text`, ignoring case.
@@ -285,6 +284,7 @@ impl Ctx {
         let Some(ui) = self.ui() else { return };
         self.refresh_goals();
         self.refresh_problems();
+        self.refresh_cond_notes();
         let c = self.model.counts();
         ui.set_count_all(c.all as i32);
         ui.set_count_changes(c.changes as i32);
@@ -624,7 +624,10 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
     let (recipe, source, original, dirty) =
         match recipe::parse_with_base(&ws.recipe_text, recipe_base(ws.recipe_source.as_deref())) {
             Ok(l) if !ws.recipe_text.is_empty() => {
-                (l.recipe, ws.recipe_source.clone(), ws.recipe_original.clone(), ws.dirty)
+                // A session saved while a built-in starter was open (older
+                // versions locked those) comes back as an editable copy.
+                let source = ws.recipe_source.clone().filter(|s| !s.starts_with("starter:"));
+                (l.recipe, source, ws.recipe_original.clone(), ws.dirty)
             }
             _ => (empty_recipe(&untitled), None, None, false),
         };

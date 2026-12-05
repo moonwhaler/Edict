@@ -119,6 +119,9 @@ export global Strings {
         if cause == "group" { return @tr("They are renamed together with that file once its problem is solved."); }
         return "";
     }
+    pure public function applies-to(n: int, total: int) -> string {
+        return @tr("Applies to {} of {} files.", n, total);
+    }
     pure public function value-added(label: string) -> string {
         return @tr("Added “{}” to the name", label);
     }
@@ -357,6 +360,22 @@ export global Strings {
     // Choice labels that depend on the setting (a value like "start" reads
     // differently per step); everything else uses choice-label.
     pure public function choice-label-for(key: string, value: string) -> string {
+        if key == "cond.token" { return token-label(value); }
+        if key == "cond.op" && value == "is" { return @tr("is"); }
+        if key == "cond.op" && value == "is_not" { return @tr("is not"); }
+        if key == "cond.op" && value == "one_of" { return @tr("is one of"); }
+        if key == "cond.op" && value == "contains" { return @tr("contains"); }
+        if key == "cond.op" && value == "starts" { return @tr("starts with"); }
+        if key == "cond.op" && value == "ends" { return @tr("ends with"); }
+        if key == "cond.op" && value == "matches" { return @tr("matches pattern"); }
+        if key == "cond.op" && value == "lt" { return @tr("is less than / before"); }
+        if key == "cond.op" && value == "le" { return @tr("is at most"); }
+        if key == "cond.op" && value == "gt" { return @tr("is more than / after"); }
+        if key == "cond.op" && value == "ge" { return @tr("is at least"); }
+        if key == "cond.op" && value == "has" { return @tr("has a value"); }
+        if key == "cond.op" && value == "has_not" { return @tr("has no value"); }
+        if key == "cond.any" && value == "all" { return @tr("all must be true"); }
+        if key == "cond.any" && value == "any" { return @tr("any may be true"); }
         if key == "position" && value == "start" { return @tr("Before the name"); }
         if key == "position" && value == "end" { return @tr("After the name"); }
         if key == "position" && value == "replace" { return @tr("Instead of the name"); }
@@ -492,7 +511,7 @@ export global Strings {
         if key == "order.by" { return @tr("Order (decides the numbers)"); }
         if key == "order.desc" { return @tr("Reverse order"); }
         if key == "filter.extensions" { return @tr("Only these extensions (comma separated)"); }
-        if key == "when" { return @tr("Only when (condition, empty = always)"); }
+        if key == "when" { return @tr("Only for files where… (empty: all files)"); }
         if key == "classes" { return @tr("Remove character kinds (digits, letters, whitespace, punctuation, non_ascii)"); }
         if key == "map" { return @tr("Rename extensions (jpeg=jpg, tif=tiff)"); }
         if key == "ascii" { return @tr("Plain ASCII (Ä becomes A)"); }
@@ -500,7 +519,7 @@ export global Strings {
         if key == "curly" { return @tr("Remove {{curly brackets}}"); }
         if key == "round" { return @tr("Remove (round brackets)"); }
         if key == "separators" { return @tr("Turn these characters into spaces"); }
-        if key == "filter.when" { return @tr("Only files where (condition)"); }
+        if key == "filter.when" { return @tr("Only rename files where…"); }
         if key == "companions.enabled" { return @tr("Keep RAW, JPG and sidecar files together"); }
         if key == "output.mode" { return @tr("Result"); }
         if key == "run.policy" { return @tr("When a new name is already taken"); }

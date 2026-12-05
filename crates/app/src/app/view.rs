@@ -6,7 +6,7 @@ use super::*;
 /// are updated in place and `None` is returned; the UI then keeps the
 /// elements it has, so a field being typed in keeps the keyboard focus.
 /// Otherwise the new model to set is returned.
-fn sync<T: Clone + PartialEq + 'static>(
+fn sync<T: Clone + PartialEq + Keep + 'static>(
     current: &ModelRc<T>,
     rows: Vec<T>,
     same_shape: impl Fn(&T, &T) -> bool,
@@ -14,7 +14,10 @@ fn sync<T: Clone + PartialEq + 'static>(
     let model = current.as_any().downcast_ref::<VecModel<T>>();
     match model {
         Some(model) if model.row_count() == rows.len() && model.iter().zip(&rows).all(|(a, b)| same_shape(&a, b)) => {
-            for (i, row) in rows.into_iter().enumerate() {
+            for (i, mut row) in rows.into_iter().enumerate() {
+                if let Some(old) = model.row_data(i) {
+                    row.keep(&old);
+                }
                 if model.row_data(i).as_ref() != Some(&row) {
                     model.set_row_data(i, row);
                 }
@@ -25,11 +28,97 @@ fn sync<T: Clone + PartialEq + 'static>(
     }
 }
 
+/// Lists nested in a row are kept too (updated in place), so typing inside
+/// them keeps the focus as well.
+trait Keep {
+    fn keep(&mut self, _old: &Self) {}
+}
+
+impl Keep for StepCard {}
+
+impl Keep for Field {
+    fn keep(&mut self, old: &Self) {
+        let Some(kept) = old.cond.as_any().downcast_ref::<VecModel<crate::CondRow>>() else { return };
+        if kept.row_count() != self.cond.row_count() {
+            return;
+        }
+        for (i, row) in self.cond.iter().enumerate() {
+            if kept.row_data(i).as_ref() != Some(&row) {
+                kept.set_row_data(i, row);
+            }
+        }
+        self.cond = old.cond.clone();
+    }
+}
+
+impl Keep for SentencePart {
+    fn keep(&mut self, old: &Self) {
+        self.field.keep(&old.field);
+    }
+}
+
+thread_local! {
+    /// The selected file's values, as examples in condition rows.
+    static HINTS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+}
+
+/// The values a condition can test, in picker order.
+pub(super) fn cond_tokens() -> Vec<&'static str> {
+    use edict_engine::metadata::Family;
+    edict_engine::tokens::TOKENS
+        .iter()
+        .filter(|t| !matches!(t.family, Family::Hash(_)) && !matches!(t.name, "dir" | "path" | "depth"))
+        .map(|t| t.name)
+        .collect()
+}
+
+fn cond_rows(source: &str) -> (Vec<crate::CondRow>, bool, bool) {
+    let Some(simple) = crate::cond_edit::parse(source) else { return (Vec::new(), false, false) };
+    let tokens = cond_tokens();
+    let rows = simple
+        .rows
+        .iter()
+        .map(|r| {
+            let ops = crate::cond_edit::ops_for(&r.token);
+            crate::CondRow {
+                token: r.token.as_str().into(),
+                token_index: tokens.iter().position(|t| *t == r.token).map_or(-1, |i| i as i32),
+                op: r.op.into(),
+                op_index: ops.iter().position(|o| *o == r.op).map_or(-1, |i| i as i32),
+                value: r.value.as_str().into(),
+                ops: ModelRc::new(VecModel::from(ops.iter().map(|o| SharedString::from(*o)).collect::<Vec<_>>())),
+                hint: HINTS.with(|h| h.borrow().get(&r.token).cloned().unwrap_or_default()).into(),
+            }
+        })
+        .collect();
+    (rows, simple.any, true)
+}
+
 fn same_field(a: &Field, b: &Field) -> bool {
     a.key == b.key && a.kind == b.kind
 }
 
 impl Ctx {
+    /// "Applies to 37 of 412 files" for the selected step's condition and
+    /// for the recipe's file filter.
+    pub(super) fn refresh_cond_notes(&self) {
+        let Some(ui) = self.ui() else { return };
+        let strings = ui.global::<Strings>();
+        let conditions = ui.global::<crate::Conditions>();
+        let st = self.st.borrow();
+        let preview = self.model.latest();
+        let step = preview.as_ref().filter(|p| p.evaluated > 0).and_then(|p| {
+            let left_out = *p.skipped.get(usize::try_from(st.selected_step).ok()?)?;
+            Some(strings.invoke_applies_to((p.evaluated - left_out.min(p.evaluated)) as i32, p.evaluated as i32))
+        });
+        conditions.set_step_note(step.unwrap_or_default());
+        let filter = preview
+            .as_ref()
+            .filter(|p| p.evaluated + p.when_dropped > 0)
+            .map(|p| strings.invoke_applies_to(p.evaluated as i32, (p.evaluated + p.when_dropped) as i32));
+        conditions.set_filter_note(filter.unwrap_or_default());
+    }
+
     /// Groups the preview's problems by cause and lists the fixes for each.
     pub(super) fn refresh_problems(&self) {
         use edict_engine::resolve::{self, Cause};
@@ -278,6 +367,7 @@ impl Ctx {
         let presets: Vec<SharedString> = st.presets.iter().map(|p| SharedString::from(p.name.clone())).collect();
         ui.set_preset_names(ModelRc::new(VecModel::from(presets)));
         self.refresh_goals();
+        self.refresh_cond_notes();
         if st.mode == 1 && !st.from_text {
             let text = recipe::save(st.original.as_deref().unwrap_or(""), &st.recipe).unwrap_or_default();
             ui.set_recipe_text(text.into());
@@ -613,6 +703,13 @@ impl Ctx {
         let Some(ui) = self.ui() else { return };
         let focus = self.focus_path();
         let chips = focus.as_ref().map(|p| token_chips(p, &*self.worker.meta)).unwrap_or_default();
+        HINTS.with(|h| {
+            *h.borrow_mut() = chips
+                .iter()
+                .filter(|c| !c.value.is_empty())
+                .map(|c| (c.name.to_string(), c.value.to_string()))
+                .collect();
+        });
         // The details panel: the values this file really has.
         let details = ui.global::<crate::Details>();
         details.set_file(
@@ -634,7 +731,12 @@ impl Ctx {
 }
 
 pub(super) fn to_field(f: FieldView) -> Field {
+    let (cond, cond_any, cond_simple) =
+        if f.kind == recipe_edit::Kind::Condition { cond_rows(&f.value) } else { (Vec::new(), false, false) };
     Field {
+        cond: ModelRc::new(VecModel::from(cond)),
+        cond_any,
+        cond_simple,
         key: f.key.into(),
         kind: f.kind as i32,
         value: f.value.into(),

@@ -287,6 +287,15 @@ fn screenshots() {
     ui.invoke_select_step(0);
     preview_now(&_app);
     shot("13-extract");
+    // The condition builder: a step's "only for files where…".
+    ui.global::<crate::Conditions>().invoke_add("when".into());
+    ui.global::<crate::Conditions>().invoke_set_op("when".into(), 0, "one_of".into());
+    ui.global::<crate::Conditions>().invoke_set_value("when".into(), 0, "jpg, png".into());
+    ui.global::<crate::Conditions>().invoke_add("when".into());
+    ui.global::<StepForm>().set_more_open(true);
+    preview_now(&_app);
+    shot("15-condition");
+    ui.global::<StepForm>().set_more_open(false);
     ui.invoke_row_pressed(0, false, false);
     ui.global::<crate::Details>().set_open(true);
     shot("14-details");
@@ -1218,4 +1227,89 @@ fn file_details_list_values_and_add_them_to_the_name() {
     let text = recipe::save("", &app.ctx.st.borrow().recipe).unwrap();
     assert!(text.contains("text = \" {parent}{modified:%Y-%m-%d}\""), "{text}");
     assert_eq!(ui.get_steps().row_count(), 1);
+}
+
+/// A session that was saved with a built-in starter open restores as an
+/// editable recipe: switches and step actions work.
+#[test]
+fn a_restored_starter_session_is_editable() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = Dirs { config: dir.path().join("config"), data: dir.path().join("data") };
+    let starter = library::starters().into_iter().find(|e| e.id == "starter:anime").unwrap();
+    let ws = Workspace {
+        recipe_text: starter.text.clone(),
+        recipe_source: Some(starter.id.clone()),
+        ..Workspace::default()
+    };
+    persist::save_workspace(&dirs, &ws).unwrap();
+    let ui = AppWindow::new().unwrap();
+    let _app = install(&ui, Vec::new(), Some(dirs)).unwrap();
+    assert!(ui.get_steps().row_count() >= 2, "the session's recipe is back");
+    assert!(!ui.get_readonly());
+    ui.invoke_toggle_step(0, false);
+    assert!(!ui.get_steps().row_data(0).unwrap().enabled);
+}
+
+/// Conditions are built from rows, for a step and for the recipe's filter;
+/// the text in the recipe is what the engine reads either way.
+#[test]
+fn conditions_are_built_from_rows() {
+    let (dir, ui, app) = setup();
+    let root = dir.path().join("in");
+    std::fs::create_dir_all(&root).unwrap();
+    for n in ["a.jpg", "b.jpg", "c.txt"] {
+        std::fs::write(root.join(n), b"x").unwrap();
+    }
+    {
+        let mut st = app.ctx.st.borrow_mut();
+        st.inputs.paths = vec![root];
+        st.rescan = true;
+    }
+    ui.invoke_add_step("case".into());
+    ui.invoke_field_chosen("mode".into(), 3);
+    preview_now(&app);
+    ui.invoke_row_pressed(2, false, false);
+    let conditions = ui.global::<crate::Conditions>();
+    let when = |app: &App| app.ctx.st.borrow().recipe.steps[0].when().unwrap_or_default().to_owned();
+    let field =
+        |ui: &AppWindow| ui.global::<StepForm>().get_more().iter().find(|f| f.key == "when").expect("when field");
+
+    // A new row starts from the selected file's extension, so it is true for it.
+    conditions.invoke_add("when".into());
+    assert_eq!(when(&app), "ext == 'txt'");
+    conditions.invoke_set_op("when".into(), 0, "one_of".into());
+    conditions.invoke_set_value("when".into(), 0, "jpg, png".into());
+    assert_eq!(when(&app), "ext in ['jpg', 'png']");
+    let f = field(&ui);
+    assert!(f.cond_simple);
+    let row = f.cond.row_data(0).unwrap();
+    assert_eq!((row.token.as_str(), row.op.as_str(), row.value.as_str()), ("ext", "one_of", "jpg, png"));
+    assert_eq!(ui.global::<crate::Conditions>().get_tokens().row_data(row.token_index as usize).unwrap(), "ext");
+    preview_now(&app);
+    assert_eq!(conditions.get_step_note(), "Applies to 2 of 3 files.");
+    assert_eq!(ui.get_rows().row_data(2).unwrap().status, 0, "the text file is left alone");
+
+    // A second row, joined with "any"; a number value is written bare.
+    conditions.invoke_add("when".into());
+    conditions.invoke_set_token("when".into(), 1, "size".into());
+    conditions.invoke_set_op("when".into(), 1, "gt".into());
+    conditions.invoke_set_value("when".into(), 1, "1000".into());
+    conditions.invoke_set_any("when".into(), true);
+    assert_eq!(when(&app), "ext in ['jpg', 'png'] or size > 1000");
+    conditions.invoke_remove("when".into(), 0);
+    assert_eq!(when(&app), "size > 1000");
+
+    // Text the builder can't show stays text, and still works.
+    ui.invoke_field_edited("when".into(), "not (ext in ['txt'])".into());
+    assert!(!field(&ui).cond_simple);
+    assert!(field(&ui).error.is_empty());
+
+    // The recipe's filter uses the same editor.
+    conditions.invoke_add("filter.when".into());
+    conditions.invoke_set_value("filter.when".into(), 0, "jpg".into());
+    assert_eq!(app.ctx.st.borrow().recipe.filter.when.as_deref(), Some("ext == 'jpg'"));
+    preview_now(&app);
+    assert_eq!(ui.get_rows().row_count(), 2);
+    assert_eq!(conditions.get_filter_note(), "Applies to 2 of 3 files.");
 }

@@ -2,6 +2,7 @@
 //! only wires them together.
 
 mod app;
+mod cond_edit;
 mod fixes;
 mod goals;
 mod persist;

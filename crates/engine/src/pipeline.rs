@@ -27,6 +27,8 @@ pub struct Evaluation {
     pub candidates: Vec<Candidate>,
     /// Counter values, kept so one item can be traced again later.
     pub counters: CounterTable,
+    /// Per recipe step: how many items its condition (`when`) left out.
+    pub skipped: Vec<usize>,
 }
 
 pub fn evaluate(items: &[Item], recipe: &Recipe, batch: &Batch) -> Evaluation {
@@ -50,6 +52,8 @@ pub fn evaluate_cancellable(items: &[Item], recipe: &Recipe, batch: &Batch, canc
         return None;
     }
     let steps = compile_steps(&recipe.steps);
+    let skipped: Vec<std::sync::atomic::AtomicUsize> =
+        recipe.steps.iter().map(|_| std::sync::atomic::AtomicUsize::new(0)).collect();
     let mut candidates = order
         .par_iter()
         .enumerate()
@@ -63,7 +67,12 @@ pub fn evaluate_cancellable(items: &[Item], recipe: &Recipe, batch: &Batch, canc
                 return Some(Candidate::new(item.path.clone(), item.kind, Ok(item.path.clone())));
             }
             let ctx = EvalCtx { tokens: &tokens[i], index: pos, batch, counters: &counters, tables: &tables, step: 0 };
-            Some(Candidate::new(item.path.clone(), item.kind, evaluate_item(&ctx, &steps, batch.rules)))
+            let target = evaluate_item_seen(&ctx, &steps, batch.rules, &mut |step, seen| {
+                if matches!(seen, Seen::Skipped) {
+                    skipped[step].fetch_add(1, AtomicOrdering::Relaxed);
+                }
+            });
+            Some(Candidate::new(item.path.clone(), item.kind, target))
         })
         .collect::<Option<Vec<_>>>()?;
     for c in &mut candidates {
@@ -71,7 +80,8 @@ pub fn evaluate_cancellable(items: &[Item], recipe: &Recipe, batch: &Batch, canc
         c.verify = batch.output.verify;
     }
     resolve_companions(items, &order, &mut candidates, batch.rules);
-    Some(Evaluation { order, candidates, counters })
+    let skipped = skipped.into_iter().map(std::sync::atomic::AtomicUsize::into_inner).collect();
+    Some(Evaluation { order, candidates, counters, skipped })
 }
 
 /// Reorders so that every companion directly follows its primary (by name).
@@ -337,10 +347,20 @@ pub fn trace_item(
 
 /// Computes the target of one item.
 pub fn evaluate_item(ctx: &EvalCtx<'_>, steps: &[CompiledStep<'_>], rules: NameRules) -> Result<PathBuf, Vec<Problem>> {
+    evaluate_item_seen(ctx, steps, rules, &mut |_, _| {})
+}
+
+/// [`evaluate_item`], telling `seen` what happened at each step.
+fn evaluate_item_seen(
+    ctx: &EvalCtx<'_>,
+    steps: &[CompiledStep<'_>],
+    rules: NameRules,
+    seen: &mut dyn FnMut(usize, Seen<'_>),
+) -> Result<PathBuf, Vec<Problem>> {
     let item = ctx.item();
     let original = NameParts::from_item(item).map_err(|p| vec![p])?;
     let mut parts = original.clone();
-    run_steps(ctx, steps, &mut parts, &mut |_, _| {})?;
+    run_steps(ctx, steps, &mut parts, seen)?;
     let out = &ctx.batch.output;
     if parts == original && out.action == crate::plan::Action::Rename {
         return Ok(item.path.clone());
@@ -728,6 +748,17 @@ mod tests {
         let r =
             format!("{HEAD}[[step]]\ntype = \"number\"\nstyle = \"roman_upper\"\ndigits = 0\nposition = \"replace\"\n");
         assert_eq!(targets_at(&r, &["a.txt", "b.txt"]), ["I.txt", "II.txt"]);
+    }
+
+    #[test]
+    fn evaluation_counts_what_each_condition_left_out() {
+        let r = format!(
+            "{HEAD}[[step]]\ntype = \"case\"\nmode = \"upper\"\nwhen = \"ext == 'jpg'\"\n[[step]]\ntype = \"number\"\n"
+        );
+        let l = parse(&r).unwrap();
+        let batch = Batch { tz: jiff::tz::TimeZone::UTC, ..Default::default() };
+        let e = evaluate(&items_at(&["a.jpg", "b.txt", "c.txt"]), &l.recipe, &batch);
+        assert_eq!(e.skipped, [2, 0]);
     }
 
     #[test]
