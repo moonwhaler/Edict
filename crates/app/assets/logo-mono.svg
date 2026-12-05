@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Edict: a text cursor inside a name. -->
+  <rect x="100" y="226" width="132" height="60" rx="14" fill="currentColor"/>
+  <rect x="326" y="226" width="86" height="60" rx="14" fill="currentColor" opacity="0.45"/>
+  <g fill="currentColor">
+    <rect x="265" y="132" width="28" height="248" rx="12"/>
+    <rect x="236" y="132" width="86" height="28" rx="13"/>
+    <rect x="236" y="352" width="86" height="28" rx="13"/>
+  </g>
+</svg>

@@ -1431,6 +1431,87 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edf234dd1594d6dd434a8fb8cada51ddbbc593e40e4a01556a0b31c62da2775b"
 
 [[package]]
+name = "edict-app"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "directories",
+ "edict-engine",
+ "edict-meta",
+ "i-slint-backend-testing",
+ "jiff",
+ "rfd",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "tempfile",
+ "toml",
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "edict-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "ctrlc",
+ "edict-engine",
+ "edict-meta",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "edict-engine"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "csv",
+ "deunicode",
+ "directories",
+ "globset",
+ "gungraun",
+ "jiff",
+ "proptest",
+ "rayon",
+ "regex",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
+ "toml_edit",
+ "unicode-normalization",
+ "unicode-segmentation",
+ "walkdir",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "edict-meta"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "chrono",
+ "crc32fast",
+ "edict-engine",
+ "jiff",
+ "lofty",
+ "md-5",
+ "nom-exif",
+ "proptest",
+ "rayon",
+ "sha1",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3138,87 +3219,6 @@ checksum = "5c463f9c428b7fc5ec885dcd39ce4aa61e29111d0e33483f6f98c74e89d8621e"
 dependencies = [
  "lyon_geom",
  "num-traits",
-]
-
-[[package]]
-name = "edict-app"
-version = "0.1.0"
-dependencies = [
- "arboard",
- "directories",
- "i-slint-backend-testing",
- "jiff",
- "edict-engine",
- "edict-meta",
- "rfd",
- "serde",
- "serde_json",
- "slint",
- "slint-build",
- "tempfile",
- "toml",
- "unicode-segmentation",
-]
-
-[[package]]
-name = "edict-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "ctrlc",
- "jiff",
- "edict-engine",
- "edict-meta",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "edict-engine"
-version = "0.1.0"
-dependencies = [
- "criterion",
- "csv",
- "deunicode",
- "directories",
- "globset",
- "gungraun",
- "jiff",
- "proptest",
- "rayon",
- "regex",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "toml",
- "toml_edit",
- "unicode-normalization",
- "unicode-segmentation",
- "walkdir",
- "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "edict-meta"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "chrono",
- "crc32fast",
- "jiff",
- "lofty",
- "edict-engine",
- "md-5",
- "nom-exif",
- "proptest",
- "rayon",
- "sha1",
- "sha2",
- "tempfile",
 ]
 
 [[package]]

@@ -2,7 +2,7 @@ import { ScrollView, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 import { Button, TextField, Toggle, Select, Card, SectionTitle, Splitter, DiffLine, DiffPart } from "components.slint";
-import { FieldEditor, MenuRow, Field, ParamField, TokenChip, LibraryItem, StepLibrary } from "recipe.slint";
+import { FieldEditor, StepEditor, MenuRow, Field, ParamField, TokenChip, LibraryItem, StepLibrary } from "recipe.slint";
 
 // One step in the Workbench flow. state: 0 none, 1 applied, 2 skipped
 // (condition), 3 turned off, 4 failed (note), 5 not reached, 6 after the stop.
@@ -89,6 +89,7 @@ component FlowItem inherits Rectangle {
             opacity: root.dim ? 0.5 : 1;
             HorizontalLayout {
                 spacing: 6px;
+                VerticalLayout { alignment: center; Image { width: 14px; height: 14px; source: Strings.step-icon(root.data.kind); colorize: Theme.text-muted; } }
                 Text { text: Strings.step-title(root.data.kind); font-size: Theme.fs-md; font-weight: 600; color: Theme.text; overflow: elide; }
                 if root.data.state == 2 || root.data.state == 3 || root.data.state == 5 || root.data.state == 6: VerticalLayout {
                     alignment: center;
@@ -244,8 +245,7 @@ component Inspector inherits Card {
                 if root.selected >= 0: Text { text: Strings.step-hint(root.flow[root.selected].kind); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
                 if root.selected >= 0: VerticalLayout {
                     spacing: Theme.s3;
-                    for f in root.fields: FieldEditor {
-                        field: f;
+                    StepEditor {
                         tokens: root.tokens;
                         win-width: root.win-width;
                         win-height: root.win-height;
@@ -738,7 +738,7 @@ export component WorkbenchPage inherits Rectangle {
                     { key: "Ctrl+Enter", what: @tr("Rename") },
                 ]: HorizontalLayout {
                     spacing: Theme.s3;
-                    Text { text: k.key; width: 90px; font-family: "monospace"; font-size: Theme.fs-sm; color: Theme.accent; }
+                    Text { text: k.key; width: 90px; font-family: Theme.mono; font-size: Theme.fs-sm; color: Theme.accent; }
                     Text { text: k.what; font-size: Theme.fs-sm; color: Theme.text; }
                 }
             }

@@ -342,9 +342,8 @@ fn run(store: &Store, args: RunArgs) -> Result<u8> {
             }
         }
     };
-    let prepared =
-        edict_engine::pipeline::prepare(scanned.items, r, &batch, &Default::default(), &cancel, &progress)
-            .map_err(anyhow::Error::msg)?;
+    let prepared = edict_engine::pipeline::prepare(scanned.items, r, &batch, &Default::default(), &cancel, &progress)
+        .map_err(anyhow::Error::msg)?;
     let Some(prepared) = prepared else {
         eprintln!("cancelled");
         return Ok(code::ERROR);

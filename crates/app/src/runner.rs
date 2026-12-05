@@ -94,7 +94,28 @@ pub fn start(store_dir: PathBuf, work: Work, on_event: impl Fn(Event) + Send + '
     Handle { cancel, choices: tx }
 }
 
+/// Runs the work, and reports "done" only after the store's lock is released,
+/// so a follow-up (an undo right after a run) never finds it still held.
 fn body(
+    dir: &Path,
+    work: Work,
+    cancel: &AtomicBool,
+    choices: &Receiver<Choice>,
+    on_event: &dyn Fn(Event),
+) -> Result<(), String> {
+    let done = std::cell::RefCell::new(Vec::new());
+    let hold = |e: Event| match e {
+        Event::Done(_) => done.borrow_mut().push(e),
+        other => on_event(other),
+    };
+    let result = locked(dir, work, cancel, choices, &hold);
+    for e in done.into_inner() {
+        on_event(e);
+    }
+    result
+}
+
+fn locked(
     dir: &Path,
     work: Work,
     cancel: &AtomicBool,
@@ -236,10 +257,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let a = dir.path().join("a");
         std::fs::write(&a, "x").unwrap();
-        let plan = plan::build(
-            &RealFs,
-            &[Candidate::new(a.clone(), edict_engine::ItemKind::File, Ok(dir.path().join("b")))],
-        );
+        let plan =
+            plan::build(&RealFs, &[Candidate::new(a.clone(), edict_engine::ItemKind::File, Ok(dir.path().join("b")))]);
         let data = dir.path().join("data");
         let (tx, rx) = channel();
         let tx2 = tx.clone();

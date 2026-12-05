@@ -2,6 +2,8 @@
 //! only wires them together.
 
 mod app;
+mod fixes;
+mod goals;
 mod persist;
 mod preview;
 mod recipe_edit;

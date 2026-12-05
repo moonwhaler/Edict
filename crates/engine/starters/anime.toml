@@ -1,0 +1,38 @@
+# Long-running shows count twice: every episode ever made, and the episode
+# within its season. "One Piece (0929) - S21E038" is start 929 with four
+# digits, then start 38 with three.
+schema = 1
+name = "Anime episodes (overall and season number)"
+description = "Show name (0001) - S01E001: one number counts all episodes of the show, a second one the episodes of the season. Each number step has its own start and digits."
+tags = ["video", "series", "anime"]
+
+[filter]
+extensions = ["mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "wmv"]
+
+[order]
+by = ["name"]
+
+[[step]]
+type = "set"
+text = "Show name ("
+
+# Overall episode number.
+[[step]]
+type = "number"
+start = 1
+digits = 4
+position = "end"
+separator = ""
+
+[[step]]
+type = "insert"
+text = ") - S01E"
+position = "end"
+
+# Episode within the season.
+[[step]]
+type = "number"
+start = 1
+digits = 3
+position = "end"
+separator = ""

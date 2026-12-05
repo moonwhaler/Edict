@@ -1,4 +1,4 @@
-# Edict (working title)
+# Edict
 
 A batch rename utility for files and folders, with a desktop app and a
 command line: templates, numbering, live preview, saved recipes, and

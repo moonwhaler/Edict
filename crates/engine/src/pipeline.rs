@@ -160,10 +160,10 @@ pub fn compile_steps(steps: &[StepConfig]) -> Vec<CompiledStep<'_>> {
         .collect()
 }
 
-fn step_problem(e: StepError) -> Vec<Problem> {
+fn step_problem(e: StepError, step: usize) -> Vec<Problem> {
     vec![match e {
-        StepError::Missing(token) => Problem::MissingValue { token },
-        StepError::Other(message) => Problem::Step { message },
+        StepError::Missing(token) => Problem::MissingValue { token, step: Some(step) },
+        StepError::Other(message) => Problem::Step { message, step: Some(step) },
     }]
 }
 
@@ -189,7 +189,7 @@ fn run_steps(
             Err(p)
         };
         let Some(step) = cs.step.as_step() else {
-            return fail(vec![Problem::Step { message: "unknown step type".into() }], seen);
+            return fail(vec![Problem::Step { message: "unknown step type".into(), step: Some(cs.index) }], seen);
         };
         match &cs.when {
             Ok(None) => {}
@@ -199,12 +199,12 @@ fn run_steps(
                     seen(cs.index, Seen::Skipped);
                     continue;
                 }
-                Err(e) => return fail(step_problem(e), seen),
+                Err(e) => return fail(step_problem(e, cs.index), seen),
             },
-            Err(message) => return fail(vec![Problem::Step { message: message.clone() }], seen),
+            Err(message) => return fail(vec![Problem::Step { message: message.clone(), step: Some(cs.index) }], seen),
         }
         if let Err(e) = step.apply(&sctx, parts) {
-            return fail(step_problem(e), seen);
+            return fail(step_problem(e, cs.index), seen);
         }
         seen(cs.index, Seen::Done(parts));
     }
@@ -699,11 +699,28 @@ mod tests {
         assert_eq!(targets_at(&r, &["a.txt", "b.txt"]), ["7 a 1.txt", "8 b 2.txt"]);
     }
 
+    /// A long-running show counts twice in one name: every episode ever
+    /// made, and the episode within its season, each with its own start and
+    /// number of digits.
+    #[test]
+    fn two_number_steps_give_overall_and_season_episode_numbers() {
+        let r = format!(
+            "{HEAD}[[step]]\ntype = \"set\"\ntext = \"One Piece (\"\n\
+             [[step]]\ntype = \"number\"\nstart = 929\ndigits = 4\nposition = \"end\"\nseparator = \"\"\n\
+             [[step]]\ntype = \"insert\"\ntext = \") - S21E\"\nposition = \"end\"\n\
+             [[step]]\ntype = \"number\"\nstart = 38\ndigits = 3\nposition = \"end\"\nseparator = \"\"\n"
+        );
+        assert_eq!(
+            targets_at(&r, &["a.mkv", "b.mkv", "c.mkv"]),
+            ["One Piece (0929) - S21E038.mkv", "One Piece (0930) - S21E039.mkv", "One Piece (0931) - S21E040.mkv"]
+        );
+    }
+
     #[test]
     fn info_step_handles_missing_values() {
         // No metadata source: every tag is missing.
         let r = format!("{HEAD}[[step]]\ntype = \"info\"\nfield = \"artist\"\n");
-        assert_eq!(targets_at(&r, &["a.mp3"]), ["ERR [MissingValue { token: \"artist\" }]"]);
+        assert_eq!(targets_at(&r, &["a.mp3"]), ["ERR [MissingValue { token: \"artist\", step: Some(0) }]"]);
         let r = format!("{HEAD}[[step]]\ntype = \"info\"\nif_missing = \"skip\"\n");
         assert_eq!(targets_at(&r, &["a.mp3"]), ["a.mp3"]);
         let r = format!("{HEAD}[[step]]\ntype = \"info\"\nif_missing = \"text\"\nmissing_text = \"Unknown {{x}}\"\n");
@@ -721,7 +738,10 @@ mod tests {
     #[test]
     fn folders_step() {
         let r = format!("{HEAD}[[step]]\ntype = \"folders\"\nby = \"extension\"\n");
-        assert_eq!(targets_at(&r, &["old/a.JPG", "b"]), ["jpg/a.JPG", "ERR [MissingValue { token: \"{ext|lower}\" }]"]);
+        assert_eq!(
+            targets_at(&r, &["old/a.JPG", "b"]),
+            ["jpg/a.JPG", "ERR [MissingValue { token: \"{ext|lower}\", step: Some(0) }]"]
+        );
         let r = format!("{HEAD}[[step]]\ntype = \"folders\"\nby = \"first_letter\"\n");
         assert_eq!(targets_at(&r, &["holiday.jpg"]), ["H/holiday.jpg"]);
         let r = format!("{HEAD}[[step]]\ntype = \"folders\"\nby = \"artist_album\"\nmissing_folder = \"Unknown\"\n");

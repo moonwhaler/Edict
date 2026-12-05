@@ -49,8 +49,7 @@ fn incomplete_journals_survive_pruning() {
     let (_t, store) = common::store();
     {
         let plan = common::plan(&fs, &[common::file("/r/a", "/r/a1")]);
-        let header =
-            edict_engine::exec::header(&store, edict_engine::journal::RunKind::Run, None, None, &plan.ops);
+        let header = edict_engine::exec::header(&store, edict_engine::journal::RunKind::Run, None, None, &plan.ops);
         let _ex = edict_engine::exec::Executor::begin(&fs, &store, header, plan.ops).unwrap();
         // dropped without finishing: incomplete
     }

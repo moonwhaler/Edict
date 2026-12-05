@@ -6,23 +6,35 @@ export global Theme {
     in-out property <int> mode: 0;
     out property <bool> dark: mode == 0 ? Palette.color-scheme == ColorScheme.dark : mode == 2;
 
-    out property <color> bg: dark ? #141518 : #f5f5f3;
-    out property <color> surface: dark ? #1c1d21 : #ffffff;
-    out property <color> surface-2: dark ? #25272c : #efefec;
-    out property <color> surface-3: dark ? #2e3036 : #e6e6e2;
-    out property <color> border: dark ? #33363c : #e1e1dc;
-    out property <color> text: dark ? #ececee : #1a1b1e;
-    out property <color> text-muted: dark ? #9b9da3 : #66686e;
-    out property <color> text-faint: dark ? #6c6e74 : #9a9ca1;
-    out property <color> accent: dark ? #7c8cff : #4357e0;
-    out property <color> accent-hover: dark ? #909eff : #3647c9;
-    out property <color> accent-soft: dark ? #7c8cff26 : #4357e01a;
-    out property <color> on-accent: #ffffff;
-    out property <color> ok: dark ? #57c99a : #1d8656;
-    out property <color> danger: dark ? #ff7a72 : #c3352b;
-    out property <color> danger-soft: dark ? #ff7a7222 : #c3352b14;
-    out property <color> warning: dark ? #f0b95a : #a56a00;
-    out property <color> shadow: dark ? #00000080 : #0000002a;
+    // Paper and ink, one vermilion accent. Text pairs meet WCAG AA.
+    out property <color> bg: dark ? #161412 : #f3eee4;
+    out property <color> surface: dark ? #1e1b18 : #fbf8f2;
+    out property <color> surface-2: dark ? #282420 : #ece5d7;
+    out property <color> surface-3: dark ? #322d28 : #e1d9c9;
+    out property <color> border: dark ? #3b352e : #d8cfbe;
+    out property <color> text: dark ? #f0eadf : #1f1b16;
+    out property <color> text-muted: dark ? #a89f92 : #665e53;
+    out property <color> text-faint: dark ? #7d7468 : #8f8679;
+    out property <color> accent: dark ? #ff7650 : #c63a1c;
+    out property <color> accent-hover: dark ? #ff8c6b : #ad3017;
+    out property <color> accent-soft: dark ? #ff765026 : #c63a1c1a;
+    out property <color> on-accent: dark ? #22100a : #ffffff;
+    out property <color> ok: dark ? #73cf9b : #256f45;
+    out property <color> ok-soft: dark ? #73cf9b26 : #256f451f;
+    // Cooler than the accent, and never the only sign of a problem.
+    out property <color> danger: dark ? #ff86a6 : #9c1140;
+    out property <color> danger-soft: dark ? #ff86a622 : #9c114014;
+    out property <color> warning: dark ? #e8b75a : #7d5800;
+    // Values in templates ({stem}, {audio.artist}); apart from accent and danger.
+    out property <color> token: dark ? #7cc3e6 : #1d5a7a;
+    out property <color> shadow: dark ? #00000080 : #3a2a1426;
+    // Toasts and hint bubbles: the other theme's ink and paper.
+    out property <color> inverse-bg: dark ? #f0eadf : #1f1b16;
+    out property <color> inverse-text: dark ? #1f1b16 : #f3eee4;
+
+    // File names, templates and step results are set in the monospace face.
+    out property <string> sans: "IBM Plex Sans";
+    out property <string> mono: "IBM Plex Mono";
 
     out property <length> s1: 4px;
     out property <length> s2: 8px;

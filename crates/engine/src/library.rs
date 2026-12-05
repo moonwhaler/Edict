@@ -14,6 +14,8 @@ const STARTERS: &[(&str, &str)] = &[
     ("date-prefix", include_str!("../starters/date-prefix.toml")),
     ("photos-by-day", include_str!("../starters/photos-by-day.toml")),
     ("music", include_str!("../starters/music.toml")),
+    ("series", include_str!("../starters/series.toml")),
+    ("anime", include_str!("../starters/anime.toml")),
     ("clean-up", include_str!("../starters/clean-up.toml")),
     ("extensions", include_str!("../starters/extensions.toml")),
     ("checksum", include_str!("../starters/checksum.toml")),

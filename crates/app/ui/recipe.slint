@@ -122,7 +122,7 @@ component InsertPicker inherits HorizontalLayout {
                                         horizontal-alignment: right;
                                     }
                                 }
-                                Text { text: "{" + t.name + "}"; font-family: "monospace"; font-size: 11px; color: Theme.text-faint; }
+                                Text { text: "{" + t.name + "}"; font-family: Theme.mono; font-size: 11px; color: Theme.text-faint; }
                                 if t.kind == "date": HorizontalLayout {
                                     spacing: 4px;
                                     alignment: start;
@@ -162,9 +162,9 @@ component TemplateLine inherits Rectangle {
         alignment: start;
         for s in root.spans: Text {
             text: s.text;
-            font-family: "monospace";
+            font-family: Theme.mono;
             font-size: Theme.fs-sm;
-            color: s.kind == 1 ? Theme.accent : s.kind == 2 ? Theme.danger : Theme.text-muted;
+            color: s.kind == 1 ? Theme.token : s.kind == 2 ? Theme.danger : Theme.text-muted;
             font-weight: s.kind == 1 ? 600 : 400;
         }
     }
@@ -181,6 +181,8 @@ export component FieldEditor inherits VerticalLayout {
     in property <length> win-width: 1280px;
     in property <length> win-height: 800px;
     property <bool> help;
+    // Under a sentence that already says what the field is: no label.
+    in property <bool> bare;
     in property <[TokenChip]> tokens;
     callback insert(string, string);
     callback edited(string, string);
@@ -188,7 +190,7 @@ export component FieldEditor inherits VerticalLayout {
     callback chosen(string, int);
     callback pick(string);
     spacing: 6px;
-    if root.field.kind != 1: Text { text: Strings.field-label(root.field.key); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
+    if root.field.kind != 1 && !root.bare: Text { text: Strings.field-label(root.field.key); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
     if root.field.kind == 0 || root.field.kind == 3 || root.field.kind == 4 || root.field.kind == 6: TextField {
         text: root.field.value;
         mono: root.field.kind == 4 || root.field.kind == 6;
@@ -233,7 +235,134 @@ export component FieldEditor inherits VerticalLayout {
         current: root.field.current;
         selected(i) => { root.chosen(root.field.key, i); }
     }
+    if Strings.field-help(root.field.key) != "": Text { text: Strings.field-help(root.field.key); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
     if root.field.error != "": Text { text: root.field.error; color: Theme.danger; font-size: Theme.fs-sm; wrap: word-wrap; }
+}
+
+// A step's settings as a sentence. Rust lays the fields out (see
+// recipe_edit::form) and sets them here; both pages show the same form.
+export struct SentencePart { text: string, tail: string, field: Field, is-field: bool }
+export global StepForm {
+    in property <[SentencePart]> sentence;
+    in property <[Field]> blocks;
+    in property <[Field]> more;
+    // Problems of the fields in the sentence ("Start at: not a number").
+    in property <[string]> errors;
+    in-out property <bool> more-open;
+    // One line for the recipe's settings: files, order, output, conflicts.
+    in property <string> options-summary;
+}
+
+component SentenceItem inherits HorizontalLayout {
+    in property <SentencePart> part;
+    callback edited(string, string);
+    callback toggled(string, bool);
+    callback chosen(string, int);
+    height: 28px;
+    spacing: 0;
+    if !root.part.is-field: Text {
+        text: root.part.text;
+        color: Theme.text;
+        font-size: Theme.fs-md;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    if root.part.is-field && root.part.field.kind == 2: VerticalLayout {
+        alignment: center;
+        Select {
+            inline: true;
+            key: root.part.field.key;
+            placeholder: root.part.field.value;
+            values: root.part.field.choices;
+            current: root.part.field.current;
+            accessible-label: Strings.field-label(root.part.field.key);
+            selected(i) => { root.chosen(root.part.field.key, i); }
+        }
+    }
+    if root.part.is-field && (root.part.field.kind == 0 || root.part.field.kind == 3): Rectangle {
+        property <string> hint: root.part.field.kind == 3 ? "0" : root.part.field.key == "custom_format" ? "%Y-%m-%d" : "…";
+        width: max(root.part.field.kind == 3 ? 44px : 64px, min(220px, measure.preferred-width + 26px));
+        measure := Text { visible: false; text: root.part.field.value == "" ? parent.hint : root.part.field.value; font-family: Theme.mono; font-size: Theme.fs; }
+        TextField {
+            y: (parent.height - self.height) / 2;
+            width: parent.width;
+            height: 26px;
+            inline: true;
+            mono: true;
+            text: root.part.field.value;
+            invalid: root.part.field.error != "";
+            placeholder: parent.hint;
+            accessible-label: Strings.field-label(root.part.field.key);
+            edited(t) => { root.edited(root.part.field.key, t); }
+        }
+    }
+    if root.part.is-field && root.part.field.kind == 1: HorizontalLayout {
+        spacing: 6px;
+        VerticalLayout { alignment: center; Toggle { checked: root.part.field.checked; label: Strings.field-label(root.part.field.key); toggled(v) => { root.toggled(root.part.field.key, v); } } }
+        Text { text: Strings.field-label(root.part.field.key); color: Theme.text; font-size: Theme.fs-md; vertical-alignment: center; }
+    }
+    if root.part.tail != "": Text { text: root.part.tail; color: Theme.text; font-size: Theme.fs-md; vertical-alignment: center; accessible-role: none; }
+}
+
+export component StepEditor inherits VerticalLayout {
+    in property <length> win-width: 1280px;
+    in property <length> win-height: 800px;
+    in property <[TokenChip]> tokens;
+    callback insert(string, string);
+    callback edited(string, string);
+    callback toggled(string, bool);
+    callback chosen(string, int);
+    spacing: Theme.s3;
+    if StepForm.sentence.length > 0: FlexboxLayout {
+        spacing: 5px;
+        for p in StepForm.sentence: SentenceItem {
+            part: p;
+            edited(k, v) => { root.edited(k, v); }
+            toggled(k, v) => { root.toggled(k, v); }
+            chosen(k, i) => { root.chosen(k, i); }
+        }
+    }
+    for e in StepForm.errors: Text { text: e; color: Theme.danger; font-size: Theme.fs-sm; wrap: word-wrap; }
+    for f in StepForm.blocks: FieldEditor {
+        field: f;
+        bare: StepForm.sentence.length > 0;
+        tokens: root.tokens;
+        win-width: root.win-width;
+        win-height: root.win-height;
+        insert(k, t) => { root.insert(k, t); }
+        edited(k, v) => { root.edited(k, v); }
+        toggled(k, v) => { root.toggled(k, v); }
+        chosen(k, i) => { root.chosen(k, i); }
+    }
+    if StepForm.more.length > 0: Rectangle {
+        height: 26px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: StepForm.more-open ? "▾" : "▸"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+            Text { text: StepForm.more-open ? @tr("Fewer settings") : @tr("More settings"); color: Theme.text-muted; font-size: Theme.fs; font-weight: 500; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: @tr("More settings");
+            accessible-action-default => { self.clicked(); }
+            clicked => { StepForm.more-open = !StepForm.more-open; }
+        }
+    }
+    if StepForm.more.length > 0 && StepForm.more-open: VerticalLayout {
+        spacing: Theme.s3;
+        for f in StepForm.more: FieldEditor {
+            field: f;
+            tokens: root.tokens;
+            win-width: root.win-width;
+            win-height: root.win-height;
+            insert(k, t) => { root.insert(k, t); }
+            edited(k, v) => { root.edited(k, v); }
+            toggled(k, v) => { root.toggled(k, v); }
+            chosen(k, i) => { root.chosen(k, i); }
+        }
+    }
 }
 
 export component MenuRow inherits Rectangle {
@@ -361,6 +490,10 @@ component StepCardView inherits Rectangle {
             spacing: 2px;
             HorizontalLayout {
                 spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    Image { width: 14px; height: 14px; source: Strings.step-icon(root.card.kind); colorize: root.card.enabled ? Theme.text-muted : Theme.text-faint; }
+                }
                 Text {
                     text: Strings.step-title(root.card.kind);
                     font-size: Theme.fs-md;
@@ -414,7 +547,7 @@ component StepCardView inherits Rectangle {
                         MenuRow { text: @tr("Move down"); enabled: !root.last; clicked => { root.move(1); } }
                         MenuRow { text: @tr("Duplicate"); clicked => { root.duplicate(); } }
                         MenuRow { text: @tr("Save as preset…"); clicked => { root.save-preset(); } }
-                        MenuRow { text: @tr("Open in Workbench"); clicked => { root.open-workbench(); } }
+                        MenuRow { text: @tr("Inspect this step"); clicked => { root.open-workbench(); } }
                         MenuRow { text: @tr("Delete"); danger: true; clicked => { root.remove(); } }
                     }
                 }
@@ -477,8 +610,9 @@ export component StepLibrary inherits Rectangle {
                             padding-left: 10px;
                             padding-right: 10px;
                             spacing: Theme.s3;
+                            VerticalLayout { alignment: center; Image { width: 15px; height: 15px; source: Strings.step-icon(item.kind); colorize: Theme.text-muted; } }
                             Text { text: Strings.step-title(item.kind); font-size: Theme.fs; font-weight: 600; color: Theme.text; vertical-alignment: center; }
-                            Text { text: Strings.step-example(item.kind); font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; }
+                            Text { text: Strings.step-example(item.kind); font-family: Theme.mono; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; }
                         }
                         lta := TouchArea { clicked => { root.add-step(item.kind); } }
                     }
@@ -635,12 +769,23 @@ export component RecipePanel inherits Rectangle {
             }
             Rectangle {
                 height: 28px;
+                border-radius: Theme.r-sm;
+                background: ota.has-hover ? Theme.surface-2 : transparent;
                 HorizontalLayout {
-                    SectionTitle { text: @tr("OPTIONS"); vertical-alignment: center; }
-                    Text { text: root.options-open ? "▾" : "▸"; color: Theme.text-muted; vertical-alignment: center; }
-                    Rectangle { horizontal-stretch: 1; }
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 6px;
+                    Text { text: root.options-open ? "▾" : "▸"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+                    // What the recipe works on and how it writes, at a glance.
+                    Text { text: StepForm.options-summary; color: Theme.text-muted; font-size: Theme.fs; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                 }
-                TouchArea { mouse-cursor: pointer; clicked => { root.toggle-options(); } }
+                ota := TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: @tr("Recipe settings");
+                    accessible-action-default => { self.clicked(); }
+                    clicked => { root.toggle-options(); }
+                }
             }
             if root.options-open: Card {
                 height: opts.preferred-height;
@@ -761,8 +906,7 @@ export component RecipePanel inherits Rectangle {
                                     }
                                 }
                             }
-                            for f in root.fields: FieldEditor {
-                                field: f;
+                            StepEditor {
                                 tokens: root.tokens;
                                 win-width: root.win-width;
                                 win-height: root.win-height;

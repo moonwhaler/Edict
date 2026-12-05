@@ -1,0 +1,102 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+import { Button } from "components.slint";
+
+// Problems grouped by cause, each with the fixes that fit it. Rust fills
+// the groups from the current preview and applies a chosen fix.
+export struct FixOffer { id: string, arg: string }
+export struct ProblemGroup { cause: string, arg: string, count: int, fixes: [FixOffer] }
+export global Problems {
+    in property <[ProblemGroup]> groups;
+    in-out property <bool> open;
+    callback fix(int, int);
+    // Show only this group's kind of rows in the list.
+    callback show(int);
+}
+
+component GroupCard inherits Rectangle {
+    in property <ProblemGroup> group;
+    in property <int> index;
+    border-radius: Theme.r-md;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.bg;
+    VerticalLayout {
+        padding: Theme.s3;
+        spacing: Theme.s2;
+        HorizontalLayout {
+            spacing: Theme.s2;
+            VerticalLayout {
+                alignment: start;
+                Rectangle {
+                    width: badge.preferred-width + 12px;
+                    height: 20px;
+                    border-radius: 10px;
+                    background: Theme.danger;
+                    badge := Text { text: root.group.count; color: Theme.surface; font-size: Theme.fs-sm; font-weight: 700; }
+                }
+            }
+            Text {
+                text: Strings.cause-title(root.group.cause, root.group.arg);
+                color: Theme.text;
+                font-size: Theme.fs-md;
+                font-weight: 600;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+        if Strings.cause-help(root.group.cause) != "": Text {
+            text: Strings.cause-help(root.group.cause);
+            color: Theme.text-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+        for f[fi] in root.group.fixes: HorizontalLayout {
+            alignment: start;
+            Button {
+                text: Strings.fix-label(f.id, f.arg);
+                variant: fi == 0 ? 1 : 0;
+                compact: true;
+                clicked => { Problems.fix(root.index, fi); }
+            }
+        }
+    }
+}
+
+export component ProblemsPanel inherits Rectangle {
+    in property <bool> narrow;
+    background: #0006;
+    TouchArea { clicked => { Problems.open = false; } }
+    Rectangle {
+        x: parent.width - self.width;
+        width: root.narrow ? root.width : max(340px, min(root.width * 0.36, 520px));
+        background: Theme.surface;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+        VerticalLayout {
+            padding: Theme.s4;
+            spacing: Theme.s3;
+            HorizontalLayout {
+                Text { text: @tr("Problems"); font-size: Theme.fs-xl; font-weight: 600; color: Theme.text; horizontal-stretch: 1; }
+                Button { text: @tr("Close"); variant: 2; clicked => { Problems.open = false; } }
+            }
+            Text {
+                text: Problems.groups.length == 0
+                    ? @tr("No problems: every file can be renamed.")
+                    : @tr("Files with a problem are not renamed. Pick a fix; nothing changes on disk, and Ctrl+Z takes a fix back.");
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: Theme.s3;
+                    alignment: start;
+                    for g[gi] in Problems.groups: GroupCard { group: g; index: gi; }
+                }
+            }
+        }
+    }
+}

@@ -7,14 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use lofty::config::WriteOptions;
-use lofty::file::{AudioFile, TaggedFileExt};
-use lofty::tag::{Accessor, ItemKey, Tag, TagType};
 use edict_engine::fs::RealFs;
 use edict_engine::metadata::{Family, HashAlg, MetaSource, MetaValue};
 use edict_engine::value::Value;
 use edict_engine::{Item, ItemKind};
 use edict_meta::{MetaCache, read_family};
+use lofty::config::WriteOptions;
+use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::tag::{Accessor, ItemKey, Tag, TagType};
 use proptest::prelude::*;
 
 fn le16(v: u16) -> [u8; 2] {

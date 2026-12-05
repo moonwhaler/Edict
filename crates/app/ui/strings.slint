@@ -70,7 +70,7 @@ export global Strings {
 
     // A before → after example for the steps library.
     pure public function workbench-hint() -> string {
-        return @tr("New: the Workbench (top bar) tunes a recipe on one example file, step by step.");
+        return @tr("New: “Inspect” (top bar) follows one example file through the recipe, step by step.");
     }
 
     pure public function step-example(kind: string) -> string {
@@ -94,6 +94,145 @@ export global Strings {
         return "";
     }
 
+    // The Problems panel: what is wrong with a group of files, and what
+    // each fix does.
+    pure public function cause-title(cause: string, arg: string) -> string {
+        if cause == "clash" { return @tr("New name is already taken"); }
+        if cause == "unsafe" { return @tr("Character or name other systems don't allow"); }
+        if cause == "long" { return @tr("Name is too long"); }
+        if cause == "path" { return @tr("Path is too long"); }
+        if cause == "missing" { return @tr("No value for “{}”", arg); }
+        if cause == "empty" { return @tr("New name would be empty"); }
+        if cause == "folder" { return @tr("Folders can't be moved or copied this way"); }
+        if cause == "space" { return @tr("Not enough space on the target drive"); }
+        if cause == "gone" { return @tr("No longer there, or can't be read"); }
+        if cause == "step" { return @tr("A step failed: {}", arg); }
+        if cause == "group" { return @tr("Belongs to a file that has a problem"); }
+        return @tr("Can't be renamed like this");
+    }
+    pure public function cause-help(cause: string) -> string {
+        if cause == "path" { return @tr("Choose a shorter destination folder or shorter folder names."); }
+        if cause == "space" { return @tr("Free some space on the target drive, or rename fewer files at once."); }
+        if cause == "group" { return @tr("They are renamed together with that file once its problem is solved."); }
+        return "";
+    }
+    pure public function fix-label(id: string, arg: string) -> string {
+        if id == "suffix" { return @tr("Add (2), (3), … to the clashing names"); }
+        if id == "make_safe" { return @tr("Add a “Make names safe” step"); }
+        if id == "portable_off" { return @tr("Stop checking for Windows & Mac"); }
+        if id == "info_text" { return @tr("Use “Unknown” instead"); }
+        if id == "info_skip" { return @tr("Leave those names as they are"); }
+        if id == "date_fallback" { return @tr("Use the file's own date instead"); }
+        if id == "skip_without" { return @tr("Skip that step for files without it"); }
+        if id == "keep_original" { return @tr("Keep the original name for these"); }
+        if id == "exclude" { return @tr("Leave these files out"); }
+        if id == "drop" { return @tr("Take them off the list"); }
+        if id == "rescan" { return @tr("Look again"); }
+        if id == "go_to_step" { return @tr("Show the step"); }
+        return id;
+    }
+    // The goals gallery: one card per built-in starter.
+    pure public function goal-title(id: string) -> string {
+        if id == "photos-by-day" { return @tr("Sort photos into day folders"); }
+        if id == "music" { return @tr("Organise music by its tags"); }
+        if id == "series" { return @tr("Name series episodes (S01E01)"); }
+        if id == "anime" { return @tr("Anime: overall and season number"); }
+        if id == "date-prefix" { return @tr("Put the date in front"); }
+        if id == "number" { return @tr("Number files"); }
+        if id == "clean-up" { return @tr("Clean up messy names"); }
+        if id == "spaces" { return @tr("Spaces instead of underscores"); }
+        if id == "title-case" { return @tr("Capitalise Every Word"); }
+        if id == "extensions" { return @tr("Tidy extensions"); }
+        if id == "checksum" { return @tr("Add a checksum"); }
+        return id;
+    }
+    pure public function goal-example(id: string) -> string {
+        if id == "photos-by-day" { return "IMG_0042.jpg → 2024/2024-07-15/"; }
+        if id == "music" { return "track.flac → Artist/Album/03 Title"; }
+        if id == "series" { return "→ Show name - S01E01.mkv"; }
+        if id == "anime" { return "→ Show name (0001) - S01E001"; }
+        if id == "date-prefix" { return "trip.jpg → 2024-07-15 trip.jpg"; }
+        if id == "number" { return "trip.jpg → 1 - trip.jpg"; }
+        if id == "clean-up" { return "my_file [HD].txt → my file.txt"; }
+        if id == "spaces" { return "my_trip.jpg → my trip.jpg"; }
+        if id == "title-case" { return "the cure.mp3 → The Cure.mp3"; }
+        if id == "extensions" { return "PHOTO.JPEG → PHOTO.jpg"; }
+        if id == "checksum" { return "a.jpg → a [3610a686].jpg"; }
+        return "";
+    }
+    pure public function mostly(kind: string, n: int, total: int) -> string {
+        if kind == "photos" { return @tr("Mostly photos ({} of {}). Start with:", n, total); }
+        if kind == "music" { return @tr("Mostly music ({} of {}). Start with:", n, total); }
+        if kind == "video" { return @tr("Mostly videos ({} of {}). Start with:", n, total); }
+        return "";
+    }
+    // One sentence per step type; [key] marks where a field is edited in
+    // place. Fields a sentence doesn't name are offered under "More".
+    pure public function sentence(kind: string) -> string {
+        if kind == "number" { return @tr("Add a number [position], separated by [separator]. Start at [start], written as [digits]."); }
+        if kind == "date" { return @tr("Add [source] [position], written as [format] [custom_format] and separated by [separator]."); }
+        if kind == "info" { return @tr("Add the [field] [position], separated by [separator]. If a file has none: [if_missing] [missing_text]"); }
+        if kind == "folders" { return @tr("Sort into folders by [by], using [source]."); }
+        if kind == "pad_numbers" { return @tr("Pad [which] with zeros to [digits] digits."); }
+        if kind == "swap" { return @tr("Swap the parts around [at] [separator]"); }
+        if kind == "shorten" { return @tr("Shorten names to at most [max] characters."); }
+        if kind == "set" { return @tr("Replace the whole name with this text: [text]"); }
+        if kind == "clear" { return @tr("Remove the name and keep only the extension."); }
+        if kind == "template" { return @tr("Build [scope] from this template: [pattern]"); }
+        if kind == "replace" { return @tr("Find [find] and replace it with [replace] in [scope]."); }
+        if kind == "case" { return @tr("Change [scope] to [mode]."); }
+        if kind == "insert" { return @tr("Insert this text [position]: [text]"); }
+        if kind == "remove" { return @tr("Remove [first] characters from the start and [last] from the end of [scope]."); }
+        if kind == "extension" { return @tr("Make the extension [case]."); }
+        if kind == "sanitize" { return @tr("Make names safe for [target], replacing forbidden characters with [replacement]."); }
+        if kind == "clean" { return @tr("Tidy up [scope]: turn the characters [separators] into spaces."); }
+        return "";
+    }
+    // Choice labels worded to read inside a sentence.
+    pure public function choice-inline(key: string, value: string) -> string {
+        if key == "position" && value == "start" { return @tr("before the name"); }
+        if key == "position" && value == "end" { return @tr("after the name"); }
+        if key == "position" && value == "replace" { return @tr("instead of the name"); }
+        if key == "separator" && value == " " { return @tr("a space"); }
+        if key == "separator" && value == " - " { return @tr("a dash with spaces ( - )"); }
+        if key == "separator" && value == "_" { return @tr("an underscore (_)"); }
+        if key == "separator" && value == "-" { return @tr("a dash (-)"); }
+        if key == "separator" && value == "." { return @tr("a dot (.)"); }
+        if key == "separator" && value == ", " { return @tr("a comma (, )"); }
+        if key == "separator" && value == "" { return @tr("nothing"); }
+        if key == "digits" && value == "auto" { return @tr("short as possible"); }
+        if key == "digits" && value == "0" { return @tr("without leading zeros"); }
+        if key == "source" && value == "taken" { return @tr("the date taken (photos, videos, songs)"); }
+        if key == "source" && value == "modified" { return @tr("the date the file was modified"); }
+        if key == "source" && value == "created" { return @tr("the date the file was created"); }
+        if key == "format" && value == "custom" { return @tr("my own format:"); }
+        if key == "if_missing" && value == "problem" { return @tr("show a problem"); }
+        if key == "if_missing" && value == "skip" { return @tr("leave the name unchanged"); }
+        if key == "if_missing" && value == "text" { return @tr("use this text:"); }
+        if key == "which" && value == "all" { return @tr("all numbers"); }
+        if key == "which" && value == "first" { return @tr("the first number"); }
+        if key == "which" && value == "last" { return @tr("the last number"); }
+        if key == "at" && value == "first" { return @tr("the first"); }
+        if key == "at" && value == "last" { return @tr("the last"); }
+        if key == "scope" && value == "stem" { return @tr("the name without extension"); }
+        if key == "scope" && value == "ext" { return @tr("the extension"); }
+        if key == "scope" && value == "name" { return @tr("the whole name"); }
+        if key == "scope" && value == "path" { return @tr("folders and name"); }
+        if key == "case" && value == "keep" { return @tr("unchanged"); }
+        if key == "case" && value == "lower" { return @tr("lower case"); }
+        if key == "case" && value == "upper" { return @tr("UPPER CASE"); }
+        if key == "target" && value == "portable" { return @tr("every system"); }
+        if key == "target" && value == "current_os" { return @tr("this computer"); }
+        return choice-label-for(key, value);
+    }
+    pure public function step-icon(kind: string) -> image {
+        if kind == "number" || kind == "date" || kind == "pad_numbers" { return @image-url("icons/step-numbers.svg"); }
+        if kind == "info" { return @image-url("icons/step-media.svg"); }
+        if kind == "folders" { return @image-url("icons/step-folders.svg"); }
+        if kind == "clean" || kind == "sanitize" || kind == "extension" || kind == "clear" { return @image-url("icons/step-cleanup.svg"); }
+        if kind == "template" { return @image-url("icons/step-advanced.svg"); }
+        return @image-url("icons/step-text.svg");
+    }
     pure public function group-title(group: string) -> string {
         if group == "text" { return @tr("TEXT"); }
         if group == "numbers" { return @tr("NUMBERS & DATES"); }
@@ -125,6 +264,7 @@ export global Strings {
         if name == "parent" { return @tr("Folder"); }
         if name == "parent2" { return @tr("Folder above"); }
         if name == "size" { return @tr("Size in bytes"); }
+        if name == "size.human" { return @tr("Size"); }
         if name == "created" { return @tr("Created"); }
         if name == "modified" { return @tr("Modified"); }
         if name == "n" { return @tr("Running number"); }
@@ -315,10 +455,18 @@ export global Strings {
         if key == "filter.when" { return @tr("Only files where (condition)"); }
         if key == "companions.enabled" { return @tr("Keep RAW, JPG and sidecar files together"); }
         if key == "output.mode" { return @tr("Result"); }
+        if key == "run.policy" { return @tr("When a new name is already taken"); }
+        if key == "run.portable" { return @tr("Check names for Windows & Mac too"); }
         if key == "output.to" { return @tr("Destination folder"); }
         if key == "output.verify" { return @tr("Verify copies"); }
         if key == "lookup.map" { return @tr("Lookup table “map” (from = to; …) — use {{stem|lookup('map')}}"); }
         return key;
+    }
+
+    // A longer explanation shown under a setting.
+    pure public function field-help(key: string) -> string {
+        if key == "run.portable" { return @tr("Also checks every new name against the rules of Windows and macOS (no < > : \" \\ | ? *, no names like CON or NUL, no dot or space at the end, length limits), so files survive a USB stick, a NAS or another computer. Names that break a rule show as problems; nothing is changed. The “Make names safe” step fixes them."); }
+        return "";
     }
 
     pure public function choice-label(value: string) -> string {

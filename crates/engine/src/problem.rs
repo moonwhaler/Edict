@@ -36,9 +36,18 @@ pub enum Problem {
     #[error("{message}")]
     Io { message: String },
     #[error("missing value: {token}")]
-    MissingValue { token: String },
+    MissingValue {
+        token: String,
+        /// The recipe step that needed the value (none for the file filter).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<usize>,
+    },
     #[error("{message}")]
-    Step { message: String },
+    Step {
+        message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<usize>,
+    },
     #[error("another file of this group has a problem")]
     GroupProblem,
     #[error("folders can't be copied")]

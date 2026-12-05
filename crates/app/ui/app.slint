@@ -1,17 +1,21 @@
-import "fonts/Inter-400.ttf";
-import "fonts/Inter-500.ttf";
-import "fonts/Inter-600.ttf";
-import "fonts/Inter-700.ttf";
+import "fonts/IBMPlexSans-Regular.ttf";
+import "fonts/IBMPlexSans-Medium.ttf";
+import "fonts/IBMPlexSans-SemiBold.ttf";
+import "fonts/IBMPlexSans-Bold.ttf";
+import "fonts/IBMPlexMono-Regular.ttf";
+import "fonts/IBMPlexMono-Medium.ttf";
+import "fonts/IBMPlexMono-SemiBold.ttf";
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 import { Button, TextField, Toggle, Select, Modal, SectionTitle, Card, Splitter, Segmented, DiffPart } from "components.slint";
 import { WorkbenchPage, FlowRow, PinRow, CompanionRow } from "workbench.slint";
-import { PreviewPane, PreviewRow } from "preview.slint";
-import { RecipePanel, StepCard, Field, ParamField, QuickAction, Span, MenuRow, TokenChip, LibraryItem } from "recipe.slint";
+import { PreviewPane, PreviewRow, Goals, GoalCard } from "preview.slint";
+import { Problems, ProblemsPanel, ProblemGroup, FixOffer } from "problems.slint";
+import { RecipePanel, StepForm, SentencePart, StepCard, Field, ParamField, QuickAction, Span, MenuRow, TokenChip, LibraryItem } from "recipe.slint";
 
 import { Util } from "strings.slint";
-export { Theme, Strings, Util, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
+export { Theme, Strings, Util, Problems, ProblemGroup, FixOffer, StepForm, SentencePart, Goals, GoalCard, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
 
 export struct HistoryRow { id: string, time: string, is-undo: bool, renames: int, status: string, undone: bool, can-undo: bool }
 
@@ -23,7 +27,8 @@ export component AppWindow inherits Window {
     preferred-height: 800px;
     background: Theme.bg;
     default-font-size: Theme.fs;
-    default-font-family: "Inter";
+    default-font-family: Theme.sans;
+    icon: @image-url("../assets/logo.svg");
 
     // Layout: the recipe panel's share of the width (wide windows) and
     // whether it is shown as a slide-in panel (narrow windows).
@@ -32,8 +37,6 @@ export component AppWindow inherits Window {
     callback layout-changed(float);
     callback recipe-open-changed(bool);
     out property <bool> narrow: root.width < 900px;
-    property <bool> portable-hover;
-    property <string> portable-hint: @tr("Also checks every new name against the rules of Windows and macOS (no < > : \" \\ | ? *, no names like CON or NUL, no dot or space at the end, length limits), so files survive a USB stick, a NAS or another computer. Names that break a rule show as problems; nothing is changed. The “Make names safe” step fixes them.");
     // Smallest widths of the preview and the docked recipe panel.
     property <length> min-preview: 420px;
     property <length> min-recipe: 320px;
@@ -43,7 +46,7 @@ export component AppWindow inherits Window {
         ? min(440px, root.width * 0.92)
         : max(root.min-recipe, min(root.width * root.recipe-ratio, root.width - root.min-preview - 7px));
 
-    // Mode: 0 Simple, 1 Workbench
+    // Mode: 0 Rename (all files), 1 Inspect (one file, step by step)
     in-out property <int> mode;
     callback mode-changed(int);
     callback open-workbench(int);
@@ -134,6 +137,8 @@ export component AppWindow inherits Window {
     // Overlays
     in property <string> toast;
     in property <bool> toast-undo;
+    // The toast offers to take back an edit (a fix), not a rename run.
+    in property <bool> toast-edit;
     in property <bool> running;
     in property <float> progress;
     in property <string> progress-text;
@@ -190,6 +195,8 @@ export component AppWindow inherits Window {
     callback failure-choice(int);
     callback recovery-choice(int);
     callback toast-action();
+    callback undo-edit();
+    callback redo-edit();
     callback toast-dismiss();
     callback open-history();
     callback close-history();
@@ -210,7 +217,8 @@ export component AppWindow inherits Window {
             if e.modifiers.control && (e.text == "o" || e.text == "O") { root.add-files(); return accept; }
             if e.modifiers.control && (e.text == "s" || e.text == "S") { if e.modifiers.shift { root.save-recipe-as(); } else { root.save-recipe(); } return accept; }
             if e.modifiers.control && e.text == Key.Return { if root.can-rename { root.rename(); } return accept; }
-            if e.modifiers.control && (e.text == "z" || e.text == "Z") { root.undo-last(); return accept; }
+            if e.modifiers.control && (e.text == "z" || e.text == "Z") { if e.modifiers.shift { root.redo-edit(); } else { root.undo-edit(); } return accept; }
+            if e.modifiers.control && (e.text == "y" || e.text == "Y") { root.redo-edit(); return accept; }
             if e.modifiers.control && e.modifiers.alt && e.text == Key.UpArrow && Theme.density < 2 { root.density-changed(Theme.density + 1); return accept; }
             if e.modifiers.control && e.modifiers.alt && e.text == Key.DownArrow && Theme.density > 0 { root.density-changed(Theme.density - 1); return accept; }
             if e.text == Key.Escape && root.history-open { root.close-history(); return accept; }
@@ -235,12 +243,13 @@ export component AppWindow inherits Window {
                     padding-left: Theme.s4;
                     padding-right: Theme.s4;
                     spacing: Theme.s2;
-                    Text { text: "Edict"; font-size: Theme.fs-lg; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                    VerticalLayout { alignment: center; Image { width: 24px; height: 24px; source: @image-url("../assets/logo.svg"); accessible-role: none; } }
+                    if !root.narrow: Text { text: "Edict"; font-size: Theme.fs-lg; font-weight: 700; color: Theme.text; vertical-alignment: center; }
                     Rectangle { width: Theme.s3; }
                     VerticalLayout {
                         alignment: center;
                         Segmented {
-                            labels: [@tr("Simple"), @tr("Workbench")];
+                            labels: [@tr("Rename"), @tr("Inspect")];
                             current: root.mode;
                             selected(i) => { if i != root.mode { root.mode = i; root.mode-changed(i); } }
                         }
@@ -331,23 +340,10 @@ export component AppWindow inherits Window {
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         overflow: elide;
-                    }
-                    if !root.narrow: Text { text: @tr("Conflicts"); color: Theme.text-muted; vertical-alignment: center; }
-                    VerticalLayout { alignment: center; Select { width: root.narrow ? 150px : 210px; values: ["fail", "skip", "suffix"]; current: root.policy; selected(i) => { root.policy-changed(i); } } }
-                    HorizontalLayout {
-                        spacing: Theme.s2;
-                        VerticalLayout { alignment: center; Toggle { checked: root.portable; label: @tr("Check names for Windows & Mac too"); toggled(v) => { root.portable-changed(v); } } }
-                        Text { text: root.narrow ? @tr("Windows & Mac") : @tr("Check names for Windows & Mac too"); color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
-                        // ⓘ with an explanation on hover.
-                        Rectangle {
-                            width: 18px;
-                            accessible-role: text;
-                            accessible-label: root.portable-hint;
-                            Text { text: "ⓘ"; font-size: Theme.fs-md; color: ita.has-hover ? Theme.accent : Theme.text-faint; }
-                            ita := TouchArea {
-                                mouse-cursor: help;
-                                changed has-hover => { root.portable-hover = self.has-hover; }
-                            }
+                        // With problems, a click shows just those rows.
+                        if root.count-problems > 0 && root.mode == 0: TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Problems.open = true; }
                         }
                     }
                     VerticalLayout {
@@ -503,43 +499,26 @@ export component AppWindow inherits Window {
     // Toast
     if root.toast != "": Rectangle {
         x: (root.width - self.width) / 2;
-        y: root.height - self.height - 72px;
+        y: root.height - root.bottom-bar - self.height - 12px;
         width: trow.preferred-width + 32px;
         height: 44px;
         border-radius: 22px;
-        background: Theme.dark ? #f2f2f2 : #1d1e21;
+        background: Theme.inverse-bg;
         drop-shadow-blur: 18px;
         drop-shadow-color: Theme.shadow;
         trow := HorizontalLayout {
             padding-left: 18px;
             padding-right: 8px;
             spacing: Theme.s3;
-            Text { text: root.toast; color: Theme.dark ? #1d1e21 : #f2f2f2; vertical-alignment: center; }
+            Text { text: root.toast; color: Theme.inverse-text; vertical-alignment: center; }
             if root.toast-undo: VerticalLayout { alignment: center; Button { text: @tr("Undo"); compact: true; variant: 1; clicked => { root.toast-action(); } } }
+            if root.toast-edit: VerticalLayout { alignment: center; Button { text: @tr("Undo"); compact: true; variant: 1; clicked => { root.undo-edit(); } } }
             VerticalLayout { alignment: center; Button { icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { root.toast-dismiss(); } } }
         }
     }
 
-    // Explanation of the Windows & Mac check (above everything else).
-    if root.portable-hover: Rectangle {
-        width: min(360px, root.width - 32px);
-        height: phint.preferred-height + 20px;
-        x: root.width - self.width - 16px;
-        y: root.height - root.bottom-bar - self.height - 8px;
-        background: Theme.dark ? #f2f2f2 : #1d1e21;
-        border-radius: Theme.r-sm;
-        drop-shadow-blur: 14px;
-        drop-shadow-color: Theme.shadow;
-        phint := Text {
-            x: 10px;
-            y: 10px;
-            width: parent.width - 20px;
-            text: root.portable-hint;
-            font-size: Theme.fs-sm;
-            color: Theme.dark ? #1d1e21 : #f2f2f2;
-            wrap: word-wrap;
-        }
-    }
+    // Problems and their fixes
+    if Problems.open: ProblemsPanel { narrow: root.narrow; }
 
     // History slide-over
     if root.history-open: Rectangle {

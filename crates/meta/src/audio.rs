@@ -1,11 +1,11 @@
 use std::path::Path;
 
+use edict_engine::metadata::{MetaRecord, MetaValue};
+use edict_engine::value::Value;
 use lofty::config::ParseOptions;
 use lofty::file::{AudioFile, FileType, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey};
-use edict_engine::metadata::{MetaRecord, MetaValue};
-use edict_engine::value::Value;
 
 fn text(s: impl AsRef<str>) -> Option<MetaValue> {
     let s = s.as_ref().trim();

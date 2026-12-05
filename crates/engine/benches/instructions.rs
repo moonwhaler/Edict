@@ -12,13 +12,13 @@ mod common;
 
 use std::hint::black_box;
 
-use gungraun::prelude::*;
-use gungraun::{Callgrind, EventKind};
 use edict_engine::Item;
 use edict_engine::fs::FakeFs;
 use edict_engine::plan::{self, Candidate};
 use edict_engine::recipe::Recipe;
 use edict_engine::steps::Batch;
+use gungraun::prelude::*;
+use gungraun::{Callgrind, EventKind};
 
 const N: usize = 20_000;
 /// Instruction ceiling for evaluate + plan of N items: measured 1.55e9 with

@@ -23,6 +23,7 @@ pub mod plan;
 pub mod problem;
 pub mod recipe;
 pub mod recover;
+pub mod resolve;
 pub mod scan;
 pub mod steps;
 pub mod store;

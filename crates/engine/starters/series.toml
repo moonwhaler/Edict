@@ -1,0 +1,22 @@
+# Series episodes: "Show name - S01E01", counted in name order.
+schema = 1
+name = "Series episodes"
+description = "Show name - S01E01, S01E02, … in name order. Put the show's name and the season into the first step; the number step sets the first episode."
+tags = ["video", "series"]
+
+[filter]
+extensions = ["mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "wmv"]
+
+[order]
+by = ["name"]
+
+[[step]]
+type = "set"
+text = "Show name - S01E"
+
+[[step]]
+type = "number"
+start = 1
+digits = 2
+position = "end"
+separator = ""

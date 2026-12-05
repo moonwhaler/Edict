@@ -83,7 +83,9 @@ export component TextField inherits Rectangle {
     out property <bool> focused: input.has-focus;
     callback edited(string);
     callback accepted(string);
-    min-height: 32px;
+    // Inside a sentence: lower, and sized by its user.
+    in property <bool> inline;
+    min-height: root.inline ? 26px : 32px;
     border-radius: Theme.r-sm;
     border-width: 1px;
     border-color: root.invalid ? Theme.danger : input.has-focus ? Theme.accent : Theme.border;
@@ -104,7 +106,7 @@ export component TextField inherits Rectangle {
         selection-background-color: Theme.accent-soft;
         selection-foreground-color: Theme.text;
         font-size: Theme.fs;
-        font-family: root.mono ? "monospace" : "";
+        font-family: root.mono ? Theme.mono : Theme.sans;
         text <=> root.text;
         edited => { root.edited(self.text); }
         accepted => { root.accepted(self.text); }
@@ -129,7 +131,8 @@ export component Toggle inherits Rectangle {
     height: 20px;
     border-radius: 10px;
     opacity: enabled ? 1 : 0.5;
-    background: checked ? Theme.accent : Theme.surface-3;
+    // Ink, not the accent: a list of switches shouldn't shout.
+    background: checked ? Theme.text : Theme.surface-3;
     animate background { duration: Theme.quick; }
     accessible-role: switch;
     accessible-checked: root.checked;
@@ -141,7 +144,7 @@ export component Toggle inherits Rectangle {
         width: 14px;
         height: 14px;
         border-radius: 7px;
-        background: white;
+        background: Theme.surface;
         drop-shadow-blur: 2px;
         drop-shadow-color: #0003;
         animate x { duration: Theme.quick; easing: ease-out; }
@@ -199,12 +202,14 @@ export component Select inherits Rectangle {
     in property <bool> enabled: true;
     in property <string> placeholder;
     callback selected(int);
-    min-width: 120px;
-    height: 32px;
+    // Inside a sentence: as wide as its label, with labels worded to fit.
+    in property <bool> inline;
+    min-width: root.inline ? 28px : 120px;
+    height: root.inline ? 26px : 32px;
     border-radius: Theme.r-sm;
     border-width: 1px;
-    border-color: fs.has-focus ? Theme.accent : Theme.border;
-    background: ta.has-hover ? Theme.surface-2 : Theme.surface;
+    border-color: fs.has-focus ? Theme.accent : root.inline ? transparent : Theme.border;
+    background: root.inline ? (ta.has-hover ? Theme.surface-3 : Theme.surface-2) : ta.has-hover ? Theme.surface-2 : Theme.surface;
     opacity: enabled ? 1 : 0.5;
     accessible-role: combobox;
     forward-focus: fs;
@@ -215,7 +220,7 @@ export component Select inherits Rectangle {
     function label-of(i: int) -> string {
         if i < 0 { return ""; }
         if root.labels.length > i { return root.labels[i]; }
-        if root.values.length > i { return Strings.choice-label-for(root.key, root.values[i]); }
+        if root.values.length > i { return root.inline ? Strings.choice-inline(root.key, root.values[i]) : Strings.choice-label-for(root.key, root.values[i]); }
         return "";
     }
     function open() {
@@ -227,13 +232,14 @@ export component Select inherits Rectangle {
         popup.close();
     }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 8px;
-        spacing: 6px;
+        padding-left: root.inline ? 8px : 10px;
+        padding-right: root.inline ? 6px : 8px;
+        spacing: root.inline ? 4px : 6px;
         Text {
             text: root.current < 0 ? root.placeholder : root.label-of(root.current);
             color: root.current < 0 ? Theme.text-faint : Theme.text;
             font-size: Theme.fs;
+            font-weight: root.inline ? 500 : 400;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
@@ -414,7 +420,7 @@ export component Splitter inherits Rectangle {
     }
 }
 
-// A name with its changes marked: kind 3 inserted (green), 4 removed (red,
+// A name with its changes marked: kind 3 inserted (green), 4 removed (faint,
 // struck through), anything else plain.
 export struct DiffPart { text: string, kind: int }
 
@@ -427,19 +433,20 @@ component DiffRow inherits HorizontalLayout {
     alignment: start;
     for p in root.parts: Rectangle {
         width: t.preferred-width;
-        background: p.kind == 3 ? Theme.ok.with-alpha(0.16) : p.kind == 4 ? Theme.danger.with-alpha(0.10) : transparent;
+        background: p.kind == 3 ? Theme.ok-soft : transparent;
         border-radius: 3px;
         t := Text {
             text: p.text;
             font-size: root.size;
+            font-family: Theme.mono;
             font-weight: p.kind == 3 ? max(root.weight, 600) : root.weight;
-            color: p.kind == 3 ? Theme.ok : p.kind == 4 ? Theme.danger : root.base;
+            color: p.kind == 3 ? Theme.ok : p.kind == 4 ? Theme.text-faint : root.base;
             vertical-alignment: center;
         }
         if p.kind == 4: Rectangle {
             y: parent.height / 2;
             height: 1px;
-            background: Theme.danger;
+            background: Theme.text-muted;
         }
     }
 }
@@ -471,6 +478,7 @@ export component DiffLine inherits Rectangle {
         x: max(0px, (root.width - root.gap) * 0.55);
         width: root.gap;
         text: "…";
+        font-family: Theme.mono;
         font-size: root.size;
         color: root.base;
         horizontal-alignment: center;
