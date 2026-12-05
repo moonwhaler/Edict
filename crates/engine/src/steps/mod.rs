@@ -3,11 +3,20 @@
 mod case;
 mod clean;
 mod clear;
+mod date;
 mod extension;
+mod folders;
+mod guided;
+mod info;
 mod insert;
+mod number;
+mod pad;
 mod remove;
 mod replace;
 mod sanitize;
+mod set;
+mod shorten;
+mod swap;
 mod template;
 
 use std::collections::HashMap;
@@ -19,11 +28,20 @@ use serde::{Deserialize, Serialize};
 pub use case::{Case, CaseMode};
 pub use clean::Clean;
 pub use clear::Clear;
+pub use date::AddDate;
 pub use extension::{ExtCase, Extension};
+pub use folders::{FolderBy, Folders};
+pub use guided::{DateSource, Place, check_date_format, date_expr};
+pub use info::{INFO_FIELDS, IfMissing, Info};
 pub use insert::{Insert, Position};
+pub use number::Number;
+pub use pad::{PadNumbers, Which};
 pub use remove::{CharClass, Remove};
 pub use replace::Replace;
 pub use sanitize::Sanitize;
+pub use set::SetName;
+pub use shorten::Shorten;
+pub use swap::{At, Swap};
 pub use template::TemplateStep;
 
 use crate::fs::{Fs, RealFs};
@@ -71,6 +89,8 @@ impl Batch {
 #[derive(Debug, Default)]
 pub struct CounterTable {
     pub(crate) counters: Vec<CounterColumn>,
+    /// Columns of number steps, by the step's index in the recipe.
+    pub(crate) step_counters: HashMap<usize, CounterColumn>,
 }
 
 #[derive(Debug)]
@@ -86,9 +106,20 @@ impl CounterTable {
         let c = self.counters.iter().find(|c| c.name.as_deref() == name)?;
         Some(CounterValue { value: c.values.get(index)?.clone(), width: c.width, auto_width: c.auto_width })
     }
+
+    /// The number a number step gives the item at `index`.
+    pub(crate) fn step(&self, step: usize, index: usize) -> Option<CounterValue> {
+        let c = self.step_counters.get(&step)?;
+        let value = c.values.get(index)?.clone();
+        if value == Value::Missing {
+            return None;
+        }
+        Some(CounterValue { value, width: c.width, auto_width: c.auto_width })
+    }
 }
 
 /// Context available to a step while evaluating one item.
+#[derive(Clone, Copy)]
 pub struct EvalCtx<'a> {
     pub tokens: &'a ItemTokens<'a>,
     /// Position of the item in the ordered batch.
@@ -96,6 +127,8 @@ pub struct EvalCtx<'a> {
     pub batch: &'a Batch,
     pub counters: &'a CounterTable,
     pub tables: &'a Tables,
+    /// Index in the recipe of the step being applied.
+    pub step: usize,
 }
 
 impl EvalCtx<'_> {
@@ -176,6 +209,12 @@ pub trait Step {
     fn check(&self, _ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
         Vec::new()
     }
+
+    /// Templates a guided step builds from its settings, for metadata
+    /// prefetch (the raw settings are not templates).
+    fn templates(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Checks a template setting: syntax, tokens, parameters, counters, filters.
@@ -245,7 +284,10 @@ fn check_refs(field: &str, refs: &[Reference], ctx: &CheckCtx<'_>, counters: boo
         let at = r.span.start + 1;
         match &r.primary {
             Primary::Token(name) if tokens::find(name).is_none() => {
-                out.push(issue(format!("unknown token \"{name}\" (at position {at})")));
+                let hint = suggest(name, tokens::TOKENS.iter().map(|t| t.name))
+                    .map(|s| format!("; did you mean \"{s}\"?"))
+                    .unwrap_or_default();
+                out.push(issue(format!("unknown token \"{name}\" (at position {at}){hint}")));
             }
             Primary::Param(name) if !ctx.params.iter().any(|p| p == name) => {
                 out.push(issue(format!("unknown parameter \"${name}\" (at position {at})")));
@@ -257,6 +299,33 @@ fn check_refs(field: &str, refs: &[Reference], ctx: &CheckCtx<'_>, counters: boo
         }
     }
     out
+}
+
+/// The closest known name within two edits, for "did you mean" hints.
+pub fn suggest<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    // Edit distance where swapping two neighbouring letters counts as one.
+    fn distance(a: &str, b: &str) -> usize {
+        let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+        let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+        for (i, row) in d.iter_mut().enumerate() {
+            row[0] = i;
+        }
+        for (j, cell) in d[0].iter_mut().enumerate() {
+            *cell = j;
+        }
+        for i in 1..=a.len() {
+            for j in 1..=b.len() {
+                let cost = usize::from(a[i - 1] != b[j - 1]);
+                d[i][j] = (d[i - 1][j - 1] + cost).min(d[i - 1][j] + 1).min(d[i][j - 1] + 1);
+                if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                    d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+                }
+            }
+        }
+        d[a.len()][b.len()]
+    }
+    let lower = name.to_lowercase();
+    known.map(|k| (distance(&lower, k), k)).filter(|(d, _)| *d <= 2).min_by_key(|(d, _)| *d).map(|(_, k)| k)
 }
 
 /// Which part of the name a step edits.
@@ -285,6 +354,14 @@ pub enum StepConfig {
     Sanitize(Sanitize),
     Clean(Clean),
     Clear(Clear),
+    Number(Number),
+    Date(AddDate),
+    Info(Info),
+    Folders(Folders),
+    PadNumbers(PadNumbers),
+    Swap(Swap),
+    Shorten(Shorten),
+    Set(SetName),
     /// A step type this version does not know. The recipe still loads and
     /// saves intact, but cannot run.
     #[serde(other)]
@@ -303,6 +380,14 @@ macro_rules! each_step {
             StepConfig::Sanitize($s) => $e,
             StepConfig::Clean($s) => $e,
             StepConfig::Clear($s) => $e,
+            StepConfig::Number($s) => $e,
+            StepConfig::Date($s) => $e,
+            StepConfig::Info($s) => $e,
+            StepConfig::Folders($s) => $e,
+            StepConfig::PadNumbers($s) => $e,
+            StepConfig::Swap($s) => $e,
+            StepConfig::Shorten($s) => $e,
+            StepConfig::Set($s) => $e,
             StepConfig::Unknown => $u,
         }
     };
@@ -372,7 +457,7 @@ pub(crate) mod testing {
         let tokens = ItemTokens::new(&item, &*batch.fs);
         let counters = CounterTable::default();
         let tables = Tables::new();
-        let ctx = EvalCtx { tokens: &tokens, index: 0, batch: &batch, counters: &counters, tables: &tables };
+        let ctx = EvalCtx { tokens: &tokens, index: 0, batch: &batch, counters: &counters, tables: &tables, step: 0 };
         let mut parts = NameParts::from_item(&item).map_err(|p| StepError::Other(p.to_string()))?;
         step.apply(&ctx, &mut parts)?;
         let mut comps = parts.dir.clone();

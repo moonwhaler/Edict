@@ -22,7 +22,7 @@ use crate::recipe_edit::FieldView;
 use crate::recipe_edit::{self, Edit};
 use crate::runner::{self, Choice, Event, Work};
 use crate::worker::{Inputs, Job, Worker};
-use crate::{AppWindow, Field, HistoryRow, ParamField, Span, StepCard, Strings, Theme, TokenChip};
+use crate::{AppWindow, Field, HistoryRow, LibraryItem, ParamField, Span, StepCard, Strings, Theme, TokenChip};
 
 enum Prompt {
     SaveAs,
@@ -60,6 +60,8 @@ struct State {
     run: Option<runner::Handle>,
     last_run: Option<String>,
     close_after_run: bool,
+    /// The focused file through every step (the step editor's result line).
+    trace: Option<edict_engine::pipeline::Trace>,
 }
 
 impl State {
@@ -178,6 +180,7 @@ impl Ctx {
                 excluded: Arc::new(st.excluded.clone()),
                 removed: Arc::new(st.removed.clone()),
                 rescan: st.rescan,
+                focus: self.model.selection().into_iter().next(),
             };
             st.rescan = false;
             job
@@ -243,7 +246,7 @@ impl Ctx {
     fn refresh_recipe(&self) {
         let Some(ui) = self.ui() else { return };
         let strings = ui.global::<Strings>();
-        let label = |v: &str| strings.invoke_choice_label(v.into()).to_string();
+        let label = |k: &str, v: &str| strings.invoke_choice_label_for(k.into(), v.into()).to_string();
         let st = self.st.borrow();
         let cards: Vec<StepCard> = st
             .recipe
@@ -258,7 +261,11 @@ impl Ctx {
         ui.set_steps(ModelRc::new(VecModel::from(cards)));
         ui.set_selected_step(st.selected_step);
         let fields: Vec<Field> = if st.selected_step >= 0 {
-            recipe_edit::fields(&st.recipe, st.selected_step as usize).into_iter().map(to_field).collect()
+            recipe_edit::fields(&st.recipe, st.selected_step as usize)
+                .into_iter()
+                .filter(|f| !f.hidden)
+                .map(to_field)
+                .collect()
         } else {
             Vec::new()
         };
@@ -290,6 +297,27 @@ impl Ctx {
         ui.set_library_current(current);
         let presets: Vec<SharedString> = st.presets.iter().map(|p| SharedString::from(p.name.clone())).collect();
         ui.set_preset_names(ModelRc::new(VecModel::from(presets)));
+        drop(st);
+        self.refresh_result();
+    }
+
+    /// The step editor's result line: what the selected step does to the
+    /// focused file.
+    fn refresh_result(&self) {
+        let Some(ui) = self.ui() else { return };
+        let st = self.st.borrow();
+        let (state, before, after) = result_line(st.trace.as_ref(), st.selected_step);
+        ui.set_result_state(state);
+        ui.set_result_before(before.into());
+        ui.set_result_after(after.into());
+    }
+
+    /// Re-traces the focused file after the selection changed.
+    fn request_trace(&self) {
+        let path = self.model.selection().into_iter().next().or_else(|| self.model.source(0));
+        if let Some(path) = path {
+            self.worker.trace(self.st.borrow().generation, path);
+        }
     }
 
     /// Token chips from the selected row (or the first one).
@@ -542,7 +570,7 @@ fn to_field(f: FieldView) -> Field {
         value: f.value.into(),
         checked: f.checked,
         choices: ModelRc::new(VecModel::from(f.choices.iter().map(|c| SharedString::from(*c)).collect::<Vec<_>>())),
-        current: f.current as i32,
+        current: i32::try_from(f.current).unwrap_or(-1),
         spans: ModelRc::new(VecModel::from(
             f.spans.into_iter().map(|(text, kind)| Span { text: text.into(), kind }).collect::<Vec<_>>(),
         )),
@@ -550,35 +578,90 @@ fn to_field(f: FieldView) -> Field {
     }
 }
 
-/// Token values of one file, for the token chips in template editors.
-/// Metadata tokens appear only when the file has a value for them; hash
-/// tokens are listed without a value (computing one reads the whole file).
+/// State (see `RecipePanel.result-state`), the name before the step and
+/// the name after it (or the problem) for the step at `selected`.
+fn result_line(trace: Option<&edict_engine::pipeline::Trace>, selected: i32) -> (i32, String, String) {
+    use edict_engine::pipeline::TraceState;
+    let none = (0, String::new(), String::new());
+    let (Some(t), Ok(sel)) = (trace, usize::try_from(selected)) else { return none };
+    if let Some(p) = &t.companion_of {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        return (6, t.before.clone(), name);
+    }
+    let Some(s) = t.steps.get(sel) else { return none };
+    let before = t.steps[..sel]
+        .iter()
+        .rev()
+        .find_map(|s| if let TraceState::Done(n) = &s.state { Some(n.clone()) } else { None })
+        .unwrap_or_else(|| t.before.clone());
+    match &s.state {
+        TraceState::Done(n) => (1, before, n.clone()),
+        TraceState::Skipped => (2, before, String::new()),
+        TraceState::Disabled => (3, before, String::new()),
+        TraceState::Failed(m) => (4, before, m.clone()),
+        TraceState::NotReached => (5, before, String::new()),
+    }
+}
+
+/// The insert picker's groups, in order.
+const TOKEN_GROUPS: &[&str] = &["file", "dates", "numbering", "music", "photo", "video", "checksum"];
+
+fn token_group(t: &edict_engine::tokens::TokenInfo) -> &'static str {
+    use edict_engine::metadata::Family;
+    use edict_engine::value::ValueKind;
+    if t.kind == ValueKind::DateTime {
+        return "dates";
+    }
+    match t.family {
+        Family::File => "file",
+        Family::Audio => "music",
+        Family::Image | Family::Media => "photo",
+        Family::Video => "video",
+        Family::Hash(_) => "checksum",
+    }
+}
+
+/// Every token for the insert picker, grouped, with its value for one file.
+/// Hash values stay empty (computing one reads the whole file).
 fn token_chips(path: &Path, meta: &dyn edict_engine::metadata::MetaSource) -> Vec<TokenChip> {
     use edict_engine::metadata::Family;
     use edict_engine::tokens::{ItemTokens, TOKENS};
-    use edict_engine::value::Value;
+    use edict_engine::value::{Value, ValueKind};
     let kind = if path.is_dir() { edict_engine::ItemKind::Dir } else { edict_engine::ItemKind::File };
     let root = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let item = edict_engine::Item::new(path.to_path_buf(), root, kind);
     let fs = edict_engine::fs::RealFs;
     let tokens = ItemTokens::new(&item, &fs).with_meta(Some(meta));
     let tz = jiff::tz::TimeZone::system();
-    TOKENS
+    let kind_name = |k: ValueKind| match k {
+        ValueKind::DateTime => "date",
+        ValueKind::Int | ValueKind::Float => "number",
+        ValueKind::Str => "text",
+    };
+    let mut chips: Vec<TokenChip> = TOKENS
         .iter()
-        .filter(|t| !matches!(t.name, "dir" | "path" | "depth"))
-        .filter_map(|t| {
-            if matches!(t.family, Family::Hash(_)) {
-                return Some(TokenChip { name: t.name.into(), value: SharedString::new() });
-            }
-            let value = match tokens.resolve(t.name, None, &tz) {
-                Value::Missing if t.family != Family::File => return None,
-                Value::Missing => String::new(),
-                Value::DateTime(z) => z.strftime("%Y-%m-%d %H:%M").to_string(),
-                v => v.to_string(),
+        .filter(|t| !matches!(t.name, "dir" | "path" | "depth" | "kind"))
+        .map(|t| {
+            let value = if matches!(t.family, Family::Hash(_)) {
+                String::new()
+            } else {
+                match tokens.resolve(t.name, None, &tz) {
+                    Value::Missing => String::new(),
+                    Value::DateTime(z) => z.strftime("%Y-%m-%d %H:%M").to_string(),
+                    v => v.to_string(),
+                }
             };
-            Some(TokenChip { name: t.name.into(), value: value.into() })
+            TokenChip {
+                name: t.name.into(),
+                value: value.into(),
+                group: token_group(t).into(),
+                kind: kind_name(t.kind).into(),
+            }
         })
-        .collect()
+        .collect();
+    chips.push(TokenChip { name: "n".into(), value: "1".into(), group: "numbering".into(), kind: "number".into() });
+    chips.sort_by_key(|c| TOKEN_GROUPS.iter().position(|g| *g == c.group.as_str()).unwrap_or(usize::MAX));
+    chips
 }
 
 fn recipe_runnable(r: &Recipe, source: Option<&str>) -> bool {
@@ -640,6 +723,7 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         run: None,
         last_run: None,
         close_after_run: false,
+        trace: None,
     }));
 
     let model = Rc::new(PreviewModel::default());
@@ -660,6 +744,15 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
                 PROGRESS_SINK.with(|sink| {
                     if let Some(f) = sink.borrow().as_ref() {
                         f(p);
+                    }
+                });
+            });
+        },
+        move |t| {
+            let _ = slint::invoke_from_event_loop(move || {
+                TRACE_SINK.with(|sink| {
+                    if let Some(f) = sink.borrow().as_ref() {
+                        f(t);
                     }
                 });
             });
@@ -709,7 +802,9 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
                     edict_engine::plan::Action::Copy => 2,
                 });
                 ui.set_progress_meta(SharedString::new());
+                c.st.borrow_mut().trace = p.trace.clone();
                 c.model.set(Arc::new(p));
+                c.refresh_result();
                 c.refresh_tokens();
                 ui.set_note(note);
                 ui.set_busy(false);
@@ -718,6 +813,18 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         });
     }
 
+    {
+        let c = ctx.clone();
+        TRACE_SINK.with(|sink| {
+            *sink.borrow_mut() = Some(Box::new(move |t: crate::worker::TraceResult| {
+                if t.generation != c.st.borrow().generation {
+                    return;
+                }
+                c.st.borrow_mut().trace = t.trace;
+                c.refresh_result();
+            }));
+        });
+    }
     {
         let c = ctx.clone();
         RUN_SINK.with(|sink| *sink.borrow_mut() = Some(Box::new(move |ev| c.on_run_event(ev))));
@@ -751,6 +858,12 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         ui.set_recursive(s.inputs.recursive);
         ui.set_drop_supported(drop_supported());
     }
+    ui.set_library(ModelRc::new(VecModel::from(
+        recipe_edit::LIBRARY
+            .iter()
+            .map(|(group, kind)| LibraryItem { group: (*group).into(), kind: (*kind).into() })
+            .collect::<Vec<_>>(),
+    )));
     ctx.reload_library();
     ctx.refresh_recipe();
     ctx.show_recent();
@@ -789,6 +902,7 @@ thread_local! {
     static PREVIEW_SINK: Sink<crate::worker::Preview> = const { RefCell::new(None) };
     static RUN_SINK: Sink<Event> = const { RefCell::new(None) };
     static PROGRESS_SINK: Sink<crate::worker::Progress> = const { RefCell::new(None) };
+    static TRACE_SINK: Sink<crate::worker::TraceResult> = const { RefCell::new(None) };
 }
 
 fn pick_files() -> Vec<PathBuf> {
@@ -883,6 +997,7 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
             c.st.borrow_mut().anchor = Some(i as usize);
         }
         c.refresh_tokens();
+        c.request_trace();
     });
     on!(on_select_all, |c| {
         c.model.select_all();
@@ -1350,6 +1465,131 @@ mod tests {
         assert_eq!(toggle.accessible_checked(), Some(false));
         toggle.mock_single_click(PointerEventButton::Left);
         assert_eq!(toggle.accessible_checked(), Some(true), "one click on a Toggle");
+    }
+
+    /// Renders the app with the software renderer and writes PPM screenshots
+    /// to `EDICT_SHOTS` (a folder): the Number step with its result
+    /// line, the steps library and the insert picker. Run alone:
+    /// `cargo test -p edict-app screenshots -- --ignored`.
+    #[test]
+    #[ignore = "writes screenshots for a visual check"]
+    fn screenshots() {
+        use std::rc::Rc;
+
+        use i_slint_backend_testing::ElementHandle;
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType, Rgb565Pixel};
+        use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
+
+        struct P(Rc<MinimalSoftwareWindow>);
+        impl Platform for P {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+        let Some(out) = std::env::var_os("EDICT_SHOTS").map(PathBuf::from) else { return };
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(P(window.clone()))).unwrap();
+        let (w, h) = (1280u32, 860u32);
+        window.set_size(slint::PhysicalSize::new(w, h));
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = Dirs { config: dir.path().join("config"), data: dir.path().join("data") };
+        let ui = AppWindow::new().unwrap();
+        let _app = install(&ui, Vec::new(), Some(dirs)).unwrap();
+        ui.show().unwrap();
+        let shot = |name: &str| {
+            let mut buf = vec![Rgb565Pixel(0); (w * h) as usize];
+            window.request_redraw();
+            window.draw_if_needed(|r| {
+                r.render(&mut buf, w as usize);
+            });
+            let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
+            for p in &buf {
+                let v = p.0;
+                ppm.extend([((v >> 11) << 3) as u8, (((v >> 5) & 0x3f) << 2) as u8, ((v & 0x1f) << 3) as u8]);
+            }
+            std::fs::write(out.join(format!("{name}.ppm")), ppm).unwrap();
+        };
+        let click = |label: &str| {
+            let e = ElementHandle::find_by_accessible_label(&ui, label)
+                .find(|e| e.type_name().is_some_and(|t| t == "Button"))
+                .unwrap_or_else(|| panic!("no button {label}"));
+            let (p, s) = (e.absolute_position(), e.size());
+            let position = slint::LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0);
+            ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+            ui.window().dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+            ui.window().dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+        };
+        ui.invoke_add_step("date".into());
+        ui.invoke_add_step("number".into());
+        ui.set_result_state(1);
+        ui.set_result_before("2024-07-15 IMG_0042.jpg".into());
+        ui.set_result_after("001 2024-07-15 IMG_0042.jpg".into());
+        shot("1-number-step");
+        // Off-screen elements aren't found: close the editor so the button shows.
+        ui.invoke_select_step(-1);
+        click("Add step");
+        shot("2-library");
+        ui.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
+        ui.window().dispatch_event(WindowEvent::KeyReleased { text: slint::platform::Key::Escape.into() });
+        ui.invoke_add_step("template".into());
+        let sample = dir.path().join("IMG_0042.jpg");
+        std::fs::write(&sample, "x").unwrap();
+        let meta = edict_meta::MetaCache::new(Arc::new(edict_engine::fs::RealFs));
+        ui.set_tokens(ModelRc::new(VecModel::from(token_chips(&sample, &meta))));
+        ui.set_result_state(1);
+        ui.set_result_before("IMG_0042.jpg".into());
+        ui.set_result_after("IMG_0042 2024-07-15.jpg".into());
+        shot("3-custom-name");
+        click("Insert value…");
+        shot("4-insert-picker");
+    }
+
+    #[test]
+    fn result_line_follows_the_trace() {
+        use edict_engine::pipeline::{StepTrace, Trace, TraceState};
+        let t = Trace {
+            before: "a.txt".into(),
+            steps: vec![
+                StepTrace { index: 0, state: TraceState::Done("A.txt".into()) },
+                StepTrace { index: 1, state: TraceState::Skipped },
+                StepTrace { index: 2, state: TraceState::Failed("missing value: artist".into()) },
+                StepTrace { index: 3, state: TraceState::NotReached },
+            ],
+            companion_of: None,
+        };
+        assert_eq!(result_line(Some(&t), 0), (1, "a.txt".into(), "A.txt".into()));
+        assert_eq!(result_line(Some(&t), 1), (2, "A.txt".into(), String::new()));
+        assert_eq!(result_line(Some(&t), 2).0, 4);
+        assert_eq!(result_line(Some(&t), 3).0, 5);
+        assert_eq!(result_line(Some(&t), -1).0, 0);
+        assert_eq!(result_line(None, 0).0, 0);
+        let c = Trace { before: "a.xmp".into(), steps: vec![], companion_of: Some("/x/a.cr3".into()) };
+        assert_eq!(result_line(Some(&c), 0), (6, "a.xmp".into(), "a.cr3".into()));
+    }
+
+    #[test]
+    fn steps_come_from_the_library_by_mouse() {
+        use i_slint_backend_testing::ElementHandle;
+        use slint::platform::PointerEventButton;
+        let (_dir, ui, _app) = setup();
+        ui.window().set_size(slint::LogicalSize::new(1200.0, 900.0));
+        ui.show().unwrap();
+        ui.invoke_add_step("case".into()); // the add button shows below the steps
+        let click = |label: &str| {
+            ElementHandle::find_by_accessible_label(&ui, label)
+                .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+                .unwrap_or_else(|| panic!("no button {label}"))
+                .mock_single_click(PointerEventButton::Left);
+        };
+        click("Add step");
+        let number =
+            ElementHandle::find_by_accessible_label(&ui, "Number").next().expect("the library lists the Number step");
+        number.mock_single_click(PointerEventButton::Left);
+        assert_eq!(ui.get_steps().row_count(), 2);
+        assert_eq!(ui.get_steps().row_data(1).unwrap().kind, "number");
+        assert_eq!(ui.get_selected_step(), 1);
+        let keys: Vec<String> = ui.get_fields().iter().map(|f| f.key.to_string()).collect();
+        assert!(keys.contains(&"digits".to_owned()) && keys.contains(&"position".to_owned()), "{keys:?}");
     }
 
     #[test]

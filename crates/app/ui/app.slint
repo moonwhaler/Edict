@@ -7,7 +7,7 @@ import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 import { Button, TextField, Toggle, Select, Modal, SectionTitle, Card } from "components.slint";
 import { PreviewPane, PreviewRow } from "preview.slint";
-import { RecipePanel, StepCard, Field, ParamField, QuickAction, Span, MenuRow, TokenChip } from "recipe.slint";
+import { RecipePanel, StepCard, Field, ParamField, QuickAction, Span, MenuRow, TokenChip, LibraryItem } from "recipe.slint";
 
 export { Theme, Strings, PreviewRow, StepCard, Field, ParamField, Span, TokenChip }
 
@@ -52,6 +52,10 @@ export component AppWindow inherits Window {
     in property <[string]> issues;
     in property <[string]> preset-names;
     in property <[TokenChip]> tokens;
+    in property <[LibraryItem]> library;
+    in property <int> result-state;
+    in property <string> result-before;
+    in property <string> result-after;
     in property <[Field]> options;
     in property <bool> options-open;
     in property <string> confirm-text;
@@ -211,6 +215,10 @@ export component AppWindow inherits Window {
                     issues: root.issues;
                     preset-names: root.preset-names;
                     tokens: root.tokens;
+                    library: root.library;
+                    result-state: root.result-state;
+                    result-before: root.result-before;
+                    result-after: root.result-after;
                     library-names: root.library-names;
                     library-current: root.library-current;
                     library-selected(i) => { root.library-selected(i); }

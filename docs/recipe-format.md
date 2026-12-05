@@ -86,6 +86,14 @@ afterwards) or `"path"` (folders below the root plus the stem, joined with
 | `sanitize` | `target` (`"portable"` default, or `"current_os"`), `replacement` (default `"_"`), `ascii` (transliterate to plain ASCII first: "Ä" becomes "A"). |
 | `clean` | `square`, `curly` (default `true`), `round` (default `false`): remove bracketed segments; `separators` (default `"_"`): characters that become spaces; then whitespace is collapsed and separators trimmed at both ends. |
 | `clear` | No settings. Empties the name and keeps the extension and folders, so the following steps build a new name (`clear`, then insert `photo {n:03}`). If nothing is added afterwards, the row reports an empty name. |
+| `number` | Adds a running number. `start` (1), `increment` (1), `digits` (`"auto"`: as many as the largest number needs; or a width, 0 = none), `style` (`decimal`, `alpha`, `alpha_upper`, `roman`, `roman_upper`), `position` (`start`, `end`, `replace`; default `start`), `separator` (`" "`), `reset` (`"batch"`, `"folder"`, or a template like for counters). Numbers follow `[order]`; companions take none. With `when`, only matching files are counted (checked on the original name), so the sequence has no gaps. |
+| `date` | Adds a date. `source` (`taken`: photo/video/song date; `modified`; `created`), `fallback` (true: the modified time when the date is missing), `format` (strftime, default `%Y-%m-%d`; `/` in a format becomes `_`), `position` (default `start`), `separator` (`" "`). |
+| `info` | Adds a value from the file. `field`: `artist`, `albumartist`, `title`, `album`, `track` (2 digits), `disc`, `year`, `genre`, `composer`, `camera_make`, `camera_model`, `lens`, `iso`, `resolution`, `parent`, `original_name`. `position` (default `end`), `separator` (`" - "`), `if_missing` (`problem`, `skip`: leave the name, `text`: use `missing_text`). |
+| `folders` | Moves files into folders, replacing the folders below the root (or the destination). `by`: `year`, `year_month`, `year_slash_month`, `day`, `year_slash_day` (default), `artist_album`, `albumartist_album`, `extension`, `camera`, `first_letter`. `source` and `fallback` as for `date`. `missing_folder`: folder name for missing values (empty: the row shows a problem). |
+| `pad_numbers` | Zero-pads numbers already in the name: `Track 1` → `Track 01`. `digits` (2), `which` (`all`, `first`, `last`). |
+| `swap` | Swaps the text around `separator` (`" - "`): `Artist - Title` → `Title - Artist`. `at` (`first`, `last`). Names without the separator are unchanged. |
+| `shorten` | Cuts the name (not the extension) to `max` characters (64), at a word boundary when `at_word` (true), ending in "…" when `ellipsis` (false). |
+| `set` | Replaces the name (not the extension) with `text`; values like `{n}` work here too. |
 
 ## Lookup tables
 

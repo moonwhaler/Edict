@@ -25,6 +25,8 @@ use crate::value::Value;
 pub struct Evaluation {
     pub order: Vec<usize>,
     pub candidates: Vec<Candidate>,
+    /// Counter values, kept so one item can be traced again later.
+    pub counters: CounterTable,
 }
 
 pub fn evaluate(items: &[Item], recipe: &Recipe, batch: &Batch) -> Evaluation {
@@ -60,7 +62,7 @@ pub fn evaluate_cancellable(items: &[Item], recipe: &Recipe, batch: &Batch, canc
                 // Filled in below from the primary's target.
                 return Some(Candidate::new(item.path.clone(), item.kind, Ok(item.path.clone())));
             }
-            let ctx = EvalCtx { tokens: &tokens[i], index: pos, batch, counters: &counters, tables: &tables };
+            let ctx = EvalCtx { tokens: &tokens[i], index: pos, batch, counters: &counters, tables: &tables, step: 0 };
             Some(Candidate::new(item.path.clone(), item.kind, evaluate_item(&ctx, &steps, batch.rules)))
         })
         .collect::<Option<Vec<_>>>()?;
@@ -69,7 +71,7 @@ pub fn evaluate_cancellable(items: &[Item], recipe: &Recipe, batch: &Batch, canc
         c.verify = batch.output.verify;
     }
     resolve_companions(items, &order, &mut candidates, batch.rules);
-    Some(Evaluation { order, candidates })
+    Some(Evaluation { order, candidates, counters })
 }
 
 /// Reorders so that every companion directly follows its primary (by name).
@@ -135,6 +137,8 @@ fn resolve_companions(items: &[Item], order: &[usize], cands: &mut [Candidate], 
 
 /// An enabled step with its parsed condition.
 pub struct CompiledStep<'a> {
+    /// Index in the recipe's steps (disabled steps are left out of the list).
+    pub index: usize,
     pub step: &'a StepConfig,
     pub when: Result<Option<Condition>, String>,
 }
@@ -143,8 +147,10 @@ pub struct CompiledStep<'a> {
 pub fn compile_steps(steps: &[StepConfig]) -> Vec<CompiledStep<'_>> {
     steps
         .iter()
-        .filter(|s| s.enabled())
-        .map(|step| CompiledStep {
+        .enumerate()
+        .filter(|(_, s)| s.enabled())
+        .map(|(index, step)| CompiledStep {
+            index,
             step,
             when: match step.when().filter(|w| !w.trim().is_empty()) {
                 None => Ok(None),
@@ -161,26 +167,131 @@ fn step_problem(e: StepError) -> Vec<Problem> {
     }]
 }
 
+/// What happened to one step, for the trace.
+enum Seen<'a> {
+    Done(&'a NameParts),
+    Skipped,
+    Failed(&'a [Problem]),
+}
+
+/// Applies the steps in order, reporting each one to `seen`; stops at the
+/// first problem.
+fn run_steps(
+    ctx: &EvalCtx<'_>,
+    steps: &[CompiledStep<'_>],
+    parts: &mut NameParts,
+    seen: &mut dyn FnMut(usize, Seen<'_>),
+) -> Result<(), Vec<Problem>> {
+    for cs in steps {
+        let sctx = EvalCtx { step: cs.index, ..*ctx };
+        let fail = |p: Vec<Problem>, seen: &mut dyn FnMut(usize, Seen<'_>)| {
+            seen(cs.index, Seen::Failed(&p));
+            Err(p)
+        };
+        let Some(step) = cs.step.as_step() else {
+            return fail(vec![Problem::Step { message: "unknown step type".into() }], seen);
+        };
+        match &cs.when {
+            Ok(None) => {}
+            Ok(Some(c)) => match sctx.test(c, parts) {
+                Ok(true) => {}
+                Ok(false) => {
+                    seen(cs.index, Seen::Skipped);
+                    continue;
+                }
+                Err(e) => return fail(step_problem(e), seen),
+            },
+            Err(message) => return fail(vec![Problem::Step { message: message.clone() }], seen),
+        }
+        if let Err(e) = step.apply(&sctx, parts) {
+            return fail(step_problem(e), seen);
+        }
+        seen(cs.index, Seen::Done(parts));
+    }
+    Ok(())
+}
+
+/// What one step did to the traced file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TraceState {
+    /// The name after the step.
+    Done(String),
+    /// The step's condition was false for this file.
+    Skipped,
+    Disabled,
+    Failed(String),
+    /// An earlier step failed.
+    NotReached,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepTrace {
+    /// Index in the recipe's steps.
+    pub index: usize,
+    pub state: TraceState,
+}
+
+/// The name of one file before and after every step (the editor's result line).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trace {
+    pub before: String,
+    pub steps: Vec<StepTrace>,
+    /// A companion is not evaluated: it takes its name from this primary.
+    pub companion_of: Option<PathBuf>,
+}
+
+fn shown(parts: &NameParts) -> String {
+    let mut comps = parts.dir.clone();
+    comps.push(parts.file_name());
+    comps.join("/")
+}
+
+/// Traces one item of an evaluated batch through the steps. `None` when the
+/// item is not in the batch (filtered out).
+pub fn trace_item(
+    items: &[Item],
+    eval: &Evaluation,
+    recipe: &Recipe,
+    batch: &Batch,
+    focus: &std::path::Path,
+) -> Option<Trace> {
+    let pos = eval.order.iter().position(|&i| items[i].path == focus)?;
+    let item = &items[eval.order[pos]];
+    let original = NameParts::from_item(item).ok()?;
+    let before = shown(&original);
+    if let Some(g) = item.group.as_ref().filter(|g| g.is_companion()) {
+        return Some(Trace { before, steps: Vec::new(), companion_of: Some(g.primary.to_path_buf()) });
+    }
+    let tokens = batch.tokens(item);
+    let tables = recipe.tables();
+    let ctx = EvalCtx { tokens: &tokens, index: pos, batch, counters: &eval.counters, tables: &tables, step: 0 };
+    let compiled = compile_steps(&recipe.steps);
+    let mut steps: Vec<StepTrace> = recipe
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(index, s)| StepTrace {
+            index,
+            state: if s.enabled() { TraceState::NotReached } else { TraceState::Disabled },
+        })
+        .collect();
+    let mut parts = original;
+    let _ = run_steps(&ctx, &compiled, &mut parts, &mut |i, seen| {
+        steps[i].state = match seen {
+            Seen::Done(p) => TraceState::Done(shown(p)),
+            Seen::Skipped => TraceState::Skipped,
+            Seen::Failed(p) => TraceState::Failed(p.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")),
+        };
+    });
+    Some(Trace { before, steps, companion_of: None })
+}
+
 /// Computes the target of one item.
 pub fn evaluate_item(ctx: &EvalCtx<'_>, steps: &[CompiledStep<'_>], rules: NameRules) -> Result<PathBuf, Vec<Problem>> {
     let item = ctx.item();
     let original = NameParts::from_item(item).map_err(|p| vec![p])?;
     let mut parts = original.clone();
-    for cs in steps {
-        let Some(step) = cs.step.as_step() else {
-            return Err(vec![Problem::Step { message: "unknown step type".into() }]);
-        };
-        match &cs.when {
-            Ok(None) => {}
-            Ok(Some(c)) => {
-                if !ctx.test(c, &parts).map_err(step_problem)? {
-                    continue;
-                }
-            }
-            Err(message) => return Err(vec![Problem::Step { message: message.clone() }]),
-        }
-        step.apply(ctx, &mut parts).map_err(step_problem)?;
-    }
+    run_steps(ctx, steps, &mut parts, &mut |_, _| {})?;
     let out = &ctx.batch.output;
     if parts == original && out.action == crate::plan::Action::Rename {
         return Ok(item.path.clone());
@@ -314,7 +425,7 @@ pub fn filter_when(items: &mut Vec<Item>, recipe: &Recipe, batch: &Batch, cancel
             }
             let tokens = batch.tokens(item);
             let Some(orig) = tokens.original().cloned() else { return Some(Ok(false)) };
-            let ctx = EvalCtx { tokens: &tokens, index: 0, batch, counters: &empty, tables: &tables };
+            let ctx = EvalCtx { tokens: &tokens, index: 0, batch, counters: &empty, tables: &tables, step: 0 };
             Some(ctx.test(&cond, &orig))
         })
         .collect();
@@ -402,7 +513,7 @@ fn counter_table(
         .collect();
     let mut table = counter_table_for(tokens, order, &numbered, recipe, batch, tables);
     if numbered.len() != order.len() {
-        for c in &mut table.counters {
+        for c in table.counters.iter_mut().chain(table.step_counters.values_mut()) {
             let mut values = vec![Value::Missing; order.len()];
             for (k, &p) in numbered.iter().enumerate() {
                 values[p] = c.values[k].clone();
@@ -428,37 +539,75 @@ fn counter_table_for(
     let empty = CounterTable::default();
     let mut table = CounterTable::default();
     for def in defs {
-        let reset = def.reset().unwrap_or(Reset::Batch);
-        let keys: Vec<String> = numbered
-            .iter()
-            .map(|&pos| (pos, order[pos]))
-            .map(|(pos, i)| match &reset {
-                Reset::Batch => String::new(),
-                Reset::Folder => {
-                    tokens[i].item().path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
-                }
-                Reset::Template(t) => {
-                    let Some(orig) = tokens[i].original() else { return String::new() };
-                    let ctx = EvalCtx { tokens: &tokens[i], index: pos, batch, counters: &empty, tables };
-                    ctx.render(t, orig).unwrap_or_default()
-                }
+        table.counters.push(counter_column(&def, numbered, tokens, order, batch, tables, &empty));
+    }
+    // Number steps: their own sequence, over the files their condition
+    // matches (on the original name), so there are no gaps.
+    for (index, step) in recipe.steps.iter().enumerate() {
+        let StepConfig::Number(n) = step else { continue };
+        if !n.enabled {
+            continue;
+        }
+        let cond = n.when.as_deref().filter(|w| !w.trim().is_empty()).and_then(|w| Condition::parse(w).ok());
+        let eligible: Vec<usize> = (0..numbered.len())
+            .filter(|&k| {
+                let Some(c) = &cond else { return true };
+                let (pos, i) = (numbered[k], order[numbered[k]]);
+                let Some(orig) = tokens[i].original() else { return false };
+                let ctx = EvalCtx { tokens: &tokens[i], index: pos, batch, counters: &empty, tables, step: index };
+                ctx.test(c, orig).unwrap_or(false)
             })
             .collect();
-        let numbers = counter::assign(&def, &keys);
-        let auto_width = numbers.iter().map(|n| counter::digits(*n)).max().unwrap_or(1);
-        let width = match def.pad {
-            Pad::None => None,
-            Pad::Width(w) => Some(w),
-            Pad::Auto => Some(auto_width),
-        };
-        table.counters.push(CounterColumn {
-            name: def.name.clone(),
-            values: numbers.iter().map(|n| def.render(*n)).collect(),
-            width,
-            auto_width,
-        });
+        let positions: Vec<usize> = eligible.iter().map(|&k| numbered[k]).collect();
+        let col = counter_column(&n.counter_def(), &positions, tokens, order, batch, tables, &empty);
+        let mut values = vec![Value::Missing; numbered.len()];
+        for (j, &k) in eligible.iter().enumerate() {
+            values[k] = col.values[j].clone();
+        }
+        table.step_counters.insert(index, CounterColumn { values, ..col });
     }
     table
+}
+
+/// Numbers the items at `positions` (in batch order) with one counter.
+fn counter_column(
+    def: &CounterDef,
+    positions: &[usize],
+    tokens: &[ItemTokens<'_>],
+    order: &[usize],
+    batch: &Batch,
+    tables: &crate::lookup::Tables,
+    empty: &CounterTable,
+) -> CounterColumn {
+    let reset = def.reset().unwrap_or(Reset::Batch);
+    let keys: Vec<String> = positions
+        .iter()
+        .map(|&pos| (pos, order[pos]))
+        .map(|(pos, i)| match &reset {
+            Reset::Batch => String::new(),
+            Reset::Folder => {
+                tokens[i].item().path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+            }
+            Reset::Template(t) => {
+                let Some(orig) = tokens[i].original() else { return String::new() };
+                let ctx = EvalCtx { tokens: &tokens[i], index: pos, batch, counters: empty, tables, step: 0 };
+                ctx.render(t, orig).unwrap_or_default()
+            }
+        })
+        .collect();
+    let numbers = counter::assign(def, &keys);
+    let auto_width = numbers.iter().map(|n| counter::digits(*n)).max().unwrap_or(1);
+    let width = match def.pad {
+        Pad::None => None,
+        Pad::Width(w) => Some(w),
+        Pad::Auto => Some(auto_width),
+    };
+    CounterColumn {
+        name: def.name.clone(),
+        values: numbers.iter().map(|n| def.render(*n)).collect(),
+        width,
+        auto_width,
+    }
 }
 
 #[cfg(test)]
@@ -491,6 +640,186 @@ mod tests {
         // Nothing added after clearing: only the extension would be left.
         let r = "schema = 1\nname = \"x\"\n[[step]]\ntype = \"clear\"\n";
         assert_eq!(targets(r, &["a.jpg"]), ["ERR [EmptyName]"]);
+    }
+
+    fn items_at(paths: &[&str]) -> Vec<Item> {
+        paths.iter().map(|n| Item::new(format!("/r/{n}").into(), "/r".into(), ItemKind::File)).collect()
+    }
+
+    fn targets_at(recipe: &str, paths: &[&str]) -> Vec<String> {
+        let l = parse(recipe).unwrap();
+        assert!(l.runnable(), "{:?}", l.issues);
+        let batch = Batch { tz: jiff::tz::TimeZone::UTC, ..Default::default() };
+        evaluate(&items_at(paths), &l.recipe, &batch)
+            .candidates
+            .into_iter()
+            .map(|c| match c.target {
+                Ok(p) => p.strip_prefix("/r").unwrap().to_string_lossy().into_owned(),
+                Err(e) => format!("ERR {e:?}"),
+            })
+            .collect()
+    }
+
+    const HEAD: &str = "schema = 1\nname = \"x\"\n";
+
+    #[test]
+    fn number_step_counts_pads_and_restarts() {
+        let r = format!("{HEAD}[[step]]\ntype = \"number\"\n");
+        let names: Vec<String> = (1..=10).map(|i| format!("f{i}.txt")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let t = targets_at(&r, &refs);
+        assert_eq!(t[0], "01 f1.txt");
+        assert_eq!(t[9], "10 f10.txt");
+
+        let r = format!(
+            "{HEAD}[[step]]\ntype = \"number\"\ndigits = 3\nposition = \"end\"\nseparator = \"_\"\nreset = \"folder\"\nstart = 5\nincrement = 5\n"
+        );
+        assert_eq!(targets_at(&r, &["a/x.txt", "a/y.txt", "b/z.txt"]), ["a/x_005.txt", "a/y_010.txt", "b/z_005.txt"]);
+
+        let r =
+            format!("{HEAD}[[step]]\ntype = \"number\"\nstyle = \"roman_upper\"\ndigits = 0\nposition = \"replace\"\n");
+        assert_eq!(targets_at(&r, &["a.txt", "b.txt"]), ["I.txt", "II.txt"]);
+    }
+
+    #[test]
+    fn number_step_with_a_condition_has_no_gaps() {
+        let r = format!("{HEAD}[[step]]\ntype = \"number\"\nwhen = \"ext == 'jpg'\"\n");
+        assert_eq!(targets_at(&r, &["a.jpg", "b.txt", "c.jpg"]), ["1 a.jpg", "b.txt", "2 c.jpg"]);
+        // Two number steps keep separate sequences, also when one is disabled.
+        let r = format!(
+            "{HEAD}[[step]]\ntype = \"number\"\nenabled = false\n[[step]]\ntype = \"number\"\nstart = 7\n[[step]]\ntype = \"number\"\nposition = \"end\"\n"
+        );
+        assert_eq!(targets_at(&r, &["a.txt", "b.txt"]), ["7 a 1.txt", "8 b 2.txt"]);
+    }
+
+    #[test]
+    fn info_step_handles_missing_values() {
+        // No metadata source: every tag is missing.
+        let r = format!("{HEAD}[[step]]\ntype = \"info\"\nfield = \"artist\"\n");
+        assert_eq!(targets_at(&r, &["a.mp3"]), ["ERR [MissingValue { token: \"artist\" }]"]);
+        let r = format!("{HEAD}[[step]]\ntype = \"info\"\nif_missing = \"skip\"\n");
+        assert_eq!(targets_at(&r, &["a.mp3"]), ["a.mp3"]);
+        let r = format!("{HEAD}[[step]]\ntype = \"info\"\nif_missing = \"text\"\nmissing_text = \"Unknown {{x}}\"\n");
+        assert_eq!(targets_at(&r, &["a.mp3"]), ["a - Unknown {x}.mp3"], "user text is not a template");
+        let r = format!("{HEAD}[[step]]\ntype = \"info\"\nfield = \"parent\"\nposition = \"start\"\n");
+        assert_eq!(targets_at(&r, &["Summer/a.jpg"]), ["Summer/Summer - a.jpg"]);
+        for (field, _) in crate::steps::INFO_FIELDS {
+            let l = parse(&format!("{HEAD}[[step]]\ntype = \"info\"\nfield = \"{field}\"\n")).unwrap();
+            assert!(l.runnable(), "{field}: {:?}", l.issues);
+        }
+        let l = parse(&format!("{HEAD}[[step]]\ntype = \"info\"\nfield = \"nope\"\n")).unwrap();
+        assert!(!l.runnable());
+    }
+
+    #[test]
+    fn folders_step() {
+        let r = format!("{HEAD}[[step]]\ntype = \"folders\"\nby = \"extension\"\n");
+        assert_eq!(targets_at(&r, &["old/a.JPG", "b"]), ["jpg/a.JPG", "ERR [MissingValue { token: \"{ext|lower}\" }]"]);
+        let r = format!("{HEAD}[[step]]\ntype = \"folders\"\nby = \"first_letter\"\n");
+        assert_eq!(targets_at(&r, &["holiday.jpg"]), ["H/holiday.jpg"]);
+        let r = format!("{HEAD}[[step]]\ntype = \"folders\"\nby = \"artist_album\"\nmissing_folder = \"Unknown\"\n");
+        assert_eq!(targets_at(&r, &["a.mp3"]), ["Unknown/Unknown/a.mp3"]);
+        let r = format!("{HEAD}[[step]]\ntype = \"folders\"\nby = \"year_slash_day\"\nfallback = false\n");
+        assert!(targets_at(&r, &["a.jpg"])[0].starts_with("ERR [MissingValue"));
+        let l = parse(&format!("{HEAD}[[step]]\ntype = \"folders\"\nmissing_folder = \"a/b\"\n")).unwrap();
+        assert!(!l.runnable());
+    }
+
+    #[test]
+    fn text_steps_through_the_pipeline() {
+        let r = format!(
+            "{HEAD}[[step]]\ntype = \"swap\"\n[[step]]\ntype = \"pad_numbers\"\n[[step]]\ntype = \"shorten\"\nmax = 12\n"
+        );
+        assert_eq!(targets_at(&r, &["Artist - Track 1 of the album.mp3"]), ["Track 01 of.mp3"]);
+        let r = format!(
+            "{HEAD}[[step]]\ntype = \"set\"\ntext = \"photo\"\n[[step]]\ntype = \"number\"\nposition = \"end\"\n"
+        );
+        assert_eq!(targets_at(&r, &["x.jpg", "y.jpg"]), ["photo 1.jpg", "photo 2.jpg"]);
+        let l = parse(&format!("{HEAD}[[step]]\ntype = \"swap\"\nseparator = \"\"\n")).unwrap();
+        assert!(!l.runnable());
+    }
+
+    #[test]
+    fn date_step_and_formats() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "x").unwrap();
+        let item = Item::new(dir.path().join("a.txt"), dir.path().to_path_buf(), ItemKind::File);
+        let run = |r: &str| {
+            let l = parse(r).unwrap();
+            assert!(l.runnable(), "{:?}", l.issues);
+            let batch = Batch { tz: jiff::tz::TimeZone::UTC, ..Default::default() };
+            let c = evaluate(std::slice::from_ref(&item), &l.recipe, &batch).candidates.remove(0);
+            c.target.map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        };
+        let year = jiff::Timestamp::now().in_tz("UTC").unwrap().year().to_string();
+        // Taken date missing: falls back to the modified time.
+        let t = run(&format!("{HEAD}[[step]]\ntype = \"date\"\nformat = \"%Y\"\n")).unwrap();
+        assert_eq!(t, format!("{year} a.txt"));
+        assert!(run(&format!("{HEAD}[[step]]\ntype = \"date\"\nfallback = false\n")).is_err());
+        let t = run(&format!("{HEAD}[[step]]\ntype = \"date\"\nsource = \"modified\"\nformat = \"%d.%m.%Y %H.%M\"\nposition = \"end\"\nseparator = \" - \"\n")).unwrap();
+        assert!(t.starts_with("a - ") && t.ends_with(".txt") && t.contains(&year), "{t}");
+        for bad in ["%Y}", "plain", "%Y%"] {
+            let l = parse(&format!("{HEAD}[[step]]\ntype = \"date\"\nformat = \"{bad}\"\n")).unwrap();
+            assert!(!l.runnable(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn guided_steps_declare_their_metadata() {
+        use crate::metadata::Family;
+        use crate::recipe::Phase;
+        let l = parse(&format!("{HEAD}[[step]]\ntype = \"date\"\n[[step]]\ntype = \"info\"\nfield = \"camera_model\"\n[[step]]\ntype = \"folders\"\nby = \"artist_album\"\n")).unwrap();
+        let f: Vec<Family> = l.recipe.families(Phase::Evaluate).into_iter().collect();
+        assert!(f.contains(&Family::Media) && f.contains(&Family::Image) && f.contains(&Family::Audio), "{f:?}");
+    }
+
+    #[test]
+    fn trace_shows_every_step() {
+        let r = format!(
+            "{HEAD}[[step]]\ntype = \"case\"\nmode = \"upper\"\n[[step]]\ntype = \"clear\"\nenabled = false\n[[step]]\ntype = \"set\"\ntext = \"z\"\nwhen = \"ext == 'png'\"\n[[step]]\ntype = \"info\"\n[[step]]\ntype = \"swap\"\n"
+        );
+        let l = parse(&r).unwrap();
+        let items = items_at(&["b.txt", "a.txt"]);
+        let batch = Batch { tz: jiff::tz::TimeZone::UTC, ..Default::default() };
+        let eval = evaluate(&items, &l.recipe, &batch);
+        let t = trace_item(&items, &eval, &l.recipe, &batch, std::path::Path::new("/r/a.txt")).unwrap();
+        assert_eq!(t.before, "a.txt");
+        let states: Vec<TraceState> = t.steps.into_iter().map(|s| s.state).collect();
+        assert_eq!(states[0], TraceState::Done("A.txt".into()));
+        assert_eq!(states[1], TraceState::Disabled);
+        assert_eq!(states[2], TraceState::Skipped);
+        assert!(matches!(&states[3], TraceState::Failed(m) if m.contains("artist")), "{:?}", states[3]);
+        assert_eq!(states[4], TraceState::NotReached);
+        assert!(trace_item(&items, &eval, &l.recipe, &batch, std::path::Path::new("/r/none")).is_none());
+    }
+
+    #[test]
+    fn unknown_tokens_get_a_suggestion() {
+        let l = parse(&format!("{HEAD}[[step]]\ntype = \"template\"\npattern = \"{{stme}}\"\n")).unwrap();
+        assert!(l.issues[0].message.contains("did you mean \"stem\""), "{:?}", l.issues);
+    }
+
+    #[test]
+    fn recipe_format_doc_lists_every_choice() {
+        let doc = include_str!("../../../docs/recipe-format.md");
+        for (field, _) in crate::steps::INFO_FIELDS {
+            assert!(doc.contains(&format!("`{field}`")), "info field {field} missing from docs/recipe-format.md");
+        }
+        for by in [
+            crate::steps::FolderBy::Year,
+            crate::steps::FolderBy::YearMonth,
+            crate::steps::FolderBy::YearSlashMonth,
+            crate::steps::FolderBy::Day,
+            crate::steps::FolderBy::YearSlashDay,
+            crate::steps::FolderBy::ArtistAlbum,
+            crate::steps::FolderBy::AlbumartistAlbum,
+            crate::steps::FolderBy::Extension,
+            crate::steps::FolderBy::Camera,
+            crate::steps::FolderBy::FirstLetter,
+        ] {
+            let name = toml::Value::try_from(by).unwrap().as_str().unwrap().to_owned();
+            assert!(doc.contains(&format!("`{name}`")), "folders.by {name} missing from docs/recipe-format.md");
+        }
     }
 
     #[test]

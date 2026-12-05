@@ -12,6 +12,7 @@ extensions = ["jpg", "jpeg", "png", "heic", "heif", "avif", "webp", "tif", "tiff
 by = ["media.date"]
 
 [[step]]
-type = "template"
-scope = "path"
-pattern = "{media.date ?? modified:%Y}/{media.date ?? modified:%Y-%m-%d}/{stem}"
+type = "folders"
+by = "year_slash_day"
+source = "taken"
+fallback = true

@@ -1,0 +1,131 @@
+use serde::{Deserialize, Serialize};
+
+use super::{CheckCtx, EvalCtx, FieldIssue, NameParts, Step, StepError, check_template, yes};
+use std::sync::OnceLock;
+
+use super::guided::{DateSource, date_expr};
+use crate::template::Template;
+
+/// How files are sorted into folders.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FolderBy {
+    /// `2024`
+    Year,
+    /// `2024-07`
+    YearMonth,
+    /// `2024/07`
+    YearSlashMonth,
+    /// `2024-07-15`
+    Day,
+    /// `2024/2024-07-15`
+    #[default]
+    YearSlashDay,
+    /// `Artist/Album`
+    ArtistAlbum,
+    /// `Album artist/Album` (the artist when there is no album artist)
+    AlbumartistAlbum,
+    /// `jpg`
+    Extension,
+    /// `EOS R6`
+    Camera,
+    /// `H` for `holiday.jpg`
+    FirstLetter,
+}
+
+/// Moves files into folders built from their date, tags or type. The folders
+/// replace the ones below the root (or below the destination of a move/copy).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Folders {
+    #[serde(default)]
+    pub by: FolderBy,
+    #[serde(default)]
+    pub source: DateSource,
+    #[serde(default = "yes")]
+    pub fallback: bool,
+    /// Folder name used when a value is missing; empty: the row shows a problem.
+    #[serde(default)]
+    pub missing_folder: String,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub when: Option<String>,
+    #[serde(skip)]
+    compiled: OnceLock<Result<Vec<Template>, String>>,
+}
+
+impl Default for Folders {
+    fn default() -> Self {
+        Self {
+            by: FolderBy::YearSlashDay,
+            source: DateSource::Taken,
+            fallback: true,
+            missing_folder: String::new(),
+            enabled: true,
+            when: None,
+            compiled: OnceLock::new(),
+        }
+    }
+}
+
+impl Folders {
+    /// One template per folder level.
+    pub fn segments(&self) -> Vec<String> {
+        let d = date_expr(self.source, self.fallback);
+        let date = |f: &str| format!("{{{d}:{f}}}");
+        match self.by {
+            FolderBy::Year => vec![date("%Y")],
+            FolderBy::YearMonth => vec![date("%Y-%m")],
+            FolderBy::YearSlashMonth => vec![date("%Y"), date("%m")],
+            FolderBy::Day => vec![date("%Y-%m-%d")],
+            FolderBy::YearSlashDay => vec![date("%Y"), date("%Y-%m-%d")],
+            FolderBy::ArtistAlbum => vec!["{audio.artist}".into(), "{audio.album}".into()],
+            FolderBy::AlbumartistAlbum => vec!["{audio.albumartist ?? audio.artist}".into(), "{audio.album}".into()],
+            FolderBy::Extension => vec!["{ext|lower}".into()],
+            FolderBy::Camera => vec!["{exif.model}".into()],
+            FolderBy::FirstLetter => vec!["{stem[0..1]|upper}".into()],
+        }
+    }
+
+    fn templates_compiled(&self) -> Result<&Vec<Template>, StepError> {
+        self.compiled
+            .get_or_init(|| {
+                self.segments().iter().map(|s| Template::parse(s).map_err(|e| e.message)).collect::<Result<_, _>>()
+            })
+            .as_ref()
+            .map_err(|e| StepError::Other(e.clone()))
+    }
+}
+
+impl Step for Folders {
+    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+        let fallback = self.missing_folder.trim();
+        let mut dir = Vec::new();
+        for t in self.templates_compiled()? {
+            let seg = match ctx.render(t, parts) {
+                Ok(s) if !s.trim().is_empty() => s.trim().to_owned(),
+                Ok(_) | Err(StepError::Missing(_)) if !fallback.is_empty() => fallback.to_owned(),
+                Ok(_) => return Err(StepError::Missing(t.source.clone())),
+                Err(e) => return Err(e),
+            };
+            dir.push(seg);
+        }
+        parts.dir = dir;
+        Ok(())
+    }
+
+    fn check(&self, ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
+        let mut out: Vec<FieldIssue> = self.segments().iter().flat_map(|s| check_template("by", s, ctx)).collect();
+        if self.missing_folder.contains(['/', '\\']) {
+            out.push(FieldIssue {
+                field: "missing_folder".into(),
+                message: "a folder name can't contain / or \\".into(),
+            });
+        }
+        out
+    }
+
+    fn templates(&self) -> Vec<String> {
+        self.segments()
+    }
+}

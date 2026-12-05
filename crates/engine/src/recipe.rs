@@ -430,6 +430,13 @@ impl Recipe {
                 }
             }
         }
+        for step in self.steps.iter().filter(|s| s.enabled()) {
+            if let Some(s) = step.as_step() {
+                for t in s.templates() {
+                    from_template(&t);
+                }
+            }
+        }
         for c in &self.counters {
             from_template(&c.reset_on);
         }

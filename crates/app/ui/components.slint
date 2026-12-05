@@ -188,6 +188,8 @@ export component Chip inherits Rectangle {
 export component Select inherits Rectangle {
     in property <[string]> values;
     in property <[string]> labels;
+    // The setting these values belong to, for setting-specific labels.
+    in property <string> key;
     in property <int> current;
     in property <bool> enabled: true;
     in property <string> placeholder;
@@ -204,7 +206,7 @@ export component Select inherits Rectangle {
     function label-of(i: int) -> string {
         if i < 0 { return ""; }
         if root.labels.length > i { return root.labels[i]; }
-        if root.values.length > i { return Strings.choice-label(root.values[i]); }
+        if root.values.length > i { return Strings.choice-label-for(root.key, root.values[i]); }
         return "";
     }
     HorizontalLayout {

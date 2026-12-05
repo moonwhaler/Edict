@@ -18,7 +18,132 @@ export struct Field {
 }
 export struct ParamField { id: string, prompt: string, value: string }
 export struct QuickAction { id: string, title: string, hint: string }
-export struct TokenChip { name: string, value: string }
+// group: file, dates, numbering, music, photo, video, checksum; kind: text, number, date
+export struct TokenChip { name: string, value: string, group: string, kind: string }
+export struct LibraryItem { group: string, kind: string }
+struct FormatChoice { label: string, spec: string }
+
+component SmallChip inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    height: 22px;
+    width: t.preferred-width + 12px;
+    border-radius: 11px;
+    background: ta.has-hover ? Theme.accent-soft : Theme.surface-2;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.accent : Theme.border;
+    t := Text { text: root.text; font-size: Theme.fs-sm; color: ta.has-hover ? Theme.accent : Theme.text; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// "Insert value": every value grouped, with what it is for the selected
+// file; dates and numbers offer their formats, so no syntax is needed.
+component InsertPicker inherits HorizontalLayout {
+    in property <[TokenChip]> tokens;
+    in-out property <bool> help;
+    callback insert(string);
+    property <[FormatChoice]> date-formats: [
+        { label: "2024-07-15", spec: "%Y-%m-%d" },
+        { label: "20240715", spec: "%Y%m%d" },
+        { label: "15.07.2024", spec: "%d.%m.%Y" },
+        { label: "2024-07", spec: "%Y-%m" },
+        { label: "2024", spec: "%Y" },
+        { label: "14.30", spec: "%H.%M" },
+    ];
+    spacing: Theme.s2;
+    alignment: start;
+    Button {
+        text: @tr("Insert value…");
+        icon: @image-url("icons/plus.svg");
+        compact: true;
+        clicked => { popup.show(); }
+    }
+    Button {
+        text: root.help ? @tr("Hide syntax") : @tr("Syntax help");
+        compact: true;
+        variant: 2;
+        clicked => { root.help = !root.help; }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: 30px;
+        width: 360px;
+        height: 440px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.r-md;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: Theme.shadow;
+            clip: true;
+            ScrollView {
+                VerticalLayout {
+                    padding: 6px;
+                    for t[i] in root.tokens: VerticalLayout {
+                        if i == 0 || root.tokens[i - 1].group != t.group: Rectangle {
+                            height: 26px;
+                            Text {
+                                x: 8px;
+                                y: parent.height - self.height - 2px;
+                                text: Strings.token-group(t.group);
+                                font-size: Theme.fs-sm;
+                                font-weight: 600;
+                                color: Theme.text-faint;
+                            }
+                        }
+                        Rectangle {
+                            height: entry.preferred-height + 10px;
+                            border-radius: 6px;
+                            background: eta.has-hover ? Theme.surface-2 : transparent;
+                            eta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.insert(t.name); popup.close(); }
+                            }
+                            entry := VerticalLayout {
+                                x: 8px;
+                                y: 5px;
+                                width: parent.width - 16px;
+                                spacing: 3px;
+                                HorizontalLayout {
+                                    spacing: Theme.s2;
+                                    Text { text: Strings.token-label(t.name); font-size: Theme.fs; font-weight: 500; color: Theme.text; horizontal-stretch: 1; overflow: elide; }
+                                    Text {
+                                        text: t.group == "checksum" ? "" : t.value == "" ? "—" : t.value;
+                                        font-size: Theme.fs-sm;
+                                        color: Theme.text-muted;
+                                        overflow: elide;
+                                        max-width: 150px;
+                                        horizontal-alignment: right;
+                                    }
+                                }
+                                Text { text: "{" + t.name + "}"; font-family: "monospace"; font-size: 11px; color: Theme.text-faint; }
+                                if t.kind == "date": HorizontalLayout {
+                                    spacing: 4px;
+                                    alignment: start;
+                                    for f in root.date-formats: SmallChip {
+                                        text: f.label;
+                                        clicked => { root.insert(t.name + ":" + f.spec); popup.close(); }
+                                    }
+                                }
+                                if t.kind == "number" && (t.name == "n" || t.name == "audio.track" || t.name == "audio.disc"): HorizontalLayout {
+                                    spacing: 4px;
+                                    alignment: start;
+                                    SmallChip { text: "1"; clicked => { root.insert(t.name); popup.close(); } }
+                                    SmallChip { text: "01"; clicked => { root.insert(t.name + ":02"); popup.close(); } }
+                                    SmallChip { text: "001"; clicked => { root.insert(t.name + ":03"); popup.close(); } }
+                                    if t.name == "n": SmallChip { text: @tr("as needed"); clicked => { root.insert("n:auto"); popup.close(); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 component TemplateLine inherits HorizontalLayout {
     in property <[Span]> spans;
@@ -35,6 +160,7 @@ component TemplateLine inherits HorizontalLayout {
 
 component FieldEditor inherits VerticalLayout {
     in property <Field> field;
+    property <bool> help;
     in property <[TokenChip]> tokens;
     callback insert(string, string);
     callback edited(string, string);
@@ -62,31 +188,16 @@ component FieldEditor inherits VerticalLayout {
         Button { text: @tr("Choose…"); compact: true; variant: 2; clicked => { root.pick(root.field.key); } }
     }
     if (root.field.kind == 4 || root.field.kind == 6) && root.field.spans.length > 0: TemplateLine { spans: root.field.spans; }
-    if root.field.kind == 4 && root.tokens.length > 0: VerticalLayout {
-        spacing: 4px;
-        Text { text: @tr("Click to insert · values from the selected file"); color: Theme.text-faint; font-size: Theme.fs-sm; }
-        Flickable {
-            height: 64px;
-            content-width: chips.preferred-width;
-            chips := HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                for t in root.tokens: Rectangle {
-                    width: tc.preferred-width + 16px;
-                    height: 40px;
-                    border-radius: 6px;
-                    background: tta.has-hover ? Theme.accent-soft : Theme.surface-2;
-                    tc := VerticalLayout {
-                        x: 8px;
-                        alignment: center;
-                        Text { text: "{" + t.name + "}"; font-family: "monospace"; font-size: Theme.fs-sm; color: Theme.accent; }
-                        Text { text: t.value == "" ? "—" : t.value; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; max-width: 180px; }
-                    }
-                    tta := TouchArea { mouse-cursor: pointer; clicked => { root.insert(root.field.key, t.name); } }
-                }
-            }
-        }
-        Text { text: @tr("Filters: |lower |upper |title |trim |replace('a','b') · formats: :02  :%Y-%m-%d · fallback: {{a ?? 'none'}}"); color: Theme.text-faint; font-size: Theme.fs-sm; wrap: word-wrap; }
+    if root.field.kind == 4: InsertPicker {
+        tokens: root.tokens;
+        insert(t) => { root.insert(root.field.key, t); }
+        help <=> root.help;
+    }
+    if root.field.kind == 4 && root.help: Text {
+        text: @tr("Values: {{stem}} name, {{modified:%Y-%m-%d}} date with a format, {{n:03}} number with 3 digits. Change them: {{stem|lower}}, |upper, |title, |replace('a','b'), {{stem[0..8]}} first 8 characters. Fallback when missing: {{audio.artist ?? 'Unknown'}}. Text outside {{ }} is kept as typed.");
+        color: Theme.text-muted;
+        font-size: Theme.fs-sm;
+        wrap: word-wrap;
     }
     if root.field.kind == 1: HorizontalLayout {
         spacing: Theme.s2;
@@ -94,6 +205,8 @@ component FieldEditor inherits VerticalLayout {
         Text { text: Strings.field-label(root.field.key); color: Theme.text; font-size: Theme.fs; vertical-alignment: center; wrap: word-wrap; }
     }
     if root.field.kind == 2: Select {
+        key: root.field.key;
+        placeholder: root.field.value;
         values: root.field.choices;
         current: root.field.current;
         selected(i) => { root.chosen(root.field.key, i); }
@@ -298,6 +411,13 @@ export component RecipePanel inherits Rectangle {
     in property <[string]> issues;
     in property <[string]> preset-names;
     in property <[TokenChip]> tokens;
+    in property <[LibraryItem]> library;
+    // What the selected step does to the selected file: 0 hidden, 1 done,
+    // 2 skipped (condition), 3 turned off, 4 failed, 5 not reached,
+    // 6 companion (named like another file).
+    in property <int> result-state;
+    in property <string> result-before;
+    in property <string> result-after;
     in property <[string]> library-names;
     in property <int> library-current: -1;
     callback library-selected(int);
@@ -498,6 +618,41 @@ export component RecipePanel inherits Rectangle {
                             padding: Theme.s3;
                             spacing: Theme.s3;
                             Text { text: Strings.step-hint(s.kind); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
+                            if root.result-state != 0: Rectangle {
+                                border-radius: Theme.r-sm;
+                                background: root.result-state == 4 ? Theme.danger-soft : Theme.surface-2;
+                                VerticalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    padding-top: 7px;
+                                    padding-bottom: 8px;
+                                    spacing: 2px;
+                                    Text {
+                                        text: @tr("For the selected file");
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        color: Theme.text-faint;
+                                    }
+                                    Text { text: root.result-before; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Text { text: "→"; font-size: Theme.fs-sm; color: Theme.accent; vertical-alignment: center; }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: root.result-state == 1 || root.result-state == 4 ? root.result-after
+                                                : root.result-state == 2 ? @tr("unchanged (the condition doesn't match)")
+                                                : root.result-state == 3 ? @tr("unchanged (step turned off)")
+                                                : root.result-state == 5 ? @tr("not reached (an earlier step has a problem)")
+                                                : @tr("named like {}", root.result-after);
+                                            font-size: Theme.fs-sm;
+                                            font-weight: root.result-state == 1 ? 600 : 400;
+                                            color: root.result-state == 1 ? Theme.text : root.result-state == 4 ? Theme.danger : Theme.text-muted;
+                                            overflow: elide;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
                             for f in root.fields: FieldEditor {
                                 field: f;
                                 tokens: root.tokens;
@@ -532,32 +687,62 @@ export component RecipePanel inherits Rectangle {
                     clicked => { addmenu.show(); }
                 }
             addmenu := PopupWindow {
+                // Below the button when it fits, otherwise above it (or as
+                // high as the panel allows).
+                property <length> btn-y: parent.absolute-position.y - root.absolute-position.y;
                 x: 0;
-                y: parent.height + 4px;
+                height: min(500px, root.height - 16px);
+                y: self.btn-y + parent.height + 4px + self.height <= root.height ? parent.height + 4px : max(8px - self.btn-y, -self.height - 4px);
                 width: parent.width;
                 Rectangle {
+                    clip: true;
                     background: Theme.surface;
                     border-radius: Theme.r-md;
                     border-width: 1px;
                     border-color: Theme.border;
                     drop-shadow-blur: 16px;
                     drop-shadow-color: Theme.shadow;
+                    ScrollView {
                     VerticalLayout {
                         padding: 6px;
-                        for k in ["template", "replace", "case", "insert", "remove", "clean", "clear", "extension", "sanitize"]: Rectangle {
-                            height: 44px;
-                            border-radius: 6px;
-                            background: kta.has-hover ? Theme.surface-2 : transparent;
-                            VerticalLayout {
-                                padding-left: 10px;
-                                alignment: center;
-                                Text { text: Strings.step-title(k); font-size: Theme.fs; font-weight: 600; color: Theme.text; }
-                                Text { text: Strings.step-hint(k); font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
+                        for item[i] in root.library: VerticalLayout {
+                            if i == 0 || root.library[i - 1].group != item.group: Rectangle {
+                                height: i == 0 ? 22px : 30px;
+                                Text {
+                                    x: 10px;
+                                    y: parent.height - self.height - 4px;
+                                    text: Strings.group-title(item.group);
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    letter-spacing: 0.4px;
+                                    color: Theme.text-faint;
+                                }
                             }
-                            kta := TouchArea { clicked => { root.add-step(k); } }
+                            Rectangle {
+                                height: 34px;
+                                border-radius: 6px;
+                                background: kta.has-hover ? Theme.surface-2 : transparent;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: Theme.s3;
+                                    Text { text: Strings.step-title(item.kind); font-size: Theme.fs; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                                    Text {
+                                        text: Strings.step-example(item.kind);
+                                        font-size: Theme.fs-sm;
+                                        color: Theme.text-muted;
+                                        overflow: elide;
+                                        horizontal-stretch: 1;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                kta := TouchArea { clicked => { root.add-step(item.kind); } }
+                            }
                         }
                         if root.preset-names.length > 0: Rectangle { height: 1px; background: Theme.border; }
                         for p[i] in root.preset-names: MenuRow { text: "★ " + p; clicked => { root.add-preset(i); } }
+                    }
                     }
                 }
             }

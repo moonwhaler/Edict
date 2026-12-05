@@ -27,7 +27,15 @@ export global Strings {
     }
 
     pure public function step-title(kind: string) -> string {
-        if kind == "template" { return @tr("Template"); }
+        if kind == "template" { return @tr("Custom name (advanced)"); }
+        if kind == "number" { return @tr("Number"); }
+        if kind == "date" { return @tr("Add date"); }
+        if kind == "info" { return @tr("Add file info"); }
+        if kind == "folders" { return @tr("Sort into folders"); }
+        if kind == "pad_numbers" { return @tr("Pad numbers"); }
+        if kind == "swap" { return @tr("Swap parts"); }
+        if kind == "shorten" { return @tr("Shorten"); }
+        if kind == "set" { return @tr("Set new name"); }
         if kind == "replace" { return @tr("Replace"); }
         if kind == "case" { return @tr("Change case"); }
         if kind == "insert" { return @tr("Insert"); }
@@ -40,7 +48,15 @@ export global Strings {
     }
 
     pure public function step-hint(kind: string) -> string {
-        if kind == "template" { return @tr("Build names from tokens like {{stem}} or {{modified}}"); }
+        if kind == "template" { return @tr("Build the whole name from values, e.g. {{audio.artist}} - {{audio.title}}. Use “Insert value” to add them without typing the syntax."); }
+        if kind == "number" { return @tr("Add a running number before or after the name"); }
+        if kind == "date" { return @tr("Add when the photo was taken, or the file's date"); }
+        if kind == "info" { return @tr("Add a tag or detail: artist, album, camera, folder…"); }
+        if kind == "folders" { return @tr("Move files into folders by date, artist, type…"); }
+        if kind == "pad_numbers" { return @tr("Give numbers in names leading zeros so they sort right"); }
+        if kind == "swap" { return @tr("Swap the text around a separator"); }
+        if kind == "shorten" { return @tr("Cut long names to a maximum length (the extension stays)"); }
+        if kind == "set" { return @tr("Replace the name with your own text"); }
         if kind == "replace" { return @tr("Find and replace text or patterns"); }
         if kind == "case" { return @tr("lower, UPPER, Title or Sentence case"); }
         if kind == "insert" { return @tr("Add text at the start, end or a position"); }
@@ -52,7 +68,203 @@ export global Strings {
         return "";
     }
 
+    // A before → after example for the steps library.
+    pure public function step-example(kind: string) -> string {
+        if kind == "replace" { return @tr("my_file → my file"); }
+        if kind == "insert" { return @tr("holiday → holiday 2024"); }
+        if kind == "remove" { return @tr("IMG_0042 → 0042"); }
+        if kind == "case" { return @tr("the cure → The Cure"); }
+        if kind == "swap" { return @tr("Artist - Title → Title - Artist"); }
+        if kind == "shorten" { return @tr("A very long name → A very…"); }
+        if kind == "set" { return @tr("IMG_0042 → Holiday"); }
+        if kind == "number" { return @tr("holiday → 001 holiday"); }
+        if kind == "date" { return @tr("IMG_0042 → 2024-07-15 IMG_0042"); }
+        if kind == "pad_numbers" { return @tr("Track 1 → Track 01"); }
+        if kind == "info" { return @tr("song → song - Artist"); }
+        if kind == "folders" { return @tr("IMG_0042 → 2024/2024-07-15/IMG_0042"); }
+        if kind == "clean" { return @tr("My_Song [HD] → My Song"); }
+        if kind == "sanitize" { return @tr("a:b?.txt → a_b_.txt"); }
+        if kind == "extension" { return @tr(".JPEG → .jpg"); }
+        if kind == "clear" { return @tr("IMG_0042.jpg → .jpg"); }
+        if kind == "template" { return "{audio.artist} - {audio.title}"; }
+        return "";
+    }
+
+    pure public function group-title(group: string) -> string {
+        if group == "text" { return @tr("TEXT"); }
+        if group == "numbers" { return @tr("NUMBERS & DATES"); }
+        if group == "media" { return @tr("MEDIA INFO"); }
+        if group == "folders" { return @tr("FOLDERS"); }
+        if group == "cleanup" { return @tr("CLEAN-UP"); }
+        if group == "advanced" { return @tr("ADVANCED"); }
+        return group;
+    }
+
+    pure public function token-group(group: string) -> string {
+        if group == "file" { return @tr("File"); }
+        if group == "dates" { return @tr("Dates"); }
+        if group == "numbering" { return @tr("Numbering"); }
+        if group == "music" { return @tr("Music"); }
+        if group == "photo" { return @tr("Photo"); }
+        if group == "video" { return @tr("Video"); }
+        if group == "checksum" { return @tr("Checksum (computed when renaming)"); }
+        return group;
+    }
+
+    pure public function token-label(name: string) -> string {
+        if name == "name" { return @tr("Whole name"); }
+        if name == "stem" { return @tr("Name without extension"); }
+        if name == "ext" { return @tr("Extension"); }
+        if name == "orig.name" { return @tr("Original name"); }
+        if name == "orig.stem" { return @tr("Original name without extension"); }
+        if name == "orig.ext" { return @tr("Original extension"); }
+        if name == "parent" { return @tr("Folder"); }
+        if name == "parent2" { return @tr("Folder above"); }
+        if name == "size" { return @tr("Size in bytes"); }
+        if name == "created" { return @tr("Created"); }
+        if name == "modified" { return @tr("Modified"); }
+        if name == "n" { return @tr("Running number"); }
+        if name == "audio.title" { return @tr("Title"); }
+        if name == "audio.artist" { return @tr("Artist"); }
+        if name == "audio.album" { return @tr("Album"); }
+        if name == "audio.albumartist" { return @tr("Album artist"); }
+        if name == "audio.track" { return @tr("Track number"); }
+        if name == "audio.tracktotal" { return @tr("Number of tracks"); }
+        if name == "audio.disc" { return @tr("Disc number"); }
+        if name == "audio.disctotal" { return @tr("Number of discs"); }
+        if name == "audio.year" { return @tr("Year"); }
+        if name == "audio.date" { return @tr("Release date"); }
+        if name == "audio.genre" { return @tr("Genre"); }
+        if name == "audio.composer" { return @tr("Composer"); }
+        if name == "audio.comment" { return @tr("Comment"); }
+        if name == "audio.duration" { return @tr("Length (seconds)"); }
+        if name == "audio.bitrate" { return @tr("Bitrate (kbit/s)"); }
+        if name == "audio.samplerate" { return @tr("Sample rate (Hz)"); }
+        if name == "audio.channels" { return @tr("Channels"); }
+        if name == "audio.codec" { return @tr("Audio format"); }
+        if name == "exif.date" { return @tr("Photo taken"); }
+        if name == "exif.make" { return @tr("Camera maker"); }
+        if name == "exif.model" { return @tr("Camera model"); }
+        if name == "exif.lens" { return @tr("Lens"); }
+        if name == "exif.iso" { return @tr("ISO"); }
+        if name == "exif.fnumber" { return @tr("Aperture (f/)"); }
+        if name == "exif.exposure" { return @tr("Exposure time"); }
+        if name == "exif.focal" { return @tr("Focal length (mm)"); }
+        if name == "exif.width" { return @tr("Photo width (px)"); }
+        if name == "exif.height" { return @tr("Photo height (px)"); }
+        if name == "exif.orientation" { return @tr("Orientation"); }
+        if name == "exif.gps.lat" { return @tr("Latitude"); }
+        if name == "exif.gps.lon" { return @tr("Longitude"); }
+        if name == "video.date" { return @tr("Video recorded"); }
+        if name == "video.duration" { return @tr("Video length (seconds)"); }
+        if name == "video.width" { return @tr("Video width (px)"); }
+        if name == "video.height" { return @tr("Video height (px)"); }
+        if name == "video.make" { return @tr("Device maker"); }
+        if name == "video.model" { return @tr("Device model"); }
+        if name == "media.date" { return @tr("Taken or recorded"); }
+        if name == "media.width" { return @tr("Width (photo or video)"); }
+        if name == "media.height" { return @tr("Height (photo or video)"); }
+        if name == "hash.crc32" { return "CRC-32"; }
+        if name == "hash.md5" { return "MD5"; }
+        if name == "hash.sha1" { return "SHA-1"; }
+        if name == "hash.sha256" { return "SHA-256"; }
+        if name == "hash.blake3" { return "BLAKE3"; }
+        return name;
+    }
+
+    // Choice labels that depend on the setting (a value like "start" reads
+    // differently per step); everything else uses choice-label.
+    pure public function choice-label-for(key: string, value: string) -> string {
+        if key == "position" && value == "start" { return @tr("Before the name"); }
+        if key == "position" && value == "end" { return @tr("After the name"); }
+        if key == "position" && value == "replace" { return @tr("Instead of the name"); }
+        if key == "digits" && value == "auto" { return @tr("As many as needed"); }
+        if key == "digits" && value == "0" { return @tr("No leading zeros"); }
+        if key == "digits" && value == "1" { return "1"; }
+        if key == "digits" && value == "2" { return "01"; }
+        if key == "digits" && value == "3" { return "001"; }
+        if key == "digits" && value == "4" { return "0001"; }
+        if key == "digits" && value == "5" { return "00001"; }
+        if key == "style" && value == "decimal" { return "1, 2, 3"; }
+        if key == "style" && value == "alpha" { return "a, b, c"; }
+        if key == "style" && value == "alpha_upper" { return "A, B, C"; }
+        if key == "style" && value == "roman" { return "i, ii, iii"; }
+        if key == "style" && value == "roman_upper" { return "I, II, III"; }
+        if key == "source" && value == "taken" { return @tr("When taken (photos, videos, songs)"); }
+        if key == "source" && value == "modified" { return @tr("File modified"); }
+        if key == "source" && value == "created" { return @tr("File created"); }
+        if key == "format" && value == "%Y-%m-%d" { return "2024-07-15"; }
+        if key == "format" && value == "%Y%m%d" { return "20240715"; }
+        if key == "format" && value == "%d.%m.%Y" { return "15.07.2024"; }
+        if key == "format" && value == "%Y-%m-%d %H.%M.%S" { return "2024-07-15 14.30.05"; }
+        if key == "format" && value == "%Y-%m" { return "2024-07"; }
+        if key == "format" && value == "%Y" { return "2024"; }
+        if key == "format" && value == "custom" { return @tr("Custom…"); }
+        if key == "field" && value == "artist" { return @tr("Artist"); }
+        if key == "field" && value == "albumartist" { return @tr("Album artist"); }
+        if key == "field" && value == "title" { return @tr("Title"); }
+        if key == "field" && value == "album" { return @tr("Album"); }
+        if key == "field" && value == "track" { return @tr("Track number (01)"); }
+        if key == "field" && value == "disc" { return @tr("Disc number"); }
+        if key == "field" && value == "year" { return @tr("Year"); }
+        if key == "field" && value == "genre" { return @tr("Genre"); }
+        if key == "field" && value == "composer" { return @tr("Composer"); }
+        if key == "field" && value == "camera_make" { return @tr("Camera maker"); }
+        if key == "field" && value == "camera_model" { return @tr("Camera model"); }
+        if key == "field" && value == "lens" { return @tr("Lens"); }
+        if key == "field" && value == "iso" { return @tr("ISO (ISO 400)"); }
+        if key == "field" && value == "resolution" { return @tr("Resolution (6000x4000)"); }
+        if key == "field" && value == "parent" { return @tr("Folder name"); }
+        if key == "field" && value == "original_name" { return @tr("Original name"); }
+        if key == "if_missing" && value == "problem" { return @tr("Show a problem"); }
+        if key == "if_missing" && value == "skip" { return @tr("Leave the name unchanged"); }
+        if key == "if_missing" && value == "text" { return @tr("Use a text instead"); }
+        if key == "by" && value == "year_slash_day" { return "2024 / 2024-07-15"; }
+        if key == "by" && value == "day" { return "2024-07-15"; }
+        if key == "by" && value == "year" { return "2024"; }
+        if key == "by" && value == "year_month" { return "2024-07"; }
+        if key == "by" && value == "year_slash_month" { return "2024 / 07"; }
+        if key == "by" && value == "artist_album" { return @tr("Artist / Album"); }
+        if key == "by" && value == "albumartist_album" { return @tr("Album artist / Album"); }
+        if key == "by" && value == "extension" { return @tr("File type (jpg, mp3, …)"); }
+        if key == "by" && value == "camera" { return @tr("Camera model"); }
+        if key == "by" && value == "first_letter" { return @tr("First letter (A, B, …)"); }
+        if key == "separator" && value == " " { return @tr("Space"); }
+        if key == "separator" && value == " - " { return @tr("Dash with spaces ( - )"); }
+        if key == "separator" && value == "_" { return @tr("Underscore (_)"); }
+        if key == "separator" && value == "-" { return @tr("Dash (-)"); }
+        if key == "separator" && value == "." { return @tr("Dot (.)"); }
+        if key == "separator" && value == ", " { return @tr("Comma (, )"); }
+        if key == "separator" && value == "" { return @tr("Nothing"); }
+        if key == "which" && value == "all" { return @tr("All numbers"); }
+        if key == "which" && value == "first" { return @tr("The first number"); }
+        if key == "which" && value == "last" { return @tr("The last number"); }
+        if key == "at" && value == "first" { return @tr("The first occurrence"); }
+        if key == "at" && value == "last" { return @tr("The last occurrence"); }
+        return choice-label(value);
+    }
+
     pure public function field-label(key: string) -> string {
+        if key == "start" { return @tr("Start at"); }
+        if key == "increment" { return @tr("Count up by"); }
+        if key == "digits" { return @tr("Digits"); }
+        if key == "separator" { return @tr("Separator"); }
+        if key == "style" { return @tr("Style"); }
+        if key == "reset" { return @tr("Count"); }
+        if key == "source" { return @tr("Which date"); }
+        if key == "fallback" { return @tr("Use the file's modified date when there is none"); }
+        if key == "format" { return @tr("Format"); }
+        if key == "custom_format" { return @tr("Custom format (%Y year, %m month, %d day, %H hour, %M minute, %B month name)"); }
+        if key == "field" { return @tr("Value"); }
+        if key == "if_missing" { return @tr("When a file has no value"); }
+        if key == "missing_text" { return @tr("Text to use instead"); }
+        if key == "by" { return @tr("Sort by"); }
+        if key == "missing_folder" { return @tr("Folder for files without a value (empty: show a problem)"); }
+        if key == "which" { return @tr("Which numbers"); }
+        if key == "at" { return @tr("Swap around"); }
+        if key == "max" { return @tr("Maximum characters"); }
+        if key == "at_word" { return @tr("Cut between words"); }
+        if key == "ellipsis" { return @tr("End shortened names with …"); }
         if key == "pattern" { return @tr("Template"); }
         if key == "scope" { return @tr("Applies to"); }
         if key == "find" { return @tr("Find"); }

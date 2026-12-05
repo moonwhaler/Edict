@@ -14,6 +14,7 @@ use edict_engine::companions::Role;
 use edict_engine::fs::{CachedFs, Fs, RealFs};
 use edict_engine::metadata::MetaSource;
 use edict_engine::names::NameRules;
+use edict_engine::pipeline::{Trace, trace_item};
 use edict_engine::plan::{Action, ConflictPolicy, Plan, build_with_policy_cancellable};
 use edict_engine::recipe::{ParamKind, Phase, Recipe};
 use edict_engine::scan::{KindFilter, ScanOptions, scan_cancellable};
@@ -45,6 +46,33 @@ pub struct Job {
     pub removed: Arc<HashSet<PathBuf>>,
     /// Scan again even if inputs and filter did not change (e.g. after a run).
     pub rescan: bool,
+    /// The file the step editor's result line follows (the first row if none).
+    pub focus: Option<PathBuf>,
+}
+
+/// One file traced through the steps, for the step editor's result line.
+#[derive(Debug, Clone)]
+pub struct TraceResult {
+    pub generation: u64,
+    pub trace: Option<Trace>,
+}
+
+enum Msg {
+    Job(Box<Job>),
+    /// Trace one file of the last preview again (the selection changed).
+    Trace {
+        generation: u64,
+        path: PathBuf,
+    },
+}
+
+/// What a trace request needs from the last preview.
+struct Last {
+    generation: u64,
+    items: Arc<Vec<Item>>,
+    recipe: Arc<Recipe>,
+    batch: Batch,
+    eval: edict_engine::pipeline::Evaluation,
 }
 
 /// A finished preview. `rows` follow batch order.
@@ -68,6 +96,8 @@ pub struct Preview {
     pub dest: Option<PathBuf>,
     /// `[output] to` could not be resolved (e.g. a parameter has no value).
     pub output_error: Option<String>,
+    /// The focused file through every step.
+    pub trace: Option<Trace>,
 }
 
 /// Progress of a long preview stage (reading metadata).
@@ -79,7 +109,7 @@ pub struct Progress {
 }
 
 pub struct Worker {
-    tx: Sender<Job>,
+    tx: Sender<Msg>,
     cancel: Arc<AtomicBool>,
     pub fs: Arc<CachedFs>,
     pub meta: Arc<MetaCache>,
@@ -88,21 +118,22 @@ pub struct Worker {
 impl Worker {
     #[cfg(test)]
     pub fn spawn(on_result: impl Fn(Preview) + Send + 'static) -> Self {
-        Self::spawn_with_progress(on_result, |_| {})
+        Self::spawn_with_progress(on_result, |_| {}, |_| {})
     }
 
     pub fn spawn_with_progress(
         on_result: impl Fn(Preview) + Send + 'static,
         on_progress: impl Fn(Progress) + Send + Sync + 'static,
+        on_trace: impl Fn(TraceResult) + Send + 'static,
     ) -> Self {
-        let (tx, rx) = channel::<Job>();
+        let (tx, rx) = channel::<Msg>();
         let cancel = Arc::new(AtomicBool::new(false));
         let fs = Arc::new(CachedFs::new(Arc::new(RealFs)));
         let meta = Arc::new(MetaCache::new(fs.clone()));
         let (c, f, m) = (cancel.clone(), fs.clone(), meta.clone());
         std::thread::Builder::new()
             .name("preview".into())
-            .spawn(move || run(rx, c, f, m, on_result, on_progress))
+            .spawn(move || run(rx, c, f, m, on_result, on_progress, on_trace))
             .expect("spawn preview thread");
         Self { tx, cancel, fs, meta }
     }
@@ -110,7 +141,12 @@ impl Worker {
     /// Queues a job; the job in progress stops at its next check.
     pub fn submit(&self, job: Job) {
         self.cancel.store(true, Ordering::SeqCst);
-        let _ = self.tx.send(job);
+        let _ = self.tx.send(Msg::Job(Box::new(job)));
+    }
+
+    /// Traces `path` through the steps of the last preview (cheap: one file).
+    pub fn trace(&self, generation: u64, path: PathBuf) {
+        let _ = self.tx.send(Msg::Trace { generation, path });
     }
 
     /// Stops the job in progress (e.g. a long metadata read) without a new one.
@@ -168,21 +204,36 @@ struct ScanCache {
 }
 
 fn run(
-    rx: Receiver<Job>,
+    rx: Receiver<Msg>,
     cancel: Arc<AtomicBool>,
     fs: Arc<CachedFs>,
     meta: Arc<MetaCache>,
     on_result: impl Fn(Preview),
     on_progress: impl Fn(Progress) + Sync,
+    on_trace: impl Fn(TraceResult),
 ) {
+    let mut last_eval: Option<Last> = None;
     let mut cache = ScanCache { key: None, generation: 0, items: Arc::new(Vec::new()), hidden_skipped: 0, errors: 0 };
     let mut prep =
         PrepCache { key: None, items: Arc::new(Vec::new()), not_matching: 0, when_dropped: 0, discovered: 0 };
     let timing = std::env::var_os("EDICT_DEBUG_TIMING").is_some();
-    while let Ok(mut job) = rx.recv() {
+    while let Ok(msg) = rx.recv() {
+        let mut job = match msg {
+            Msg::Job(job) => *job,
+            Msg::Trace { generation, path } => {
+                if let Some(l) = last_eval.as_ref().filter(|l| l.generation == generation) {
+                    let trace = trace_item(&l.items, &l.eval, &l.recipe, &l.batch, &path);
+                    on_trace(TraceResult { generation, trace });
+                }
+                continue;
+            }
+        };
         let started = std::time::Instant::now();
         while let Ok(newer) = rx.try_recv() {
-            job = newer;
+            match newer {
+                Msg::Job(newer) => job = *newer,
+                Msg::Trace { path, .. } => job.focus = Some(path),
+            }
         }
         cancel.store(false, Ordering::SeqCst);
 
@@ -269,7 +320,10 @@ fn run(
         let Some(eval) = edict_engine::pipeline::evaluate_cancellable(&items, &job.recipe, &batch, &cancel) else {
             continue;
         };
-        let mut cands = eval.candidates;
+        let mut eval = eval;
+        let focus = job.focus.clone().or_else(|| eval.order.first().map(|&i| items[i].path.clone()));
+        let trace = focus.and_then(|f| trace_item(&items, &eval, &job.recipe, &batch, &f));
+        let mut cands = std::mem::take(&mut eval.candidates);
         // An excluded primary takes its companions along.
         let mut excluded: Vec<bool> = eval.order.iter().map(|&i| job.excluded.contains(&items[i].path)).collect();
         for i in 0..cands.len() {
@@ -305,7 +359,12 @@ fn run(
                 started.elapsed().as_secs_f64() * 1e3
             );
         }
+        let action = batch.output.action;
+        let dest = batch.output.dest.clone();
+        last_eval =
+            Some(Last { generation: job.generation, items: items.clone(), recipe: job.recipe.clone(), batch, eval });
         on_result(Preview {
+            trace,
             generation: job.generation,
             plan,
             excluded,
@@ -316,8 +375,8 @@ fn run(
             when_dropped: prep.when_dropped,
             discovered: prep.discovered,
             roles,
-            action: batch.output.action,
-            dest: batch.output.dest.clone(),
+            action,
+            dest,
             output_error,
         });
     }
@@ -343,7 +402,44 @@ mod tests {
             excluded: Arc::new(HashSet::new()),
             removed: Arc::new(HashSet::new()),
             rescan: false,
+            focus: None,
         }
+    }
+
+    #[test]
+    fn traces_the_focused_file_and_follows_the_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in ["a.txt", "b.txt"] {
+            std::fs::write(dir.path().join(n), "x").unwrap();
+        }
+        let (tx, rx) = channel();
+        let (ttx, trx) = channel();
+        let w = Worker::spawn_with_progress(
+            move |p| {
+                let _ = tx.send(p);
+            },
+            |_| {},
+            move |t| {
+                let _ = ttx.send(t);
+            },
+        );
+        let r = "schema = 1\nname = \"x\"\n[[step]]\ntype = \"case\"\nmode = \"upper\"\n[[step]]\ntype = \"number\"\n";
+        w.submit(job(dir.path(), r, 1));
+        let p = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let t = p.trace.unwrap();
+        assert_eq!(t.before, "a.txt", "no selection: the first row");
+        let after: Vec<_> = t.steps.iter().map(|s| s.state.clone()).collect();
+        use edict_engine::pipeline::TraceState;
+        assert_eq!(after, [TraceState::Done("A.txt".into()), TraceState::Done("1 A.txt".into())]);
+
+        w.trace(1, dir.path().join("b.txt"));
+        let t = trx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(t.generation, 1);
+        let t = t.trace.unwrap();
+        assert_eq!(t.steps[1].state, TraceState::Done("2 B.txt".into()));
+        // An outdated request is ignored.
+        w.trace(0, dir.path().join("b.txt"));
+        assert!(trx.recv_timeout(Duration::from_millis(300)).is_err());
     }
 
     #[test]
@@ -418,6 +514,7 @@ mod tests {
             move |p| {
                 let _ = ptx.send(p);
             },
+            |_| {},
         );
         let r = format!(
             "schema = 1\nname = \"x\"\n[companions]\n[filter]\nextensions = [\"jpg\"]\n[output]\nmode = \"copy\"\nto = {:?}\n[[step]]\ntype = \"template\"\npattern = \"Trip {{n}} {{hash.crc32}}\"\n",

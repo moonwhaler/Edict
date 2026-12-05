@@ -76,6 +76,102 @@ const CLEAN: &[Spec] = &[
     WHEN,
 ];
 const CLEAR: &[Spec] = &[WHEN];
+const PLACES: &[&str] = &["start", "end", "replace"];
+const DATE_SOURCES: &[&str] = &["taken", "modified", "created"];
+/// Date format presets; "custom" reveals a text field.
+pub const DATE_FORMATS: &[&str] = &["%Y-%m-%d", "%Y%m%d", "%d.%m.%Y", "%Y-%m-%d %H.%M.%S", "%Y-%m", "%Y", "custom"];
+/// The info step's fields (same order as the engine's table, checked by a test).
+pub const INFO_KEYS: &[&str] = &[
+    "artist",
+    "albumartist",
+    "title",
+    "album",
+    "track",
+    "disc",
+    "year",
+    "genre",
+    "composer",
+    "camera_make",
+    "camera_model",
+    "lens",
+    "iso",
+    "resolution",
+    "parent",
+    "original_name",
+];
+const FOLDER_BY: &[&str] = &[
+    "year_slash_day",
+    "day",
+    "year",
+    "year_month",
+    "year_slash_month",
+    "artist_album",
+    "albumartist_album",
+    "extension",
+    "camera",
+    "first_letter",
+];
+/// Separators of the guided steps; a value outside the list shows as is.
+const SEPARATORS: &[&str] = &[" ", " - ", "_", "-", ".", ", ", ""];
+const NUMBER: &[Spec] = &[
+    f("start", Kind::Number),
+    f("increment", Kind::Number),
+    c("digits", &["auto", "1", "2", "3", "4", "5", "0"]),
+    c("position", PLACES),
+    c("separator", SEPARATORS),
+    c("style", &["decimal", "alpha", "alpha_upper", "roman", "roman_upper"]),
+    c("reset", &["batch", "folder"]),
+    WHEN,
+];
+const DATE: &[Spec] = &[
+    c("source", DATE_SOURCES),
+    f("fallback", Kind::Switch),
+    c("format", DATE_FORMATS),
+    f("custom_format", Kind::Text),
+    c("position", PLACES),
+    c("separator", SEPARATORS),
+    WHEN,
+];
+const INFO: &[Spec] = &[
+    c("field", INFO_KEYS),
+    c("position", PLACES),
+    c("separator", SEPARATORS),
+    c("if_missing", &["problem", "skip", "text"]),
+    f("missing_text", Kind::Text),
+    WHEN,
+];
+const FOLDERS: &[Spec] = &[
+    c("by", FOLDER_BY),
+    c("source", DATE_SOURCES),
+    f("fallback", Kind::Switch),
+    f("missing_folder", Kind::Text),
+    WHEN,
+];
+const PAD_NUMBERS: &[Spec] = &[f("digits", Kind::Number), c("which", &["all", "first", "last"]), WHEN];
+const SWAP: &[Spec] = &[f("separator", Kind::Text), c("at", &["first", "last"]), WHEN];
+const SHORTEN: &[Spec] = &[f("max", Kind::Number), f("at_word", Kind::Switch), f("ellipsis", Kind::Switch), WHEN];
+const SET: &[Spec] = &[f("text", Kind::Template), WHEN];
+
+/// The steps library: (group, kind) in menu order.
+pub const LIBRARY: &[(&str, &str)] = &[
+    ("text", "replace"),
+    ("text", "insert"),
+    ("text", "remove"),
+    ("text", "case"),
+    ("text", "swap"),
+    ("text", "shorten"),
+    ("text", "set"),
+    ("numbers", "number"),
+    ("numbers", "date"),
+    ("numbers", "pad_numbers"),
+    ("media", "info"),
+    ("folders", "folders"),
+    ("cleanup", "clean"),
+    ("cleanup", "sanitize"),
+    ("cleanup", "extension"),
+    ("cleanup", "clear"),
+    ("advanced", "template"),
+];
 
 pub fn specs(kind: &str) -> &'static [Spec] {
     match kind {
@@ -88,13 +184,21 @@ pub fn specs(kind: &str) -> &'static [Spec] {
         "sanitize" => SANITIZE,
         "clean" => CLEAN,
         "clear" => CLEAR,
+        "number" => NUMBER,
+        "date" => DATE,
+        "info" => INFO,
+        "folders" => FOLDERS,
+        "pad_numbers" => PAD_NUMBERS,
+        "swap" => SWAP,
+        "shorten" => SHORTEN,
+        "set" => SET,
         _ => &[],
     }
 }
 
 /// Defaults that differ from "absent" (switches whose serde default is true).
 fn default_true(key: &str) -> bool {
-    matches!(key, "case_sensitive" | "enabled" | "square" | "curly")
+    matches!(key, "case_sensitive" | "enabled" | "square" | "curly" | "fallback" | "at_word")
 }
 
 pub fn kind_of(step: &StepConfig) -> &'static str {
@@ -108,6 +212,14 @@ pub fn kind_of(step: &StepConfig) -> &'static str {
         StepConfig::Sanitize(_) => "sanitize",
         StepConfig::Clean(_) => "clean",
         StepConfig::Clear(_) => "clear",
+        StepConfig::Number(_) => "number",
+        StepConfig::Date(_) => "date",
+        StepConfig::Info(_) => "info",
+        StepConfig::Folders(_) => "folders",
+        StepConfig::PadNumbers(_) => "pad_numbers",
+        StepConfig::Swap(_) => "swap",
+        StepConfig::Shorten(_) => "shorten",
+        StepConfig::Set(_) => "set",
         StepConfig::Unknown => "unknown",
     }
 }
@@ -130,6 +242,9 @@ pub struct FieldView {
     pub current: usize,
     pub spans: Vec<(String, i32)>,
     pub error: String,
+    /// Not relevant for the current settings (e.g. the custom date format
+    /// while a preset is chosen).
+    pub hidden: bool,
 }
 
 /// Literal (0), expression (1) and error (2) spans of a template, using the
@@ -244,8 +359,12 @@ pub fn fields(recipe: &Recipe, index: usize) -> Vec<FieldView> {
     specs(kind_of(step))
         .iter()
         .map(|spec| {
-            let raw = t.get(spec.key);
+            let raw = t.get(if spec.key == "custom_format" { "format" } else { spec.key });
             let value = match raw {
+                _ if spec.key == "format" => {
+                    let v = raw.and_then(|v| v.as_str()).unwrap_or("%Y-%m-%d");
+                    if DATE_FORMATS.contains(&v) { v.to_owned() } else { "custom".to_owned() }
+                }
                 _ if spec.key == "map" => map_text(raw),
                 _ if spec.key == "classes" => list_text(raw),
                 Some(toml::Value::String(s)) => s.clone(),
@@ -257,9 +376,21 @@ pub fn fields(recipe: &Recipe, index: usize) -> Vec<FieldView> {
                 Some(toml::Value::Boolean(b)) => *b,
                 _ => default_true(spec.key),
             };
-            let current = spec.choices.iter().position(|c| *c == value).unwrap_or(0);
-            let error =
-                issues.iter().filter(|i| i.field == spec.key).map(|i| i.message.clone()).collect::<Vec<_>>().join("; ");
+            // A value the list doesn't offer (written by hand) shows as is.
+            let current =
+                spec.choices.iter().position(|c| *c == value).unwrap_or(if value.is_empty() { 0 } else { usize::MAX });
+            // A custom date format's problems show under its text field.
+            let issue_key = match spec.key {
+                "custom_format" => "format",
+                "format" if value == "custom" => "",
+                k => k,
+            };
+            let error = issues
+                .iter()
+                .filter(|i| i.field == issue_key)
+                .map(|i| i.message.clone())
+                .collect::<Vec<_>>()
+                .join("; ");
             let spans = match spec.kind {
                 Kind::Template => spans(&value),
                 Kind::Condition => cond_spans(&value),
@@ -276,9 +407,37 @@ pub fn fields(recipe: &Recipe, index: usize) -> Vec<FieldView> {
             } else {
                 error
             };
-            FieldView { key: spec.key, kind: spec.kind, value, checked, choices: spec.choices, current, spans, error }
+            let hidden = hidden_field(kind_of(step), spec.key, &t);
+            FieldView {
+                key: spec.key,
+                kind: spec.kind,
+                value,
+                checked,
+                choices: spec.choices,
+                current,
+                spans,
+                error,
+                hidden,
+            }
         })
         .collect()
+}
+
+/// Settings that only matter for some choices of another setting.
+fn hidden_field(kind: &str, key: &str, t: &toml::Table) -> bool {
+    let s = |k: &str, default: &str| t.get(k).and_then(|v| v.as_str()).unwrap_or(default).to_owned();
+    match (kind, key) {
+        ("date", "custom_format") => DATE_FORMATS.contains(&s("format", "%Y-%m-%d").as_str()),
+        ("date", "fallback") => s("source", "taken") == "modified",
+        ("info", "missing_text") => s("if_missing", "problem") != "text",
+        ("folders", "source" | "fallback") => {
+            !matches!(
+                s("by", "year_slash_day").as_str(),
+                "year" | "year_month" | "year_slash_month" | "day" | "year_slash_day"
+            ) || (key == "fallback" && s("source", "taken") == "modified")
+        }
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -303,9 +462,20 @@ pub fn apply(recipe: &mut Recipe, index: usize, key: &str, edit: Edit) -> Result
             let v = spec.choices.get(i).ok_or("invalid choice")?;
             if *v == "keep" {
                 t.remove(key);
+            } else if key == "format" && *v == "custom" {
+                // Keep a custom format; from a preset start with one to edit.
+                let cur = t.get("format").and_then(|v| v.as_str()).unwrap_or("%Y-%m-%d");
+                if DATE_FORMATS.contains(&cur) {
+                    t.insert(key.into(), toml::Value::String("%d %B %Y".into()));
+                }
+            } else if let Ok(n) = v.parse::<i64>() {
+                t.insert(key.into(), toml::Value::Integer(n));
             } else {
                 t.insert(key.into(), toml::Value::String((*v).to_owned()));
             }
+        }
+        (Kind::Text, Edit::Text(s)) if key == "custom_format" => {
+            t.insert("format".into(), toml::Value::String(s));
         }
         (Kind::Number, Edit::Text(s)) => {
             let s = s.trim();
@@ -396,6 +566,14 @@ pub fn new_step(kind: &str) -> Option<StepConfig> {
         "sanitize" => "target = \"portable\"",
         "clean" => "square = true\ncurly = true\nseparators = \"_\"",
         "clear" => "",
+        "number" => "digits = \"auto\"\nposition = \"start\"",
+        "date" => "source = \"taken\"\nformat = \"%Y-%m-%d\"\nposition = \"start\"",
+        "info" => "field = \"artist\"\nposition = \"end\"",
+        "folders" => "by = \"year_slash_day\"",
+        "pad_numbers" => "digits = 2",
+        "swap" => "separator = \" - \"",
+        "shorten" => "max = 64",
+        "set" => "text = \"\"",
         _ => return None,
     };
     toml::from_str(&format!("type = \"{kind}\"\n{body}")).ok()
@@ -405,13 +583,11 @@ pub fn new_step(kind: &str) -> Option<StepConfig> {
 pub fn quick_action(id: &str) -> Vec<StepConfig> {
     let parse = |s: &str| toml::from_str::<StepConfig>(s).ok();
     let steps: Vec<Option<StepConfig>> = match id {
-        "number" => vec![parse("type = \"template\"\npattern = \"{n:auto} - {stem}\"")],
+        "number" => vec![parse("type = \"number\"\ndigits = \"auto\"\nseparator = \" - \"")],
         "replace" => vec![parse("type = \"replace\"\nfind = \"_\"\nreplace = \" \"")],
         "case" => vec![parse("type = \"case\"\nmode = \"title\"")],
-        "date" => vec![parse("type = \"template\"\npattern = \"{modified:%Y-%m-%d} {stem}\"")],
-        "photos" => vec![parse(
-            "type = \"template\"\nscope = \"path\"\npattern = \"{media.date ?? modified:%Y}/{media.date ?? modified:%Y-%m-%d}/{stem}\"",
-        )],
+        "date" => vec![parse("type = \"date\"\nsource = \"modified\"")],
+        "photos" => vec![parse("type = \"folders\"\nby = \"year_slash_day\"")],
         "music" => vec![parse(
             "type = \"template\"\nscope = \"path\"\npattern = \"{audio.albumartist ?? audio.artist ?? 'Unknown Artist'}/{audio.album ?? 'Unknown Album'}/{audio.track ?? n:02} {audio.title ?? stem}\"",
         )],
@@ -431,7 +607,22 @@ pub fn quick_action_companions(id: &str) -> bool {
 }
 
 /// One-line summary of a step for its card. `label` translates choice values.
-pub fn summary(step: &StepConfig, label: &dyn Fn(&str) -> String) -> String {
+/// `label(key, value)` translates a choice; `key` is empty for the shared labels.
+pub fn summary(step: &StepConfig, label: &dyn Fn(&str, &str) -> String) -> String {
+    let label_of = |v: &str| label("", v);
+    summary_with(step, &label_of, label)
+}
+
+fn sample_date() -> Option<jiff::ZonedDateTime> {
+    jiff::civil::date(2024, 7, 15).at(14, 30, 5, 0).in_tz("UTC").ok()
+}
+
+/// A date format shown with an example date.
+pub fn format_example(fmt: &str) -> String {
+    sample_date().and_then(|z| jiff::fmt::strtime::format(fmt.as_bytes(), &z).ok()).unwrap_or_else(|| fmt.to_owned())
+}
+
+fn summary_with(step: &StepConfig, label: &dyn Fn(&str) -> String, keyed: &dyn Fn(&str, &str) -> String) -> String {
     let q = |s: &str| format!("“{s}”");
     match step {
         StepConfig::Template(s) => s.pattern.clone(),
@@ -507,8 +698,50 @@ pub fn summary(step: &StepConfig, label: &dyn Fn(&str) -> String) -> String {
         }
         // The title says it all ("Clear name").
         StepConfig::Clear(_) => String::new(),
+        StepConfig::Number(s) => {
+            use edict_engine::counter::Pad;
+            let def = s.counter_def();
+            let width = match s.digits {
+                Pad::Width(w) => w,
+                Pad::None | Pad::Auto => 0,
+            };
+            let show = |n: i64| match def.render(n) {
+                edict_engine::value::Value::Int(i) => format!("{i:0width$}"),
+                v => v.to_string(),
+            };
+            format!("{}, {}, … · {}", show(s.start), show(s.start + s.increment), keyed("position", place(s.position)))
+        }
+        StepConfig::Date(s) => {
+            format!("{} · {}", keyed("source", source(s.source)), format_example(&s.format))
+        }
+        StepConfig::Info(s) => format!("+ {}", keyed("field", &s.field)),
+        StepConfig::Folders(s) => keyed("by", &toml_name(&s.by)),
+        StepConfig::PadNumbers(s) => format!("1 → {:0w$}", 1, w = s.digits.min(12)),
+        StepConfig::Swap(s) => format!("A{0}B → B{0}A", s.separator),
+        StepConfig::Shorten(s) => format!("≤ {}", s.max),
+        StepConfig::Set(s) => format!("“{}”", s.text),
         StepConfig::Unknown => String::new(),
     }
+}
+
+fn place(p: edict_engine::steps::Place) -> &'static str {
+    match p {
+        edict_engine::steps::Place::Start => "start",
+        edict_engine::steps::Place::End => "end",
+        edict_engine::steps::Place::Replace => "replace",
+    }
+}
+
+fn source(s: edict_engine::steps::DateSource) -> &'static str {
+    match s {
+        edict_engine::steps::DateSource::Taken => "taken",
+        edict_engine::steps::DateSource::Modified => "modified",
+        edict_engine::steps::DateSource::Created => "created",
+    }
+}
+
+fn toml_name<T: serde::Serialize>(v: &T) -> String {
+    toml::Value::try_from(v).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
 }
 
 const ORDER_KEYS: &[&str] = &["added", "name", "modified", "created", "size"];
@@ -523,6 +756,7 @@ pub fn options(recipe: &Recipe) -> Vec<FieldView> {
     };
     let view =
         |key: &'static str, kind: Kind, value: String, checked: bool, choices: &'static [&'static str]| FieldView {
+            hidden: false,
             key,
             kind,
             current: choices.iter().position(|c| *c == value).unwrap_or(0),
@@ -841,6 +1075,67 @@ mod tests {
     }
 
     #[test]
+    fn guided_step_editors() {
+        let mut r = recipe("[[step]]\ntype = \"date\"\n");
+        let keys = |r: &Recipe| fields(r, 0).into_iter().filter(|f| !f.hidden).map(|f| f.key).collect::<Vec<_>>();
+        assert!(!keys(&r).contains(&"custom_format"));
+        let custom = DATE_FORMATS.iter().position(|f| *f == "custom").unwrap();
+        apply(&mut r, 0, "format", Edit::Choice(custom)).unwrap();
+        assert!(keys(&r).contains(&"custom_format"));
+        apply(&mut r, 0, "custom_format", Edit::Text("%Y_%m".into())).unwrap();
+        let f = fields(&r, 0);
+        assert_eq!(f.iter().find(|f| f.key == "format").unwrap().value, "custom");
+        assert_eq!(f.iter().find(|f| f.key == "custom_format").unwrap().value, "%Y_%m");
+        apply(&mut r, 0, "custom_format", Edit::Text("%Y}".into())).unwrap();
+        let f = fields(&r, 0);
+        assert!(!f.iter().find(|f| f.key == "custom_format").unwrap().error.is_empty());
+        assert!(f.iter().find(|f| f.key == "format").unwrap().error.is_empty());
+        apply(&mut r, 0, "source", Edit::Choice(1)).unwrap();
+        assert!(!keys(&r).contains(&"fallback"), "no fallback for the modified date");
+
+        // Number: digits are numbers in the recipe, "auto" stays text.
+        let mut r = recipe("[[step]]\ntype = \"number\"\n");
+        let three = NUMBER.iter().find(|s| s.key == "digits").unwrap().choices.iter().position(|c| *c == "3").unwrap();
+        apply(&mut r, 0, "digits", Edit::Choice(three)).unwrap();
+        let text = edict_engine::recipe::save("", &r).unwrap();
+        assert!(text.contains("digits = 3"), "{text}");
+        assert_eq!(fields(&r, 0).iter().find(|f| f.key == "digits").unwrap().value, "3");
+
+        // Info: the fallback text only shows when chosen.
+        let mut r = recipe("[[step]]\ntype = \"info\"\n");
+        assert!(!keys(&r).contains(&"missing_text"));
+        apply(&mut r, 0, "if_missing", Edit::Choice(2)).unwrap();
+        assert!(keys(&r).contains(&"missing_text"));
+
+        // Folders: date settings only for date sorting.
+        let mut r = recipe("[[step]]\ntype = \"folders\"\nby = \"camera\"\n");
+        assert!(!keys(&r).contains(&"source"));
+        apply(&mut r, 0, "by", Edit::Choice(0)).unwrap();
+        assert!(keys(&r).contains(&"source"));
+
+        // Summaries read well.
+        let label = |k: &str, v: &str| format!("{k}:{v}");
+        let s = |toml: &str| summary(&recipe(toml).steps[0], &label);
+        assert_eq!(s("[[step]]\ntype = \"number\"\ndigits = 3\n"), "001, 002, … · position:start");
+        assert_eq!(s("[[step]]\ntype = \"date\"\n"), "source:taken · 2024-07-15");
+        assert_eq!(s("[[step]]\ntype = \"info\"\nfield = \"album\"\n"), "+ field:album");
+        assert_eq!(s("[[step]]\ntype = \"folders\"\n"), "by:year_slash_day");
+        assert_eq!(s("[[step]]\ntype = \"pad_numbers\"\ndigits = 3\n"), "1 → 001");
+        assert_eq!(
+            s("[[step]]\ntype = \"number\"\nstyle = \"roman_upper\"\nstart = 3\n"),
+            "III, IV, … · position:start"
+        );
+    }
+
+    #[test]
+    fn insert_token_takes_formats() {
+        let mut r = recipe("[[step]]\ntype = \"template\"\npattern = \"{stem} \"\n");
+        insert_token(&mut r, 0, "pattern", "modified:%Y-%m-%d").unwrap();
+        assert_eq!(fields(&r, 0)[0].value, "{stem} {modified:%Y-%m-%d}");
+        assert!(fields(&r, 0)[0].error.is_empty());
+    }
+
+    #[test]
     fn drag_and_drop_moves() {
         let mut v = vec!['a', 'b', 'c', 'd'];
         assert_eq!(move_to(&mut v, 0, 3), Some(2));
@@ -866,9 +1161,25 @@ mod tests {
 
     #[test]
     fn new_steps_and_quick_actions_are_valid() {
-        for k in ["template", "replace", "case", "insert", "remove", "clean", "clear", "extension", "sanitize"] {
-            assert!(new_step(k).is_some(), "{k}");
+        // Every library entry makes a valid step, once each, and every kind with
+        // an editor is in the library.
+        let mut seen = std::collections::HashSet::new();
+        for (_, k) in LIBRARY {
+            assert!(seen.insert(*k), "{k} listed twice");
+            let step = new_step(k).unwrap_or_else(|| panic!("{k}"));
+            assert_eq!(kind_of(&step), *k);
+            assert!(!specs(k).is_empty() || *k == "clear", "{k} has no editor");
+            let mut r = recipe("");
+            r.steps = vec![step];
+            let text = edict_engine::recipe::save("", &r).unwrap();
+            let l = parse(&text).unwrap();
+            // A new "set" step has no text yet; everything else runs as added.
+            if *k != "set" && *k != "replace" && *k != "insert" {
+                assert!(l.runnable(), "{k}: {:?}", l.issues);
+            }
         }
+        let keys: Vec<&str> = edict_engine::steps::INFO_FIELDS.iter().map(|(k, _)| *k).collect();
+        assert_eq!(keys, INFO_KEYS, "info fields match the engine");
         for q in ["number", "replace", "case", "date", "photos", "music", "clean", "hash"] {
             let steps = quick_action(q);
             assert!(!steps.is_empty(), "{q}");
