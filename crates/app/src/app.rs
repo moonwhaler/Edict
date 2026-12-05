@@ -81,17 +81,7 @@ impl State {
 }
 
 fn empty_recipe(name: &str) -> Recipe {
-    Recipe {
-        schema: recipe::SCHEMA,
-        name: name.to_owned(),
-        description: None,
-        tags: Vec::new(),
-        filter: Default::default(),
-        params: Vec::new(),
-        counters: Vec::new(),
-        order: Default::default(),
-        steps: Vec::new(),
-    }
+    Recipe::new(name)
 }
 
 fn policy(i: i32) -> ConflictPolicy {
@@ -226,7 +216,7 @@ impl Ctx {
         ui.set_count_unchanged(c.unchanged as i32);
         let st = self.st.borrow();
         ui.set_has_items(!st.inputs.paths.is_empty());
-        let runnable = recipe_runnable(&st.recipe);
+        let runnable = recipe_runnable(&st.recipe, st.source.as_deref());
         let clean = self.model.latest().is_some_and(|p| p.plan.is_clean() && !p.plan.ops.is_empty());
         ui.set_can_rename(runnable && clean && st.run.is_none());
     }
@@ -287,7 +277,8 @@ impl Ctx {
             })
             .collect();
         ui.set_params(ModelRc::new(VecModel::from(params)));
-        let issues: Vec<SharedString> = recipe_issues(&st.recipe).into_iter().map(Into::into).collect();
+        let issues: Vec<SharedString> =
+            recipe_issues(&st.recipe, recipe_base(st.source.as_deref())).into_iter().map(Into::into).collect();
         ui.set_issues(ModelRc::new(VecModel::from(issues)));
         ui.set_recipe_name(st.recipe.name.clone().into());
         ui.set_dirty(st.dirty);
@@ -305,7 +296,7 @@ impl Ctx {
     fn refresh_tokens(&self) {
         let Some(ui) = self.ui() else { return };
         let path = self.model.selection().into_iter().next().or_else(|| self.model.source(0));
-        let chips = path.map(|p| token_chips(&p)).unwrap_or_default();
+        let chips = path.map(|p| token_chips(&p, &*self.worker.meta)).unwrap_or_default();
         ui.set_tokens(ModelRc::new(VecModel::from(chips)));
     }
 
@@ -485,7 +476,11 @@ impl Ctx {
                         (_, EndStatus::RolledBack) => strings.invoke_rolled_back(),
                         (_, EndStatus::Partial) => strings.invoke_partial(o.done as i32, o.skipped as i32),
                         (RunKind::Undo, _) => strings.invoke_undone(o.done as i32),
-                        (RunKind::Run, _) => strings.invoke_renamed(o.done as i32),
+                        (RunKind::Run, _) => match self.model.latest().map(|p| p.action) {
+                            Some(edict_engine::plan::Action::Copy) => strings.invoke_copied(o.done as i32),
+                            Some(edict_engine::plan::Action::MoveTo) => strings.invoke_moved(o.done as i32),
+                            _ => strings.invoke_renamed(o.done as i32),
+                        },
                     }
                 };
                 let undo = self.st.borrow().last_run.is_some() && o.kind == RunKind::Run;
@@ -556,36 +551,49 @@ fn to_field(f: FieldView) -> Field {
 }
 
 /// Token values of one file, for the token chips in template editors.
-fn token_chips(path: &Path) -> Vec<TokenChip> {
+/// Metadata tokens appear only when the file has a value for them; hash
+/// tokens are listed without a value (computing one reads the whole file).
+fn token_chips(path: &Path, meta: &dyn edict_engine::metadata::MetaSource) -> Vec<TokenChip> {
+    use edict_engine::metadata::Family;
     use edict_engine::tokens::{ItemTokens, TOKENS};
     use edict_engine::value::Value;
     let kind = if path.is_dir() { edict_engine::ItemKind::Dir } else { edict_engine::ItemKind::File };
     let root = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let item = edict_engine::Item::new(path.to_path_buf(), root, kind);
     let fs = edict_engine::fs::RealFs;
-    let tokens = ItemTokens::new(&item, &fs);
+    let tokens = ItemTokens::new(&item, &fs).with_meta(Some(meta));
     let tz = jiff::tz::TimeZone::system();
     TOKENS
         .iter()
         .filter(|t| !matches!(t.name, "dir" | "path" | "depth"))
-        .map(|t| {
+        .filter_map(|t| {
+            if matches!(t.family, Family::Hash(_)) {
+                return Some(TokenChip { name: t.name.into(), value: SharedString::new() });
+            }
             let value = match tokens.resolve(t.name, None, &tz) {
+                Value::Missing if t.family != Family::File => return None,
                 Value::Missing => String::new(),
                 Value::DateTime(z) => z.strftime("%Y-%m-%d %H:%M").to_string(),
                 v => v.to_string(),
             };
-            TokenChip { name: t.name.into(), value: value.into() }
+            Some(TokenChip { name: t.name.into(), value: value.into() })
         })
         .collect()
 }
 
-fn recipe_runnable(r: &Recipe) -> bool {
-    recipe_issues(r).is_empty()
+fn recipe_runnable(r: &Recipe, source: Option<&str>) -> bool {
+    recipe_issues(r, recipe_base(source)).is_empty()
+}
+
+/// The folder of a recipe file (lookup files are relative to it); none for
+/// starters and unsaved recipes.
+fn recipe_base(source: Option<&str>) -> Option<&Path> {
+    source.filter(|s| !s.starts_with("starter:")).and_then(|s| Path::new(s).parent())
 }
 
 /// Blocking problems of the recipe as edited (same checks as loading a file).
-fn recipe_issues(r: &Recipe) -> Vec<String> {
-    match recipe::save("", r).map(|t| recipe::parse(&t)) {
+fn recipe_issues(r: &Recipe, base: Option<&Path>) -> Vec<String> {
+    match recipe::save("", r).map(|t| recipe::parse_with_base(&t, base)) {
         Ok(Ok(l)) => {
             l.issues.into_iter().filter(|i| i.blocks_run).map(|i| format!("{}: {}", i.path, i.message)).collect()
         }
@@ -598,12 +606,13 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
     let settings = dirs.as_ref().map(persist::load_settings).unwrap_or_default();
     let (ws, missing) = dirs.as_ref().map(persist::load_workspace).unwrap_or_default();
     let untitled = ui.global::<Strings>().invoke_untitled().to_string();
-    let (recipe, source, original, dirty) = match recipe::parse(&ws.recipe_text) {
-        Ok(l) if !ws.recipe_text.is_empty() => {
-            (l.recipe, ws.recipe_source.clone(), ws.recipe_original.clone(), ws.dirty)
-        }
-        _ => (empty_recipe(&untitled), None, None, false),
-    };
+    let (recipe, source, original, dirty) =
+        match recipe::parse_with_base(&ws.recipe_text, recipe_base(ws.recipe_source.as_deref())) {
+            Ok(l) if !ws.recipe_text.is_empty() => {
+                (l.recipe, ws.recipe_source.clone(), ws.recipe_original.clone(), ws.dirty)
+            }
+            _ => (empty_recipe(&untitled), None, None, false),
+        };
     let mut inputs = ws.inputs.clone();
     if !args.is_empty() {
         inputs.paths = args;
@@ -636,15 +645,26 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
     let model = Rc::new(PreviewModel::default());
     ui.set_rows(ModelRc::from(model.clone()));
     let weak = ui.as_weak();
-    let worker = Rc::new(Worker::spawn(move |p| {
-        let _ = slint::invoke_from_event_loop(move || {
-            PREVIEW_SINK.with(|sink| {
-                if let Some(f) = sink.borrow().as_ref() {
-                    f(p);
-                }
+    let worker = Rc::new(Worker::spawn_with_progress(
+        move |p| {
+            let _ = slint::invoke_from_event_loop(move || {
+                PREVIEW_SINK.with(|sink| {
+                    if let Some(f) = sink.borrow().as_ref() {
+                        f(p);
+                    }
+                });
             });
-        });
-    }));
+        },
+        move |p| {
+            let _ = slint::invoke_from_event_loop(move || {
+                PROGRESS_SINK.with(|sink| {
+                    if let Some(f) = sink.borrow().as_ref() {
+                        f(p);
+                    }
+                });
+            });
+        },
+    ));
     let ctx = Ctx {
         ui: weak.clone(),
         st: st.clone(),
@@ -673,7 +693,22 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
                 if p.scan_errors > 0 {
                     parts.push(s.invoke_unreadable(p.scan_errors as i32).into());
                 }
+                if p.when_dropped > 0 {
+                    parts.push(s.invoke_when_dropped(p.when_dropped as i32).into());
+                }
+                if p.discovered > 0 {
+                    parts.push(s.invoke_companions_found(p.discovered as i32).into());
+                }
+                if let Some(e) = &p.output_error {
+                    parts.push(e.clone());
+                }
                 let note = SharedString::from(parts.join(" · "));
+                ui.set_rename_action(match p.action {
+                    edict_engine::plan::Action::Rename => 0,
+                    edict_engine::plan::Action::MoveTo => 1,
+                    edict_engine::plan::Action::Copy => 2,
+                });
+                ui.set_progress_meta(SharedString::new());
                 c.model.set(Arc::new(p));
                 c.refresh_tokens();
                 ui.set_note(note);
@@ -686,6 +721,23 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
     {
         let c = ctx.clone();
         RUN_SINK.with(|sink| *sink.borrow_mut() = Some(Box::new(move |ev| c.on_run_event(ev))));
+    }
+    {
+        let c = ctx.clone();
+        PROGRESS_SINK.with(|sink| {
+            *sink.borrow_mut() = Some(Box::new(move |p: crate::worker::Progress| {
+                if p.generation != c.st.borrow().generation {
+                    return;
+                }
+                let Some(ui) = c.ui() else { return };
+                let text = if p.done >= p.total {
+                    SharedString::new()
+                } else {
+                    ui.global::<Strings>().invoke_reading_meta(p.done as i32, p.total as i32)
+                };
+                ui.set_progress_meta(text);
+            }));
+        });
     }
 
     // Initial UI state.
@@ -736,6 +788,7 @@ thread_local! {
     // UI-thread receivers for results posted from worker threads (Rc state is not Send).
     static PREVIEW_SINK: Sink<crate::worker::Preview> = const { RefCell::new(None) };
     static RUN_SINK: Sink<Event> = const { RefCell::new(None) };
+    static PROGRESS_SINK: Sink<crate::worker::Progress> = const { RefCell::new(None) };
 }
 
 fn pick_files() -> Vec<PathBuf> {
@@ -903,7 +956,20 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
         ui.on_option_toggled(move |k, v| option(&c, &k, Edit::Switch(v)));
         let c = ctx.clone();
         ui.on_option_chosen(move |k, i| option(&c, &k, Edit::Choice(i.max(0) as usize)));
+        let c = ctx.clone();
+        ui.on_option_pick(move |k| {
+            if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                option(&c, &k, Edit::Text(dir.display().to_string()));
+            }
+        });
     }
+    on!(on_cancel_preview, |c| {
+        c.worker.cancel();
+        if let Some(ui) = c.ui() {
+            ui.set_progress_meta(SharedString::new());
+            ui.set_busy(false);
+        }
+    });
     on!(on_insert_token, |c, key, token| {
         let i = c.st.borrow().selected_step;
         if i >= 0 && recipe_edit::insert_token(&mut c.st.borrow_mut().recipe, i as usize, &key, &token).is_ok() {
@@ -1044,6 +1110,9 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
             let steps = recipe_edit::quick_action(&id);
             let first = st.recipe.steps.len() as i32;
             st.recipe.steps.extend(steps);
+            if recipe_edit::quick_action_companions(&id) && st.recipe.companions.is_none() {
+                st.recipe.companions = Some(Default::default());
+            }
             st.selected_step = first;
         }
         c.recipe_changed();

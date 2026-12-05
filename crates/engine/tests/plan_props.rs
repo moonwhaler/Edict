@@ -305,14 +305,17 @@ fn suffix_policy_resolves_duplicates_in_order() {
 }
 
 #[test]
-fn cross_device_target_is_a_problem() {
+fn cross_device_file_becomes_a_transfer_folder_a_problem() {
     let fs = FakeFs::new(false);
     fs.add_file("/r/a", 1);
+    fs.add_dir("/r/d");
     fs.add_dir("/r/mnt");
     fs.mount("/r/mnt", 7);
-    let plan = common::plan(&fs, &[common::file("/r/a", "/r/mnt/a")]);
+    let plan = common::plan(&fs, &[common::file("/r/a", "/r/mnt/a"), common::cand("/r/d", "/r/mnt/d", ItemKind::Dir)]);
+    assert_eq!(plan.rows[0].status, RowStatus::Ok);
+    assert!(matches!(plan.ops.as_slice(), [Op::Transfer { .. }]), "{:?}", plan.ops);
     assert!(
-        matches!(&plan.rows[0].status, RowStatus::Problems { problems } if problems == &vec![edict_engine::Problem::OtherDevice])
+        matches!(&plan.rows[1].status, RowStatus::Problems { problems } if problems == &vec![edict_engine::Problem::OtherDevice])
     );
 }
 

@@ -2,15 +2,19 @@
 
 A batch rename utility for files and folders, with a desktop app and a
 command line: templates, numbering, live preview, saved recipes, and
-undo for every run.
+undo for every run. Music and photo libraries are first-class: tokens from
+audio tags, EXIF and video headers, content hashes, companion groups (RAW +
+JPG + XMP stay together), conditions, lookup tables, and moving or copying
+into a folder structure.
 
-> Status: in development (M2: desktop app). Not released yet.
+> Status: in development (M3: media). Not released yet.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `crates/engine` | UI-free rename engine: templates, steps, recipes, planner, journal, undo, recovery |
+| `crates/engine` | UI-free rename engine: templates, conditions, steps, recipes, companions, planner, journal, undo, recovery |
+| `crates/meta` | Metadata readers (audio tags, EXIF, video, hashes) with a cache and a parallel prefetch |
 | `crates/cli` | `edict` command-line tool |
 | `crates/app` | `edict-app` desktop app (Slint) |
 | `docs/` | recipe format and the generated template reference |
@@ -34,7 +38,10 @@ Nothing is renamed without an explicit apply. Every run is written to a
 journal before anything changes; renames never replace existing files;
 an interrupted run is detected at the next start and can be finished or
 rolled back; every finished run can be undone (`edict undo` or the
-History panel).
+History panel). File contents are never modified: copies are new files
+(written under a temporary name, then renamed into place), a move to another
+drive deletes the original only after the copy is durable, and undo deletes
+a copy only while it is exactly as it was created.
 
 ## Licence
 

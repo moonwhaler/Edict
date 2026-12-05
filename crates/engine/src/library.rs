@@ -13,8 +13,10 @@ const STARTERS: &[(&str, &str)] = &[
     ("title-case", include_str!("../starters/title-case.toml")),
     ("date-prefix", include_str!("../starters/date-prefix.toml")),
     ("photos-by-day", include_str!("../starters/photos-by-day.toml")),
+    ("music", include_str!("../starters/music.toml")),
     ("clean-up", include_str!("../starters/clean-up.toml")),
     ("extensions", include_str!("../starters/extensions.toml")),
+    ("checksum", include_str!("../starters/checksum.toml")),
 ];
 
 #[derive(Debug, Clone)]
@@ -41,7 +43,8 @@ impl Entry {
 }
 
 fn entry(id: String, path: Option<PathBuf>, text: String) -> Entry {
-    let loaded = recipe::parse(&text).map_err(|e| e.to_string());
+    let base = path.as_deref().and_then(Path::parent);
+    let loaded = recipe::parse_with_base(&text, base).map_err(|e| e.to_string());
     Entry { id, path, text, loaded }
 }
 
@@ -131,17 +134,7 @@ pub fn presets(dir: &Path) -> std::io::Result<Vec<Preset>> {
 }
 
 pub fn save_preset(dir: &Path, name: &str, step: &StepConfig) -> Result<PathBuf, String> {
-    let recipe = Recipe {
-        schema: recipe::SCHEMA,
-        name: name.to_owned(),
-        description: None,
-        tags: vec!["preset".into()],
-        filter: Default::default(),
-        params: Vec::new(),
-        counters: Vec::new(),
-        order: Default::default(),
-        steps: vec![step.clone()],
-    };
+    let recipe = Recipe { tags: vec!["preset".into()], steps: vec![step.clone()], ..Recipe::new(name) };
     let path = new_path(dir, name);
     save(&path, &recipe, None)?;
     Ok(path)

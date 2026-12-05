@@ -19,6 +19,10 @@ export global Strings {
         if kind == 14 { return @tr("no longer exists"); }
         if kind == 15 { return arg; }
         if kind == 16 { return @tr("no value for “{}”", arg); }
+        if kind == 18 { return @tr("another file of this group has a problem"); }
+        if kind == 19 { return @tr("folders can't be copied"); }
+        if kind == 20 { return @tr("the copy would replace the original"); }
+        if kind == 21 { return @tr("not enough free space on the target drive (needed / free: {})", arg); }
         return arg;
     }
 
@@ -30,6 +34,7 @@ export global Strings {
         if kind == "remove" { return @tr("Remove"); }
         if kind == "extension" { return @tr("Extension"); }
         if kind == "sanitize" { return @tr("Make names safe"); }
+        if kind == "clean" { return @tr("Clean up"); }
         return @tr("Unknown step");
     }
 
@@ -41,6 +46,7 @@ export global Strings {
         if kind == "remove" { return @tr("Cut characters, brackets or spaces"); }
         if kind == "extension" { return @tr("Change or tidy the extension"); }
         if kind == "sanitize" { return @tr("Replace characters not allowed in names"); }
+        if kind == "clean" { return @tr("Remove [tags], {{extras}} and underscores"); }
         return "";
     }
 
@@ -75,6 +81,20 @@ export global Strings {
         if key == "order.by" { return @tr("Order (decides the numbers)"); }
         if key == "order.desc" { return @tr("Reverse order"); }
         if key == "filter.extensions" { return @tr("Only these extensions (comma separated)"); }
+        if key == "when" { return @tr("Only when (condition, empty = always)"); }
+        if key == "classes" { return @tr("Remove character kinds (digits, letters, whitespace, punctuation, non_ascii)"); }
+        if key == "map" { return @tr("Rename extensions (jpeg=jpg, tif=tiff)"); }
+        if key == "ascii" { return @tr("Plain ASCII (Ä becomes A)"); }
+        if key == "square" { return @tr("Remove [square brackets]"); }
+        if key == "curly" { return @tr("Remove {{curly brackets}}"); }
+        if key == "round" { return @tr("Remove (round brackets)"); }
+        if key == "separators" { return @tr("Turn these characters into spaces"); }
+        if key == "filter.when" { return @tr("Only files where (condition)"); }
+        if key == "companions.enabled" { return @tr("Keep RAW, JPG and sidecar files together"); }
+        if key == "output.mode" { return @tr("Result"); }
+        if key == "output.to" { return @tr("Destination folder"); }
+        if key == "output.verify" { return @tr("Verify copies"); }
+        if key == "lookup.map" { return @tr("Lookup table “map” (from = to; …) — use {{stem|lookup('map')}}"); }
         return key;
     }
 
@@ -104,6 +124,9 @@ export global Strings {
         if value == "size" { return @tr("Size"); }
         if value == "light" { return @tr("Light"); }
         if value == "dark" { return @tr("Dark"); }
+        if value == "rename" { return @tr("Rename in place"); }
+        if value == "move" { return @tr("Move to a folder"); }
+        if value == "copy" { return @tr("Copy to a folder"); }
         return value;
     }
 
@@ -111,9 +134,38 @@ export global Strings {
         return @tr("{} to rename · {} with problems · {} unchanged", changes, problems, unchanged);
     }
 
-    pure public function rename-button(n: int) -> string {
+    // action: 0 rename, 1 move, 2 copy
+    pure public function rename-button(n: int, action: int) -> string {
+        if action == 2 {
+            if n == 0 { return @tr("Copy"); }
+            return @tr("Copy {n} item" | "Copy {n} items" % n);
+        }
+        if action == 1 {
+            if n == 0 { return @tr("Move"); }
+            return @tr("Move {n} item" | "Move {n} items" % n);
+        }
         if n == 0 { return @tr("Rename"); }
         return @tr("Rename {n} item" | "Rename {n} items" % n);
+    }
+
+    pure public function reading-meta(done: int, total: int) -> string {
+        return @tr("Reading metadata {} / {}…", done, total);
+    }
+
+    pure public function companions-found(n: int) -> string {
+        return @tr("{n} companion file added" | "{n} companion files added" % n);
+    }
+
+    pure public function when-dropped(n: int) -> string {
+        return @tr("{n} not meeting the condition" | "{n} not meeting the condition" % n);
+    }
+
+    pure public function copied(n: int) -> string {
+        return @tr("Copied {n} item" | "Copied {n} items" % n);
+    }
+
+    pure public function moved(n: int) -> string {
+        return @tr("Moved {n} item" | "Moved {n} items" % n);
     }
 
     pure public function renamed(n: int) -> string {

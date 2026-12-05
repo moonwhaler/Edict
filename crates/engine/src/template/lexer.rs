@@ -20,6 +20,8 @@ pub enum Tok {
     Str(String),
     Int(i64),
     Float(f64),
+    /// Comparison operators, only in conditions.
+    Cmp(super::cond::CmpOp),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +32,12 @@ pub struct Lexed {
 
 /// Lexes `src`, whose first byte sits at `offset` in the whole template.
 pub fn lex(src: &str, offset: usize) -> Result<Vec<Lexed>, TemplateError> {
+    lex_mode(src, offset, false)
+}
+
+/// `cond`: also lexes comparison operators (`== != < <= > >= ~`).
+pub fn lex_mode(src: &str, offset: usize, cond: bool) -> Result<Vec<Lexed>, TemplateError> {
+    use super::cond::CmpOp;
     let bytes = src.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -55,6 +63,28 @@ pub fn lex(src: &str, offset: usize) -> Result<Vec<Lexed>, TemplateError> {
             i += 1;
             out.push(Lexed { tok, span: span(start, i) });
             continue;
+        }
+        if cond {
+            let next = bytes.get(i + 1).copied();
+            let op = match (c, next) {
+                (b'=', Some(b'=')) => Some((CmpOp::Eq, 2)),
+                (b'!', Some(b'=')) => Some((CmpOp::Ne, 2)),
+                (b'<', Some(b'=')) => Some((CmpOp::Le, 2)),
+                (b'>', Some(b'=')) => Some((CmpOp::Ge, 2)),
+                (b'<', _) => Some((CmpOp::Lt, 1)),
+                (b'>', _) => Some((CmpOp::Gt, 1)),
+                (b'~', _) => Some((CmpOp::Match, 1)),
+                (b'=', _) => return Err(TemplateError::new("use == to compare", span(start, i + 1))),
+                (b'!', _) => {
+                    return Err(TemplateError::new("use not or != (a single ! is not allowed)", span(start, i + 1)));
+                }
+                _ => None,
+            };
+            if let Some((op, len)) = op {
+                i += len;
+                out.push(Lexed { tok: Tok::Cmp(op), span: span(start, i) });
+                continue;
+            }
         }
         if c == b'?' {
             if bytes.get(i + 1) == Some(&b'?') {

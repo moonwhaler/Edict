@@ -23,7 +23,7 @@ pub fn store() -> (tempfile::TempDir, Store) {
 }
 
 pub fn cand(source: impl Into<PathBuf>, target: impl Into<PathBuf>, kind: ItemKind) -> Candidate {
-    Candidate { source: source.into(), kind, target: Ok(target.into()) }
+    Candidate::new(source.into(), kind, Ok(target.into()))
 }
 
 pub fn file(source: impl Into<PathBuf>, target: impl Into<PathBuf>) -> Candidate {

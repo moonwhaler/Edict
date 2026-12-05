@@ -78,6 +78,98 @@ impl Fs for RealFs {
     fn remove_dir(&self, path: &Path) -> io::Result<()> {
         std::fs::remove_dir(path)
     }
+
+    fn copy_file(&self, from: &Path, to: &Path, cancel: &std::sync::atomic::AtomicBool) -> io::Result<()> {
+        let r = copy_into_new(from, to, cancel);
+        if r.is_err() {
+            let _ = std::fs::remove_file(to);
+        }
+        r
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        if std::fs::symlink_metadata(path)?.is_dir() {
+            return Err(io::Error::from(io::ErrorKind::IsADirectory));
+        }
+        std::fs::remove_file(path)
+    }
+
+    fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+        #[cfg(unix)]
+        {
+            std::fs::File::open(dir)?.sync_all()
+        }
+        #[cfg(not(unix))]
+        {
+            // Windows: renames use MOVEFILE_WRITE_THROUGH instead.
+            let _ = dir;
+            Ok(())
+        }
+    }
+
+    fn available_space(&self, path: &Path) -> io::Result<u64> {
+        available_space(path)
+    }
+}
+
+fn copy_into_new(from: &Path, to: &Path, cancel: &std::sync::atomic::AtomicBool) -> io::Result<()> {
+    use std::io::{Read, Write};
+    use std::sync::atomic::Ordering;
+    let mut src = std::fs::File::open(from)?;
+    let meta = src.metadata()?;
+    if meta.is_dir() {
+        return Err(io::Error::from(io::ErrorKind::IsADirectory));
+    }
+    let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+        }
+        let n = match src.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        dst.write_all(&buf[..n])?;
+    }
+    dst.set_permissions(meta.permissions())?;
+    let mut times = std::fs::FileTimes::new();
+    if let Ok(t) = meta.modified() {
+        times = times.set_modified(t);
+    }
+    if let Ok(t) = meta.accessed() {
+        times = times.set_accessed(t);
+    }
+    #[cfg(any(windows, target_vendor = "apple"))]
+    if let Ok(t) = meta.created() {
+        #[cfg(target_vendor = "apple")]
+        use std::os::darwin::fs::FileTimesExt;
+        #[cfg(windows)]
+        use std::os::windows::fs::FileTimesExt;
+        times = times.set_created(t);
+    }
+    dst.set_times(times)?;
+    dst.sync_all()
+}
+
+#[cfg(unix)]
+fn available_space(path: &Path) -> io::Result<u64> {
+    let s = rustix::fs::statvfs(path)?;
+    Ok(s.f_bavail.saturating_mul(s.f_frsize))
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn available_space(path: &Path) -> io::Result<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let w: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut free: u64 = 0;
+    // SAFETY: the path buffer is NUL-terminated; the out pointer is valid for the call.
+    let ok = unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
+    if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(free) }
 }
 
 /// Atomic no-replace rename: `renameat2(RENAME_NOREPLACE)` on Linux,
@@ -119,8 +211,10 @@ fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
         p.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
     }
     let (f, t) = (wide(from), wide(to));
-    // SAFETY: both buffers are NUL-terminated and outlive the call. Flags 0:
-    // fail if the target exists, never copy across volumes.
-    let ok = unsafe { MoveFileExW(f.as_ptr(), t.as_ptr(), 0) };
+    use windows_sys::Win32::Storage::FileSystem::MOVEFILE_WRITE_THROUGH;
+    // SAFETY: both buffers are NUL-terminated and outlive the call. No
+    // REPLACE_EXISTING: fail if the target exists; no COPY_ALLOWED: never copy
+    // across volumes; WRITE_THROUGH: durable before returning.
+    let ok = unsafe { MoveFileExW(f.as_ptr(), t.as_ptr(), MOVEFILE_WRITE_THROUGH) };
     if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }

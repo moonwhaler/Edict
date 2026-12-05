@@ -168,3 +168,57 @@ mod props {
         }
     }
 }
+
+fn c(src: &str) -> Result<bool, EvalError> {
+    Condition::parse(src).unwrap_or_else(|e| panic!("{src}: {e:?}")).eval(&L::new())
+}
+
+#[test]
+fn conditions_evaluate() {
+    assert!(c("year == 1980").unwrap());
+    assert!(c("year > 1979 and year < 1981").unwrap());
+    assert!(c("year >= '1980'").unwrap());
+    assert!(c("artist == 'ac/dc'").unwrap(), "text equality ignores case");
+    assert!(c("artist != 'Queen'").unwrap());
+    assert!(c("title ~ '^back'").unwrap());
+    assert!(!c("title ~ '^Back'").unwrap());
+    assert!(c("title ~ '(?i)^Back'").unwrap());
+    assert!(c("track|num in [1, 2, 3]").unwrap());
+    assert!(c("not exists(album)").unwrap());
+    assert!(c("exists(artist) and (year < 1900 or title)").unwrap());
+    assert!(!c("empty").unwrap());
+    assert!(c("album ?? 'x'").unwrap());
+    assert!(c("modified >= '2024-03-09' and modified < '2024-03-10'").unwrap());
+    assert!(c("modified|format('%Y') == '2024'").unwrap());
+    assert!(c("$disc == 2").unwrap());
+    assert!(c("n > 5").unwrap());
+    assert!(!c("modified == 'not a date'").unwrap());
+    assert!(matches!(c("album == 'x'"), Err(EvalError::Missing { .. })));
+}
+
+#[test]
+fn condition_errors() {
+    let e = |s: &str| Condition::parse(s).unwrap_err().message;
+    assert!(e("ext = 'jpg'").contains("=="));
+    assert!(e("ext in 'jpg'").contains("list"));
+    assert!(e("ext == ").contains("expected"));
+    assert!(e("(ext == 'a'").contains(")"));
+    assert!(e("ext ~ '('").contains("regular expression"));
+    assert!(e("and x").contains("before"));
+    assert!(e("a b").contains("unexpected"));
+    assert!(e("").contains("empty"));
+    let refs: Vec<String> = Condition::parse("exists(exif.date) or $p == n.x")
+        .unwrap()
+        .references()
+        .iter()
+        .map(|r| format!("{:?}", r.primary))
+        .collect();
+    assert_eq!(refs.len(), 3, "{refs:?}");
+}
+
+proptest::proptest! {
+    #[test]
+    fn condition_parser_never_panics(s in "[a-z0-9 ()\\[\\]'\"=!<>~|.,$?-]{0,40}") {
+        let _ = Condition::parse(&s);
+    }
+}

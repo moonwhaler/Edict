@@ -10,13 +10,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use edict_engine::Item;
+use edict_engine::companions::Role;
 use edict_engine::fs::{CachedFs, Fs, RealFs};
+use edict_engine::metadata::MetaSource;
 use edict_engine::names::NameRules;
-use edict_engine::plan::{ConflictPolicy, Plan, build_with_policy_cancellable};
-use edict_engine::recipe::{ParamKind, Recipe};
+use edict_engine::plan::{Action, ConflictPolicy, Plan, build_with_policy_cancellable};
+use edict_engine::recipe::{ParamKind, Phase, Recipe};
 use edict_engine::scan::{KindFilter, ScanOptions, scan_cancellable};
 use edict_engine::steps::Batch;
 use edict_engine::value::Value;
+use edict_meta::MetaCache;
 use serde::{Deserialize, Serialize};
 
 /// What the user added: files and folders as given, plus scan options.
@@ -54,25 +57,54 @@ pub struct Preview {
     pub not_matching: usize,
     pub hidden_skipped: usize,
     pub scan_errors: usize,
+    /// Dropped by `[filter] when` (false, or a needed value missing).
+    pub when_dropped: usize,
+    /// Companions found on disk next to the inputs.
+    pub discovered: usize,
+    /// Per row: 0 alone, 1 primary of a group, 2 companion.
+    pub roles: Vec<u8>,
+    pub action: Action,
+    /// The destination folder of a move or copy.
+    pub dest: Option<PathBuf>,
+    /// `[output] to` could not be resolved (e.g. a parameter has no value).
+    pub output_error: Option<String>,
+}
+
+/// Progress of a long preview stage (reading metadata).
+#[derive(Debug, Clone, Copy)]
+pub struct Progress {
+    pub generation: u64,
+    pub done: usize,
+    pub total: usize,
 }
 
 pub struct Worker {
     tx: Sender<Job>,
     cancel: Arc<AtomicBool>,
     pub fs: Arc<CachedFs>,
+    pub meta: Arc<MetaCache>,
 }
 
 impl Worker {
+    #[cfg(test)]
     pub fn spawn(on_result: impl Fn(Preview) + Send + 'static) -> Self {
+        Self::spawn_with_progress(on_result, |_| {})
+    }
+
+    pub fn spawn_with_progress(
+        on_result: impl Fn(Preview) + Send + 'static,
+        on_progress: impl Fn(Progress) + Send + Sync + 'static,
+    ) -> Self {
         let (tx, rx) = channel::<Job>();
         let cancel = Arc::new(AtomicBool::new(false));
         let fs = Arc::new(CachedFs::new(Arc::new(RealFs)));
-        let (c, f) = (cancel.clone(), fs.clone());
+        let meta = Arc::new(MetaCache::new(fs.clone()));
+        let (c, f, m) = (cancel.clone(), fs.clone(), meta.clone());
         std::thread::Builder::new()
             .name("preview".into())
-            .spawn(move || run(rx, c, f, on_result))
+            .spawn(move || run(rx, c, f, m, on_result, on_progress))
             .expect("spawn preview thread");
-        Self { tx, cancel, fs }
+        Self { tx, cancel, fs, meta }
     }
 
     /// Queues a job; the job in progress stops at its next check.
@@ -80,9 +112,23 @@ impl Worker {
         self.cancel.store(true, Ordering::SeqCst);
         let _ = self.tx.send(job);
     }
+
+    /// Stops the job in progress (e.g. a long metadata read) without a new one.
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::SeqCst);
+    }
 }
 
 type ScanKey = (Inputs, String);
+
+/// The prepared batch (grouped, filtered) for one scan, filter and removal set.
+struct PrepCache {
+    key: Option<(u64, String, Arc<HashSet<PathBuf>>)>,
+    items: Arc<Vec<Item>>,
+    not_matching: usize,
+    when_dropped: usize,
+    discovered: usize,
+}
 
 fn scan_options(inputs: &Inputs, recipe: &Recipe) -> ScanOptions {
     let f = &recipe.filter;
@@ -115,14 +161,23 @@ pub fn param_values(recipe: &Recipe, given: &HashMap<String, String>) -> HashMap
 
 struct ScanCache {
     key: Option<ScanKey>,
+    generation: u64,
     items: Arc<Vec<Item>>,
-    not_matching: usize,
     hidden_skipped: usize,
     errors: usize,
 }
 
-fn run(rx: Receiver<Job>, cancel: Arc<AtomicBool>, fs: Arc<CachedFs>, on_result: impl Fn(Preview)) {
-    let mut cache = ScanCache { key: None, items: Arc::new(Vec::new()), not_matching: 0, hidden_skipped: 0, errors: 0 };
+fn run(
+    rx: Receiver<Job>,
+    cancel: Arc<AtomicBool>,
+    fs: Arc<CachedFs>,
+    meta: Arc<MetaCache>,
+    on_result: impl Fn(Preview),
+    on_progress: impl Fn(Progress) + Sync,
+) {
+    let mut cache = ScanCache { key: None, generation: 0, items: Arc::new(Vec::new()), hidden_skipped: 0, errors: 0 };
+    let mut prep =
+        PrepCache { key: None, items: Arc::new(Vec::new()), not_matching: 0, when_dropped: 0, discovered: 0 };
     let timing = std::env::var_os("EDICT_DEBUG_TIMING").is_some();
     while let Ok(mut job) = rx.recv() {
         let started = std::time::Instant::now();
@@ -131,43 +186,112 @@ fn run(rx: Receiver<Job>, cancel: Arc<AtomicBool>, fs: Arc<CachedFs>, on_result:
         }
         cancel.store(false, Ordering::SeqCst);
 
-        let filter_key = toml::to_string(&job.recipe.filter).unwrap_or_default();
-        let key = ((*job.inputs).clone(), filter_key);
+        let opts = scan_options(&job.inputs, &job.recipe);
+        let key = ((*job.inputs).clone(), format!("{opts:?}"));
         if job.rescan || cache.key.as_ref() != Some(&key) {
             if job.rescan {
                 fs.invalidate_all();
             }
-            let opts = scan_options(&job.inputs, &job.recipe);
-            let Some(mut scanned) = scan_cancellable(&job.inputs.paths, &opts, &cancel) else { continue };
-            let not_matching = job.recipe.filter.retain(&mut scanned.items).unwrap_or(0);
+            let Some(scanned) = scan_cancellable(&job.inputs.paths, &opts, &cancel) else { continue };
             cache = ScanCache {
                 key: Some(key),
+                generation: cache.generation + 1,
                 items: Arc::new(scanned.items),
-                not_matching,
                 hidden_skipped: scanned.hidden_skipped,
                 errors: scanned.errors.len(),
             };
         }
 
+        let params = param_values(&job.recipe, &job.params);
+        let (output, output_error) = match job.recipe.output_target(&params, None) {
+            Ok(o) => (o, None),
+            Err(e) => (Default::default(), Some(e)),
+        };
         let batch = Batch {
-            params: param_values(&job.recipe, &job.params),
+            params,
             rules: job.rules,
             fs: fs.clone() as Arc<dyn Fs>,
+            meta: Some(meta.clone() as Arc<dyn MetaSource>),
+            output,
             ..Default::default()
         };
-        let items = if job.removed.is_empty() {
-            cache.items.clone()
-        } else {
-            Arc::new(cache.items.iter().filter(|i| !job.removed.contains(&i.path)).cloned().collect())
+        let generation = job.generation;
+        let last = std::sync::Mutex::new(std::time::Instant::now());
+        let progress = |done: usize, total: usize| {
+            // At most ten updates a second reach the UI.
+            let mut l = last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if done == total || l.elapsed() >= std::time::Duration::from_millis(100) {
+                *l = std::time::Instant::now();
+                on_progress(Progress { generation, done, total });
+            }
         };
+        let prep_key = (
+            cache.generation,
+            format!(
+                "{}\n{}",
+                toml::to_string(&job.recipe.filter).unwrap_or_default(),
+                toml::to_string(&job.recipe.companions).unwrap_or_default()
+            ),
+            job.removed.clone(),
+        );
+        let hit = prep.key.as_ref().is_some_and(|k| k.0 == prep_key.0 && k.1 == prep_key.1 && *k.2 == *prep_key.2);
+        if hit {
+            let fams = job.recipe.families(Phase::Evaluate);
+            let readers = edict_engine::pipeline::needs_metadata(&prep.items);
+            if !fams.is_empty() && !meta.prefetch(&readers, &fams, &cancel, &progress) {
+                continue;
+            }
+        } else {
+            let prepared = edict_engine::pipeline::prepare(
+                (*cache.items).clone(),
+                &job.recipe,
+                &batch,
+                &job.removed,
+                &cancel,
+                &progress,
+            );
+            let Ok(Some(p)) = prepared else {
+                if prepared.is_err() {
+                    // An invalid filter blocks running (recipe check); show nothing filtered.
+                    prep.key = None;
+                }
+                continue;
+            };
+            prep = PrepCache {
+                key: Some(prep_key),
+                items: Arc::new(p.items),
+                not_matching: p.not_matching,
+                when_dropped: p.when.not_matching + p.when.missing,
+                discovered: p.discovered,
+            };
+        }
+        let items = prep.items.clone();
         let Some(eval) = edict_engine::pipeline::evaluate_cancellable(&items, &job.recipe, &batch, &cancel) else {
             continue;
         };
         let mut cands = eval.candidates;
-        let excluded: Vec<bool> = eval.order.iter().map(|&i| job.excluded.contains(&items[i].path)).collect();
+        // An excluded primary takes its companions along.
+        let mut excluded: Vec<bool> = eval.order.iter().map(|&i| job.excluded.contains(&items[i].path)).collect();
+        for i in 0..cands.len() {
+            if let Some(g) = cands[i].group
+                && excluded.get(g.id as usize).copied().unwrap_or(false)
+            {
+                excluded[i] = true;
+            }
+        }
+        let roles: Vec<u8> = cands
+            .iter()
+            .map(|c| match c.group {
+                None => 0,
+                Some(g) if g.role == Role::Primary => 1,
+                Some(_) => 2,
+            })
+            .collect();
         for (c, &x) in cands.iter_mut().zip(&excluded) {
             if x {
                 c.target = Ok(c.source.clone());
+                // Excluded rows stay where they are, whatever the mode.
+                c.action = Action::Rename;
             }
         }
         let Some((plan, adjusted)) = build_with_policy_cancellable(&*fs, &cands, job.policy, &cancel) else {
@@ -186,9 +310,15 @@ fn run(rx: Receiver<Job>, cancel: Arc<AtomicBool>, fs: Arc<CachedFs>, on_result:
             plan,
             excluded,
             adjusted,
-            not_matching: cache.not_matching,
+            not_matching: prep.not_matching,
             hidden_skipped: cache.hidden_skipped,
             scan_errors: cache.errors,
+            when_dropped: prep.when_dropped,
+            discovered: prep.discovered,
+            roles,
+            action: batch.output.action,
+            dest: batch.output.dest.clone(),
+            output_error,
         });
     }
 }
@@ -270,6 +400,44 @@ mod tests {
         }
         eprintln!("cold {:?}, warm {:?}", times[0], &times[1..]);
         assert!(times[1..].iter().all(|d| d.as_millis() < 400), "{times:?}");
+    }
+
+    #[test]
+    fn companions_copy_mode_and_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in ["IMG_1.jpg", "IMG_1.xmp", "IMG_2.jpg"] {
+            std::fs::write(dir.path().join(n), "x").unwrap();
+        }
+        let out = dir.path().join("out");
+        let (tx, rx) = channel();
+        let (ptx, prx) = channel();
+        let w = Worker::spawn_with_progress(
+            move |p| {
+                let _ = tx.send(p);
+            },
+            move |p| {
+                let _ = ptx.send(p);
+            },
+        );
+        let r = format!(
+            "schema = 1\nname = \"x\"\n[companions]\n[filter]\nextensions = [\"jpg\"]\n[output]\nmode = \"copy\"\nto = {:?}\n[[step]]\ntype = \"template\"\npattern = \"Trip {{n}} {{hash.crc32}}\"\n",
+            out.display().to_string()
+        );
+        w.submit(job(dir.path(), &r, 1));
+        let p = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(p.action, Action::Copy);
+        assert_eq!(p.roles, vec![1, 2, 0]);
+        let names: Vec<String> = p
+            .plan
+            .rows
+            .iter()
+            .map(|r| r.target.as_ref().unwrap().file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["Trip 1 8cdc1683.jpg", "Trip 1 8cdc1683.xmp", "Trip 2 8cdc1683.jpg"]);
+        assert!(p.plan.is_clean(), "{:?}", p.plan.rows);
+        // Hashing reported progress up to the end.
+        let last = prx.try_iter().last().unwrap();
+        assert_eq!((last.done, last.total), (2, 2));
     }
 
     #[test]

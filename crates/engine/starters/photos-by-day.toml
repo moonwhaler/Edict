@@ -1,15 +1,17 @@
 schema = 1
 name = "Photos into day folders"
-description = "Moves pictures into year/day folders by modification date."
+description = "Moves pictures into year/day folders by the date they were taken (file date when there is no EXIF date). RAW, JPG and sidecar files stay together."
 tags = ["photos", "folders"]
 
+[companions]
+
 [filter]
-extensions = ["jpg", "jpeg", "png", "heic", "heif", "webp", "tif", "tiff", "gif", "raw", "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2"]
+extensions = ["jpg", "jpeg", "png", "heic", "heif", "avif", "webp", "tif", "tiff", "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "mp4", "mov"]
 
 [order]
-by = ["modified"]
+by = ["media.date"]
 
 [[step]]
 type = "template"
 scope = "path"
-pattern = "{modified:%Y}/{modified:%Y-%m-%d}/{stem}"
+pattern = "{media.date ?? modified:%Y}/{media.date ?? modified:%Y-%m-%d}/{stem}"

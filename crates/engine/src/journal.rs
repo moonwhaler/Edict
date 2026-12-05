@@ -11,9 +11,11 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::fs::Identity;
 use crate::plan::Op;
 
-pub const FORMAT: u32 = 1;
+/// 2: per-op `started` / `applied` lines for copies and transfers.
+pub const FORMAT: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -54,13 +56,34 @@ pub struct Header {
 #[serde(tag = "t", rename_all = "snake_case")]
 enum Line {
     Header(Header),
-    Op { i: usize, op: Op },
+    Op {
+        i: usize,
+        op: Op,
+    },
     Ready,
-    Done { upto: usize },
-    Skip { i: usize, error: String },
-    Revert { i: usize },
+    Done {
+        upto: usize,
+    },
+    /// About to create the temp file of a copy or transfer.
+    Started {
+        i: usize,
+    },
+    /// A copy or transfer created `created` at its target.
+    Applied {
+        i: usize,
+        created: Identity,
+    },
+    Skip {
+        i: usize,
+        error: String,
+    },
+    Revert {
+        i: usize,
+    },
     Rollback,
-    End { status: EndStatus },
+    End {
+        status: EndStatus,
+    },
 }
 
 pub struct Writer {
@@ -106,6 +129,16 @@ impl Writer {
     pub fn done(&mut self, upto: usize) -> io::Result<()> {
         self.line(&Line::Done { upto })?;
         self.out.flush()
+    }
+
+    pub fn started(&mut self, i: usize) -> io::Result<()> {
+        self.line(&Line::Started { i })?;
+        self.sync()
+    }
+
+    pub fn applied(&mut self, i: usize, created: &Identity) -> io::Result<()> {
+        self.line(&Line::Applied { i, created: created.clone() })?;
+        self.sync()
     }
 
     pub fn skip(&mut self, i: usize, error: &str) -> io::Result<()> {
@@ -154,6 +187,10 @@ pub struct Journal {
     pub reverted: BTreeSet<usize>,
     pub rolled_back: bool,
     pub end: Option<EndStatus>,
+    /// Copies and transfers that began creating their temp file.
+    pub started: BTreeSet<usize>,
+    /// What copies and transfers created.
+    pub results: BTreeMap<usize, Identity>,
 }
 
 impl Journal {
@@ -179,6 +216,8 @@ impl Journal {
             reverted: BTreeSet::new(),
             rolled_back: false,
             end: None,
+            started: BTreeSet::new(),
+            results: BTreeMap::new(),
         };
         for line in reader.lines() {
             let line = line?;
@@ -197,6 +236,12 @@ impl Journal {
                 Line::Op { op, .. } => j.ops.push(op),
                 Line::Ready => j.ready = true,
                 Line::Done { upto } => j.done_upto = j.done_upto.max(upto),
+                Line::Started { i } => {
+                    j.started.insert(i);
+                }
+                Line::Applied { i, created } => {
+                    j.results.insert(i, created);
+                }
                 Line::Skip { i, .. } => {
                     j.skipped.insert(i);
                 }
@@ -222,10 +267,12 @@ impl Journal {
         }
         (0..self.done_upto.min(self.ops.len()))
             .filter(|i| !self.skipped.contains(i) && !self.reverted.contains(i))
+            .filter(|&i| !self.ops[i].creates() || self.results.contains_key(&i))
             .collect()
     }
 
+    /// Files renamed, moved, copied or removed by the run.
     pub fn rename_count(&self) -> usize {
-        self.ops.iter().filter(|o| matches!(o, Op::Rename { .. })).count()
+        self.ops.iter().filter(|o| !matches!(o, Op::Mkdir { .. } | Op::Rmdir { .. })).count()
     }
 }

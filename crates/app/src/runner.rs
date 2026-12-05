@@ -59,7 +59,10 @@ fn name(p: &Path) -> String {
 
 pub fn describe(op: &Op) -> String {
     match op {
-        Op::Rename { from, to, .. } => format!("{} → {}", name(from), name(to)),
+        Op::Rename { from, to, .. } | Op::Copy { from, to, .. } | Op::Transfer { from, to, .. } => {
+            format!("{} → {}", name(from), name(to))
+        }
+        Op::Uncopy { to, .. } => name(to),
         Op::Mkdir { path } | Op::Rmdir { path } => name(path),
     }
 }
@@ -235,11 +238,7 @@ mod tests {
         std::fs::write(&a, "x").unwrap();
         let plan = plan::build(
             &RealFs,
-            &[Candidate {
-                source: a.clone(),
-                kind: edict_engine::ItemKind::File,
-                target: Ok(dir.path().join("b")),
-            }],
+            &[Candidate::new(a.clone(), edict_engine::ItemKind::File, Ok(dir.path().join("b")))],
         );
         let data = dir.path().join("data");
         let (tx, rx) = channel();

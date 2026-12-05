@@ -5,12 +5,15 @@
 //! them with the journaled [`exec::Executor`]. Every run can be undone from its journal.
 
 pub mod branding;
+pub mod companions;
 pub mod counter;
 pub mod docs;
 pub mod exec;
 pub mod fs;
 pub mod journal;
 pub mod library;
+pub mod lookup;
+pub mod metadata;
 pub mod model;
 pub mod names;
 pub mod natural;

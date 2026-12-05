@@ -1,0 +1,23 @@
+schema = 1
+name = "Organise music"
+description = "Artist/Album/03 Title.flac from the audio tags. Files without tags keep their name and are listed as problems."
+tags = ["music", "folders"]
+
+[filter]
+extensions = ["mp3", "flac", "ogg", "opus", "m4a", "aac", "wav", "aiff", "ape", "wv"]
+
+[[step]]
+type = "template"
+scope = "path"
+pattern = "{audio.albumartist ?? audio.artist}/{audio.album}/{audio.track:02} {audio.title}"
+
+# Multi-disc albums: 2-03 Title.flac
+[[step]]
+type = "insert"
+text = "{audio.disc}-"
+position = "start"
+when = "exists(audio.disctotal) and audio.disctotal > 1"
+
+[[step]]
+type = "sanitize"
+target = "portable"

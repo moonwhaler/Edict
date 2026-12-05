@@ -40,16 +40,28 @@ component FieldEditor inherits VerticalLayout {
     callback edited(string, string);
     callback toggled(string, bool);
     callback chosen(string, int);
+    callback pick(string);
     spacing: 6px;
     if root.field.kind != 1: Text { text: Strings.field-label(root.field.key); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
-    if root.field.kind == 0 || root.field.kind == 3 || root.field.kind == 4: TextField {
+    if root.field.kind == 0 || root.field.kind == 3 || root.field.kind == 4 || root.field.kind == 6: TextField {
         text: root.field.value;
-        mono: root.field.kind == 4;
+        mono: root.field.kind == 4 || root.field.kind == 6;
         invalid: root.field.error != "";
-        placeholder: root.field.kind == 3 ? "—" : "";
+        placeholder: root.field.kind == 3 ? "—" : root.field.kind == 6 ? "ext in ['jpg', 'png']" : "";
         edited(t) => { root.edited(root.field.key, t); }
     }
-    if root.field.kind == 4: TemplateLine { spans: root.field.spans; }
+    if root.field.kind == 5: HorizontalLayout {
+        spacing: Theme.s2;
+        TextField {
+            horizontal-stretch: 1;
+            text: root.field.value;
+            invalid: root.field.error != "";
+            placeholder: @tr("Each file's own folder");
+            edited(t) => { root.edited(root.field.key, t); }
+        }
+        Button { text: @tr("Choose…"); compact: true; variant: 2; clicked => { root.pick(root.field.key); } }
+    }
+    if (root.field.kind == 4 || root.field.kind == 6) && root.field.spans.length > 0: TemplateLine { spans: root.field.spans; }
     if root.field.kind == 4 && root.tokens.length > 0: VerticalLayout {
         spacing: 4px;
         Text { text: @tr("Click to insert · values from the selected file"); color: Theme.text-faint; font-size: Theme.fs-sm; }
@@ -216,14 +228,17 @@ export component RecipePanel inherits Rectangle {
     callback option-edited(string, string);
     callback option-toggled(string, bool);
     callback option-chosen(string, int);
+    callback option-pick(string);
     callback insert-token(string, string);
     property <[QuickAction]> quick-actions: [
         { id: "number", title: @tr("Number them"), hint: @tr("01 - holiday.jpg, 02 - beach.jpg, …") },
         { id: "replace", title: @tr("Replace text"), hint: @tr("Swap underscores for spaces, or any text") },
         { id: "case", title: @tr("Fix capitalisation"), hint: @tr("The Dark Side Of The Moon.flac") },
         { id: "date", title: @tr("Date in front"), hint: @tr("2024-07-15 holiday.jpg") },
-        { id: "photos", title: @tr("Sort into day folders"), hint: @tr("2024/2024-07-15/holiday.jpg") },
-        { id: "clean", title: @tr("Clean up names"), hint: @tr("Drop (1), [HD], extra spaces; safe characters") },
+        { id: "photos", title: @tr("Sort photos into day folders"), hint: @tr("2024/2024-07-15/IMG_0042.jpg · RAW and sidecars follow") },
+        { id: "music", title: @tr("Organise music"), hint: @tr("Artist/Album/03 Title.flac from the tags") },
+        { id: "clean", title: @tr("Clean up names"), hint: @tr("Drop (1), [HD], underscores; plain ASCII") },
+        { id: "hash", title: @tr("Add a checksum"), hint: @tr("holiday [3610a686].jpg") },
     ];
     callback select-step(int);
     callback toggle-step(int, bool);
@@ -315,6 +330,7 @@ export component RecipePanel inherits Rectangle {
                         edited(k, v) => { root.option-edited(k, v); }
                         toggled(k, v) => { root.option-toggled(k, v); }
                         chosen(k, i) => { root.option-chosen(k, i); }
+                        pick(k) => { root.option-pick(k); }
                     }
                 }
             }
@@ -393,7 +409,7 @@ export component RecipePanel inherits Rectangle {
                     drop-shadow-color: Theme.shadow;
                     VerticalLayout {
                         padding: 6px;
-                        for k in ["template", "replace", "case", "insert", "remove", "extension", "sanitize"]: Rectangle {
+                        for k in ["template", "replace", "case", "insert", "remove", "clean", "extension", "sanitize"]: Rectangle {
                             height: 44px;
                             border-radius: 6px;
                             background: kta.has-hover ? Theme.surface-2 : transparent;

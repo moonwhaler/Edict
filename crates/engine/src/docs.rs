@@ -30,8 +30,18 @@ pub fn reference_markdown() -> String {
          provides a value. Text produced by expressions never contains `/` or `\\\\` (they become `_`); only \
          literal `/` in a template with `scope = \"path\"` creates folders. Dates use local time unless `|utc` is used.\n"
     );
-    let _ = writeln!(s, "## Tokens\n\n| Token | Type | Meaning | Example |\n|---|---|---|---|");
+    let _ = writeln!(s, "## Tokens\n");
+    let _ = writeln!(
+        s,
+        "Audio, image, video and hash tokens are read from the file's content (tags, EXIF, track headers) \
+         and only when a recipe uses them. Files of another type simply have no value (missing).\n"
+    );
+    let mut family = "";
     for t in TOKENS {
+        if t.family.title() != family {
+            family = t.family.title();
+            let _ = writeln!(s, "\n### {family}\n\n| Token | Type | Meaning | Example |\n|---|---|---|---|");
+        }
         let _ = writeln!(s, "| `{}` | {} | {} | `{}` |", t.name, t.kind.name(), t.doc.replace('|', "\\|"), t.example);
     }
     let _ = writeln!(s, "\n## Filters\n\n| Filter | Meaning | Example |\n|---|---|---|");
@@ -39,5 +49,25 @@ pub fn reference_markdown() -> String {
         let _ =
             writeln!(s, "| `{}` | {} | `{}` |", f.signature, f.doc.replace('|', "\\|"), f.example.replace('|', "\\|"));
     }
+    let _ = writeln!(s, "\n## Conditions\n");
+    let _ = writeln!(
+        s,
+        "`when` on a step runs the step only for files where the condition holds; `[filter] when` keeps only \
+         those files. Values are written like template expressions, without braces.\n\n\
+| Form | Meaning |\n|---|---|\n\
+| `a == b`, `a != b` | Equal / not equal. Text ignores case, numbers compare as numbers |\n\
+| `<`, `<=`, `>`, `>=` | Order: numbers, dates (`exif.date >= '2024-01-01'`), else text |\n\
+| `a ~ 'regex'` | Regular expression search (`(?i)` for case-insensitive) |\n\
+| `ext in ['jpg', 'png']` | One of a list |\n\
+| `exists(audio.album)` | The token has a value |\n\
+| `not`, `and`, `or`, `( )` | Combine conditions |\n\
+| `audio.year` | A bare value: true when not empty and not 0 |\n"
+    );
+    let _ = writeln!(
+        s,
+        "A missing value makes a step condition a row problem (as in templates) unless it is guarded with \
+         `exists()` or `??`. In `[filter] when` a missing value means \"not matching\". Counters (`n`) \
+         can be used in step conditions, not in the filter."
+    );
     s
 }

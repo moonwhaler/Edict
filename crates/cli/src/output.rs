@@ -37,6 +37,9 @@ pub fn describe(op: &Op) -> String {
         Op::Rename { from, to, .. } => format!("{} → {}", show(from), show_target(from, to)),
         Op::Mkdir { path } => format!("create folder {}", show(path)),
         Op::Rmdir { path } => format!("remove folder {}", show(path)),
+        Op::Copy { from, to, .. } => format!("copy {} → {}", show(from), show(to)),
+        Op::Transfer { from, to, .. } => format!("move {} → {} (other drive)", show(from), show(to)),
+        Op::Uncopy { to, .. } => format!("delete copy {}", show(to)),
     }
 }
 

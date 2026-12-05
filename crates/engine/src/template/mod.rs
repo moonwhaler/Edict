@@ -12,6 +12,7 @@
 //! filter   := ident ( "(" args ")" )?
 //! ```
 
+pub mod cond;
 mod eval;
 pub mod filters;
 mod lexer;
@@ -19,6 +20,7 @@ mod parser;
 
 use std::ops::Range;
 
+pub use cond::Condition;
 pub use eval::{CounterValue, EvalError, Lookup};
 
 /// A parse or check error with the byte range in the template it refers to.
@@ -53,6 +55,12 @@ pub struct Expr {
     pub alts: Vec<Pipeline>,
     pub format: Option<Format>,
     pub span: Range<usize>,
+}
+
+impl Expr {
+    pub fn filter_calls(&self) -> impl Iterator<Item = &FilterCall> {
+        self.alts.iter().flat_map(|p| p.filters.iter())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -131,6 +139,14 @@ impl Template {
         out
     }
 
+    /// Every filter call in the template.
+    pub fn filter_calls(&self) -> impl Iterator<Item = &FilterCall> {
+        self.parts
+            .iter()
+            .filter_map(|p| if let Part::Expr(e) = p { Some(e) } else { None })
+            .flat_map(|e| e.filter_calls())
+    }
+
     /// Unknown filters and wrong argument counts.
     pub fn check_filters(&self) -> Vec<TemplateError> {
         let mut out = Vec::new();
@@ -153,6 +169,12 @@ impl Template {
     /// template separate folders.
     pub fn render(&self, lookup: &dyn Lookup) -> Result<String, EvalError> {
         eval::render(self, lookup)
+    }
+
+    /// Like [`Template::render`], but slashes from values are kept: for
+    /// paths built from parameters (`{$dest}/photos`), never for names.
+    pub fn render_path(&self, lookup: &dyn Lookup) -> Result<String, EvalError> {
+        eval::render_with(self, lookup, false)
     }
 
     pub fn is_literal(&self) -> bool {

@@ -20,6 +20,9 @@ pub struct Sanitize {
     pub target: NameRules,
     #[serde(default = "underscore")]
     pub replacement: String,
+    /// Transliterate to plain ASCII first ("Ä" becomes "A").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ascii: bool,
     #[serde(default = "yes")]
     pub enabled: bool,
     #[serde(default)]
@@ -28,7 +31,7 @@ pub struct Sanitize {
 
 impl Default for Sanitize {
     fn default() -> Self {
-        Self { target: portable(), replacement: underscore(), enabled: true, when: None }
+        Self { target: portable(), replacement: underscore(), ascii: false, enabled: true, when: None }
     }
 }
 
@@ -82,6 +85,14 @@ fn truncate(s: &str, max: usize) -> &str {
 
 impl Step for Sanitize {
     fn apply(&self, _ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+        if self.ascii {
+            let tr = |s: &str| deunicode::deunicode_with_tofu(s, &self.replacement).trim().to_owned();
+            for d in &mut parts.dir {
+                *d = tr(d);
+            }
+            parts.stem = tr(&parts.stem);
+            parts.ext = parts.ext.as_deref().map(tr).filter(|e| !e.is_empty());
+        }
         for d in &mut parts.dir {
             *d = self.fix_component(d);
         }

@@ -69,6 +69,25 @@ pub trait Fs: Send + Sync {
     /// Removes an empty directory.
     fn remove_dir(&self, path: &Path) -> io::Result<()>;
 
+    /// Copies a file's content into a new file `to` (which must not exist),
+    /// keeping its modification time and permissions, and syncs it to disk.
+    /// Checks `cancel` between blocks; a cancelled or failed copy removes `to`.
+    fn copy_file(&self, from: &Path, to: &Path, cancel: &std::sync::atomic::AtomicBool) -> io::Result<()>;
+    /// Removes a file (never a directory).
+    fn remove_file(&self, path: &Path) -> io::Result<()>;
+    /// Makes renames inside `dir` durable (Unix: fsync of the directory).
+    fn sync_dir(&self, _dir: &Path) -> io::Result<()> {
+        Ok(())
+    }
+    /// Free bytes available to this user on the volume holding `path`.
+    fn available_space(&self, _path: &Path) -> io::Result<u64> {
+        Ok(u64::MAX)
+    }
+    /// Whether two files have identical content (copy verification).
+    fn same_content(&self, a: &Path, b: &Path) -> io::Result<bool> {
+        same_content_std(a, b)
+    }
+
     /// Size and timestamps, for tokens such as `size` and `modified`.
     fn times(&self, path: &Path) -> io::Result<FileTimes> {
         let m = std::fs::symlink_metadata(path)?;
@@ -82,6 +101,49 @@ pub struct FileTimes {
     pub len: u64,
     pub created: Option<std::time::SystemTime>,
     pub modified: Option<std::time::SystemTime>,
+}
+
+/// Small helper for readability.
+pub trait ItemKindExt {
+    fn is_file(&self) -> bool;
+}
+
+impl ItemKindExt for ItemKind {
+    fn is_file(&self) -> bool {
+        *self == ItemKind::File
+    }
+}
+
+/// Byte-by-byte comparison of two files.
+pub fn same_content_std(a: &Path, b: &Path) -> io::Result<bool> {
+    use std::io::Read;
+    let (mut fa, mut fb) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
+    if fa.metadata()?.len() != fb.metadata()?.len() {
+        return Ok(false);
+    }
+    let (mut ba, mut bb) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
+    loop {
+        let n = read_full(&mut fa, &mut ba)?;
+        let m = read_full(&mut fb, &mut bb)?;
+        if n != m || ba[..n] != bb[..m] {
+            return Ok(false);
+        }
+        if n == 0 {
+            return Ok(true);
+        }
+    }
+    fn read_full(f: &mut std::fs::File, buf: &mut [u8]) -> io::Result<usize> {
+        let mut n = 0;
+        while n < buf.len() {
+            match f.read(&mut buf[n..]) {
+                Ok(0) => break,
+                Ok(k) => n += k,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(n)
+    }
 }
 
 /// `stat` that maps "not found" to `None`.

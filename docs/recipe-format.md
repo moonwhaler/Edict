@@ -2,23 +2,38 @@
 
 A recipe is a TOML file describing how names are transformed. Recipes are
 plain text: share one by sending the file, keep them in git, edit them by hand.
+The app and the command line read the same files. Template syntax, every
+token and filter, and the condition syntax are listed in
+[reference.md](reference.md) (generated from the code).
 
 ```toml
 schema = 1
-name = "Underscores to spaces"
+name = "Photos by date"
 description = "Optional text shown in the recipe library"
-tags = ["cleanup"]
+tags = ["photos"]
+
+[companions]            # RAW + JPG + XMP move together
+
+[filter]
+extensions = ["jpg", "cr3", "heic"]
+when = "exists(exif.date)"
+
+[output]
+mode = "move"
+to = "{$library}"
+
+[[param]]
+id = "library"
+prompt = "Photo library folder"
 
 [[step]]
-type = "replace"
-find = "_"
-replace = " "
+type = "template"
+scope = "path"
+pattern = "{exif.date:%Y}/{exif.date:%Y-%m-%d} {n:03}"
 
-[[step]]
-type = "replace"
-find = "track"
-replace = "Song"
-case_sensitive = false
+[[counter]]
+reset_on = "{exif.date:%Y-%m-%d}"
+pad = 3
 ```
 
 ## Top-level keys
@@ -29,23 +44,102 @@ case_sensitive = false
 | `name` | yes | Display name. |
 | `description` | no | Longer text. |
 | `tags` | no | List of strings for the library. |
+| `filter` | no | Which files the recipe applies to (below). |
+| `order` | no | `by = ["name"]`: sort keys (any token, `-` prefix for descending). Decides counter numbering. |
+| `param` | no | Values asked for when the recipe runs (`[[param]]`: `id`, `prompt`, `type` = `"text"`/`"number"`, `default`), used as `{$id}`. |
+| `counter` | no | Counters (`[[counter]]`: `name`, `start`, `step`, `pad` (number or `"auto"`), `style` (`decimal`, `alpha`, `alpha_upper`, `roman`, `roman_upper`), `reset_on` (`"batch"`, `"folder"` or a template)). Used as `{n}` / `{n.name}`. |
+| `lookup` | no | Lookup tables (below). |
+| `companions` | no | Companion groups (below). |
+| `output` | no | Rename in place, move or copy (below). |
 | `step` | no | Ordered list of steps (`[[step]]` tables). |
+
+## Filter
+
+| Key | Meaning |
+|---|---|
+| `extensions` | Only these extensions (without dot, any case). |
+| `include`, `exclude` | Glob patterns on the file name, e.g. `"IMG_*"`. |
+| `kind` | `"files"` (default), `"dirs"` or `"both"`. |
+| `recursive`, `max_depth`, `hidden` | Defaults for scanning folders. |
+| `when` | A condition each file must meet, e.g. `"exif.date >= '2024-01-01'"`. A file whose condition needs a value it doesn't have counts as not matching. Counters can't be used here. |
+
+With companion groups, a group stays when any of its files that is not a
+sidecar passes the name filter; `when` is checked on the group's primary.
 
 ## Steps
 
 Every step has `type`, and optionally `enabled` (default `true`) and
-`when` (a condition; reserved, see below).
+`when`: a condition; the step only runs for files where it holds
+(`when = "ext in ['jpg', 'jpeg']"`). Most steps take `scope`: `"stem"`
+(default; the name without extension), `"ext"`, `"name"` (both, split again
+afterwards) or `"path"` (folders below the root plus the stem, joined with
+`/`; a `/` in a template there creates folders).
 
-### `replace`
+| Type | Keys |
+|---|---|
+| `template` | `pattern`: a template, e.g. `"{n:02} {stem}"`. |
+| `replace` | `find`, `replace`, `regex` (default `false`; `$1` refers to groups), `case_sensitive` (default `true`), `occurrence` (only the n-th; negative counts from the end). |
+| `case` | `mode`: `"title"`, `"sentence"`, `"lower"`, `"upper"`. |
+| `insert` | `text` (a template), `position` (`"start"`/`"end"`) or `index` (character position, negative from the end). |
+| `remove` | `first`, `last` (characters), `from` + `count`, `bracketed` (remove `(...)` and `[...]`), `classes` (`["digits", "letters", "whitespace", "punctuation", "non_ascii"]`), `trim`, `trim_chars`, `collapse_spaces`. |
+| `extension` | `set` (new extension; `""` removes it), `case` (`"lower"`/`"upper"`), `map` (`{ jpeg = "jpg" }`). |
+| `sanitize` | `target` (`"portable"` default, or `"current_os"`), `replacement` (default `"_"`), `ascii` (transliterate to plain ASCII first: "Ä" becomes "A"). |
+| `clean` | `square`, `curly` (default `true`), `round` (default `false`): remove bracketed segments; `separators` (default `"_"`): characters that become spaces; then whitespace is collapsed and separators trimmed at both ends. |
 
-Replaces every occurrence of a literal text.
+## Lookup tables
 
-| Key | Default | Meaning |
-|---|---|---|
-| `find` | required | Text to find. Empty means the step does nothing. |
-| `replace` | `""` | Replacement, inserted literally (`$1` stays `$1`). |
-| `case_sensitive` | `true` | Match case. |
-| `scope` | `"stem"` | `"stem"` (name without extension), `"ext"`, or `"name"` (both; split again afterwards). |
+```toml
+[[lookup]]
+name = "artists"
+entries = { "AC/DC" = "ACDC", "Beatles" = "The Beatles" }   # inline, and/or:
+file = "artists.csv"      # two columns, relative to the recipe file
+header = true             # skip the first CSV row
+case_sensitive = false    # default
+```
+
+Used with the `lookup` filter: `{audio.artist|lookup('artists') ?? audio.artist}`.
+A value without an entry is missing, so `??` decides what happens. A recipe
+that has not been saved to a file yet can't use `file` (the path is relative
+to the recipe).
+
+## Companions
+
+```toml
+[companions]
+enabled = true                                  # default when the table is present
+sidecars = ["xmp", "aae", "thm", "srt", "sub", "lrc", "cue"]
+primary = ["cr3", "cr2", "nef", "arw", "raf", "orf", "rw2", "dng", "heic", "jpg", "png", "mov", "mp4"]
+```
+
+Files in the same folder with the same name apart from the extension
+(`IMG_1.CR3`, `IMG_1.JPG`, `IMG_1.xmp`, also `IMG_1.CR3.xmp`) form a group.
+Siblings on disk join even when only one of them was added. The primary is the
+member whose extension comes first in `primary`; only the primary runs the
+steps and takes a counter number, the others take its new folder and name and
+keep their own extension. A group is renamed completely or not at all:
+a problem on any member blocks the whole group, conflict fixes and skips apply
+to the whole group.
+
+## Output
+
+```toml
+[output]
+mode = "copy"          # "rename" (default), "move" or "copy"
+to = "/backup/photos"  # destination folder; may use {$param}
+verify = true          # compare the content of every copy before finishing it
+```
+
+With `to`, targets are built below that folder instead of each file's own
+folder (so a `scope = "path"` template creates the structure there). Without
+`to`, `move` behaves like `rename` and `copy` creates the copies next to the
+originals. Copies keep the modification time and permissions; extended
+attributes, ACLs and alternate data streams are not copied. Moves to another
+drive copy the file, make it durable, and only then delete the original.
+Folders can only be renamed in place. The command line can override this
+table with `--copy-to DIR` or `--move-to DIR`.
+
+Undo removes copies only while they are exactly as they were created; a copy
+that was edited afterwards is kept and reported.
 
 ## Names, extensions and folders
 
@@ -53,7 +147,7 @@ Replaces every occurrence of a literal text.
   `tar.zst`, `tar.lz`, `tar.lzma` count as one. `.bashrc` has no extension.
   Folders never have an extension.
 - `/` is the only path separator in every recipe, on every system.
-- Targets can never leave the folder an item belongs to.
+- Targets can never leave the folder an item belongs to (or the `to` folder).
 
 ## Safety rules when loading
 
@@ -62,8 +156,8 @@ A recipe that this version cannot fully understand still loads, but
 
 - keys this version does not know (`step[0].speed: unknown setting`)
 - unknown step types (`step[2].type: unknown step type "teleport"`)
-- a `when` condition (conditions arrive in a later version; running the
-  recipe without them would rename files the recipe meant to skip)
+- invalid templates or conditions, unknown tokens, parameters, counters or
+  lookup tables
 - a `schema` newer than supported
 
 A rename tool never silently ignores part of a recipe.

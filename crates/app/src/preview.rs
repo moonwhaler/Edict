@@ -34,7 +34,25 @@ pub fn problem_code(p: &Problem) -> (i32, String) {
         Problem::MissingValue { token } => (16, token.clone()),
         // Free-text step errors stay English for now (known gap, M4).
         Problem::Step { message } => (17, message.clone()),
+        Problem::GroupProblem => (18, String::new()),
+        Problem::CopyFolder => (19, String::new()),
+        Problem::SameAsSource => (20, String::new()),
+        Problem::NotEnoughSpace { needed, available } => {
+            (21, format!("{} / {}", human_size(*needed), human_size(*available)))
+        }
     }
+}
+
+/// Bytes as a short human-readable size (1.4 GB).
+pub fn human_size(b: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = b as f64;
+    let mut u = 0;
+    while v >= 1000.0 && u < UNITS.len() - 1 {
+        v /= 1000.0;
+        u += 1;
+    }
+    if u == 0 { format!("{b} B") } else { format!("{v:.1} {}", UNITS[u]) }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -201,6 +219,12 @@ impl Model for PreviewModel {
             _ => (0, String::new(), 0),
         };
         let target = r.final_path.as_ref().or(r.target.as_ref()).map_or_else(String::new, |t| {
+            // Moves and copies: relative to the destination, which is named.
+            if let Some(d) = &p.dest
+                && let Ok(rel) = t.strip_prefix(d)
+            {
+                return format!("{}/{}", file_name(d), rel.display());
+            }
             match (r.source.parent(), t.parent()) {
                 (Some(a), Some(b)) if a == b => file_name(t),
                 (Some(a), _) => {
@@ -221,6 +245,7 @@ impl Model for PreviewModel {
             problem_count,
             selected: self.selected.borrow().contains(&r.source),
             adjusted: p.adjusted.binary_search(&i).is_ok(),
+            role: p.roles.get(i).copied().map_or(0, i32::from),
         })
     }
 

@@ -18,8 +18,8 @@ pub struct Item {
     pub path: PathBuf,
     pub root: PathBuf,
     pub kind: ItemKind,
-    /// Companion group (RAW + JPG + XMP, ...). Filled from M3 on.
-    pub group: Option<usize>,
+    /// Companion group (RAW + JPG + XMP, ...), see [`crate::companions`].
+    pub group: Option<crate::companions::Group>,
 }
 
 impl Item {

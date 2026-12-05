@@ -1,6 +1,7 @@
 use jiff::tz::TimeZone;
 
 use super::{Expr, Format, Part, Pipeline, Primary, Template, filters};
+use crate::lookup::LookupTable;
 use crate::text;
 use crate::value::Value;
 
@@ -21,6 +22,10 @@ pub trait Lookup {
     fn param(&self, name: &str) -> Option<Value>;
     fn counter(&self, name: Option<&str>) -> Option<CounterValue>;
     fn tz(&self) -> &TimeZone;
+    /// A recipe lookup table, for the `lookup(name)` filter.
+    fn table(&self, _name: &str) -> Option<&LookupTable> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -38,13 +43,21 @@ pub enum EvalError {
 }
 
 pub fn render(t: &Template, lookup: &dyn Lookup) -> Result<String, EvalError> {
+    render_with(t, lookup, true)
+}
+
+pub fn render_with(t: &Template, lookup: &dyn Lookup, guard_slashes: bool) -> Result<String, EvalError> {
     let mut out = String::new();
     for part in &t.parts {
         match part {
             Part::Lit(s) => out.push_str(s),
             Part::Expr(e) => {
                 let s = eval_expr(e, lookup)?;
-                out.extend(s.chars().map(|c| if c == '/' || c == '\\' { '_' } else { c }));
+                if guard_slashes {
+                    out.extend(s.chars().map(|c| if c == '/' || c == '\\' { '_' } else { c }));
+                } else {
+                    out.push_str(&s);
+                }
             }
         }
     }
@@ -76,6 +89,20 @@ fn eval_expr(e: &Expr, lookup: &dyn Lookup) -> Result<String, EvalError> {
     Err(EvalError::Missing { name: first_missing.unwrap_or_default() })
 }
 
+/// The typed value of an expression (first alternative that is not missing).
+pub(crate) fn eval_value(e: &Expr, lookup: &dyn Lookup) -> Result<Value, EvalError> {
+    let mut first_missing = None;
+    for p in &e.alts {
+        let (v, _) = eval_pipeline(p, lookup)?;
+        if v.is_missing() {
+            first_missing.get_or_insert_with(|| primary_name(&p.primary));
+            continue;
+        }
+        return Ok(v);
+    }
+    Err(EvalError::Missing { name: first_missing.unwrap_or_default() })
+}
+
 fn eval_pipeline(p: &Pipeline, lookup: &dyn Lookup) -> Result<(Value, Option<CounterValue>), EvalError> {
     let (mut v, mut counter) = match &p.primary {
         Primary::Token(n) => (lookup.token(n), None),
@@ -98,9 +125,13 @@ fn eval_pipeline(p: &Pipeline, lookup: &dyn Lookup) -> Result<(Value, Option<Cou
         counter = None;
     }
     for f in &p.filters {
-        v = filters::apply(&f.name, v, &f.args, lookup.tz())
+        v = filters::apply(&f.name, v, &f.args, lookup)
             .map_err(|message| EvalError::Filter { name: f.name.clone(), message })?;
         counter = None;
+        if v.is_missing() {
+            // `lookup` without a matching entry: the next `??` alternative applies.
+            return Ok((v, None));
+        }
     }
     Ok((v, counter))
 }

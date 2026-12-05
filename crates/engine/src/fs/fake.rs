@@ -25,6 +25,7 @@ struct State {
     next_ino: u64,
     mutations: usize,
     fail_at: Option<usize>,
+    space: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -33,6 +34,7 @@ struct Entry {
     kind: ItemKind,
     ino: u64,
     len: u64,
+    mtime: i64,
 }
 
 impl State {
@@ -86,7 +88,7 @@ impl State {
     fn insert(&mut self, path: &Path, kind: ItemKind, len: u64) {
         let key = self.key(path);
         self.next_ino += 1;
-        self.entries.insert(key, Entry { path: path.to_path_buf(), kind, ino: self.next_ino, len });
+        self.entries.insert(key, Entry { path: path.to_path_buf(), kind, ino: self.next_ino, len, mtime: 0 });
     }
 }
 
@@ -100,6 +102,7 @@ impl FakeFs {
                 next_ino: 0,
                 mutations: 0,
                 fail_at: None,
+                space: u64::MAX,
             }),
         }
     }
@@ -134,6 +137,22 @@ impl FakeFs {
         self.lock().insert(path, ItemKind::File, len);
     }
 
+    /// Creates a file with a given modification time (copies keep it).
+    pub fn add_file_mtime(&self, path: impl AsRef<Path>, len: u64, mtime: i64) {
+        let path = path.as_ref();
+        self.add_file(path, len);
+        let mut st = self.lock();
+        let key = st.key(path);
+        if let Some(e) = st.entries.get_mut(&key) {
+            e.mtime = mtime;
+        }
+    }
+
+    /// Free space reported for every volume.
+    pub fn set_space(&self, bytes: u64) {
+        self.lock().space = bytes;
+    }
+
     /// Everything below `path` gets device number `dev`.
     pub fn mount(&self, path: impl AsRef<Path>, dev: u64) {
         let mut st = self.lock();
@@ -165,12 +184,21 @@ impl Fs for FakeFs {
         let st = self.read();
         st.parent_ok(path)?;
         let key = st.key(path);
+        if key.is_empty() {
+            // The root always exists.
+            return Ok(Identity {
+                id: Some(FileId { dev: 1, ino: 0 }),
+                kind: ItemKind::Dir,
+                len: 0,
+                mtime_ns: Some(0),
+            });
+        }
         let e = st.entries.get(&key).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
         Ok(Identity {
             id: Some(FileId { dev: st.dev_for(&key), ino: e.ino }),
             kind: e.kind,
             len: e.len,
-            mtime_ns: Some(0),
+            mtime_ns: Some(e.mtime),
         })
     }
 
@@ -231,6 +259,57 @@ impl Fs for FakeFs {
         let st = self.read();
         let e = st.entries.get(&st.key(path)).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
         Ok(FileTimes { len: e.len, created: None, modified: None })
+    }
+
+    fn copy_file(&self, from: &Path, to: &Path, cancel: &std::sync::atomic::AtomicBool) -> io::Result<()> {
+        let mut st = self.lock();
+        st.mutate()?;
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+        }
+        st.parent_ok(from)?;
+        st.parent_ok(to)?;
+        let src = st.entries.get(&st.key(from)).cloned().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        if src.kind != ItemKind::File {
+            return Err(io::Error::from(io::ErrorKind::IsADirectory));
+        }
+        let to_key = st.key(to);
+        if st.entries.contains_key(&to_key) {
+            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+        }
+        st.next_ino += 1;
+        let ino = st.next_ino;
+        st.entries.insert(
+            to_key,
+            Entry { path: to.to_path_buf(), kind: ItemKind::File, ino, len: src.len, mtime: src.mtime },
+        );
+        Ok(())
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        let mut st = self.lock();
+        st.mutate()?;
+        let key = st.key(path);
+        match st.entries.get(&key) {
+            Some(e) if e.kind == ItemKind::File => {}
+            Some(_) => return Err(io::Error::from(io::ErrorKind::IsADirectory)),
+            None => return Err(io::Error::from(io::ErrorKind::NotFound)),
+        }
+        st.entries.remove(&key);
+        Ok(())
+    }
+
+    fn available_space(&self, _path: &Path) -> io::Result<u64> {
+        Ok(self.read().space)
+    }
+
+    fn same_content(&self, a: &Path, b: &Path) -> io::Result<bool> {
+        let st = self.read();
+        let get = |p: &Path| st.entries.get(&st.key(p)).map(|e| e.len);
+        match (get(a), get(b)) {
+            (Some(x), Some(y)) => Ok(x == y),
+            _ => Err(io::Error::from(io::ErrorKind::NotFound)),
+        }
     }
 
     fn create_dir(&self, path: &Path) -> io::Result<()> {

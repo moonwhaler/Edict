@@ -34,6 +34,9 @@ export component AppWindow inherits Window {
     in property <bool> drop-supported;
     in property <bool> busy;
     in property <string> note;
+    in property <string> progress-meta;
+    // 0 rename, 1 move, 2 copy
+    in property <int> rename-action;
     in property <bool> recursive;
     in property <[string]> recent;
     // Recipe
@@ -124,6 +127,8 @@ export component AppWindow inherits Window {
     callback theme-changed(int);
     callback keep-runs-changed(string);
     callback prompt-done(bool);
+    callback cancel-preview();
+    callback option-pick(string);
 
     forward-focus: shortcuts;
     shortcuts := FocusScope {
@@ -180,6 +185,8 @@ export component AppWindow inherits Window {
                     drop-supported: root.drop-supported;
                     busy: root.busy;
                     note: root.note;
+                    progress-text: root.progress-meta;
+                    cancel-preview => { root.cancel-preview(); }
                     recent: root.recent;
                     open-recent(i) => { root.open-recent(i); }
                     filter-changed(f) => { root.filter-changed(f); }
@@ -215,6 +222,7 @@ export component AppWindow inherits Window {
                     option-edited(k, v) => { root.option-edited(k, v); }
                     option-toggled(k, v) => { root.option-toggled(k, v); }
                     option-chosen(k, i) => { root.option-chosen(k, i); }
+                    option-pick(k) => { root.option-pick(k); }
                     insert-token(k, t) => { root.insert-token(k, t); }
                     select-step(i) => { root.select-step(i); }
                     toggle-step(i, v) => { root.toggle-step(i, v); }
@@ -259,7 +267,7 @@ export component AppWindow inherits Window {
                     VerticalLayout {
                         alignment: center;
                         Button {
-                            text: Strings.rename-button(root.count-changes);
+                            text: Strings.rename-button(root.count-changes, root.rename-action);
                             variant: 1;
                             enabled: root.can-rename;
                             clicked => { root.rename(); }

@@ -3,7 +3,7 @@
 use std::io;
 
 use crate::exec::OpStatus;
-use crate::fs::{DirCache, Fs, stat_opt};
+use crate::fs::{DirCache, Fs, Identity, ItemKindExt, stat_opt};
 use crate::journal::Journal;
 use crate::plan::Op;
 
@@ -26,7 +26,36 @@ pub fn undo_ops(journal: &Journal) -> Result<Vec<Op>, UndoError> {
     if applied.is_empty() {
         return Err(UndoError::NothingToUndo(journal.header.run_id.clone()));
     }
-    Ok(applied.into_iter().rev().map(|i| journal.ops[i].inverse()).collect())
+    Ok(applied.into_iter().rev().filter_map(|i| journal.ops[i].undo(journal.results.get(&i), i)).collect())
+}
+
+/// Copies and transfers that created their target just before a crash,
+/// before the journal recorded it. A file at the target is adopted only
+/// when the op had started (so its temp name was ours) **and** the file has
+/// the source's size and modification time (copies keep both). Anything
+/// else at the target is foreign and left alone.
+pub fn adoptions(fs: &dyn Fs, journal: &Journal) -> io::Result<Vec<(usize, Identity)>> {
+    let mut out = Vec::new();
+    for &i in &journal.started {
+        if journal.results.contains_key(&i) {
+            continue;
+        }
+        let Some(Op::Copy { from, to, id, .. } | Op::Transfer { from, to, id, .. }) = journal.ops.get(i) else {
+            continue;
+        };
+        let Some(t) = stat_opt(fs, to)? else { continue };
+        let source_like = |s: &Identity| s.len == t.len && s.mtime_ns.is_some() && s.mtime_ns == t.mtime_ns;
+        let src = stat_opt(fs, from)?;
+        let matches_source = match &src {
+            Some(s) => s.same_file(id) && source_like(s),
+            None => source_like(id),
+        };
+        let is_the_source = t.id.is_some() && t.id == id.id;
+        if t.kind.is_file() && matches_source && !is_the_source {
+            out.push((i, t));
+        }
+    }
+    Ok(out)
 }
 
 /// Works out which ops of an interrupted run actually happened, by looking at
@@ -52,6 +81,7 @@ pub fn analyse(fs: &dyn Fs, journal: &Journal) -> io::Result<Vec<OpStatus>> {
             status[i] = OpStatus::Reverted;
         }
     }
+    let adopted: std::collections::BTreeMap<usize, Identity> = adoptions(fs, journal)?.into_iter().collect();
     let mut dirs = DirCache::new(fs);
     let mut prefix = n;
     for (i, op) in journal.ops.iter().enumerate() {
@@ -80,6 +110,14 @@ pub fn analyse(fs: &dyn Fs, journal: &Journal) -> io::Result<Vec<OpStatus>> {
             Op::Mkdir { .. } => i < prefix,
             Op::Rmdir { path } if prefix == n => stat_opt(fs, path)?.is_none(),
             Op::Rmdir { .. } => false,
+            // Copies and transfers never take part in the prefix search;
+            // each is decided by its journal lines and what is on disk.
+            Op::Copy { .. } => journal.results.contains_key(&i) || adopted.contains_key(&i),
+            Op::Transfer { from, id, .. } => {
+                (journal.results.contains_key(&i) || adopted.contains_key(&i))
+                    && !stat_opt(fs, from)?.is_some_and(|s| s.same_file(id))
+            }
+            Op::Uncopy { to, created, .. } => !stat_opt(fs, to)?.is_some_and(|s| s.same_file(created)),
         };
         if done {
             status[i] = OpStatus::Done;

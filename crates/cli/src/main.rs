@@ -17,7 +17,7 @@ use edict_engine::plan::{ConflictPolicy, build_with_policy};
 use edict_engine::scan::{KindFilter, ScanOptions, scan};
 use edict_engine::steps::Batch;
 use edict_engine::store::Store;
-use edict_engine::tokens::{ItemTokens, TOKENS};
+use edict_engine::tokens::TOKENS;
 use edict_engine::value::Value;
 use edict_engine::{Item, ItemKind};
 use edict_engine::{branding, docs, evaluate, recipe, recover};
@@ -133,6 +133,15 @@ struct RunArgs {
     /// Also list unchanged rows
     #[arg(long)]
     all: bool,
+    /// Copy into this folder instead of renaming (overrides the recipe's [output])
+    #[arg(long, value_name = "DIR", conflicts_with = "move_to")]
+    copy_to: Option<PathBuf>,
+    /// Move into this folder (overrides the recipe's [output])
+    #[arg(long, value_name = "DIR")]
+    move_to: Option<PathBuf>,
+    /// Compare the content of every copy before finishing it
+    #[arg(long)]
+    verify: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -205,7 +214,7 @@ fn parse_param(s: &str) -> Result<(String, String), String> {
 
 fn load_recipe(path: &std::path::Path) -> Result<recipe::Loaded> {
     let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
-    let loaded = recipe::parse(&text).with_context(|| format!("in {}", path.display()))?;
+    let loaded = recipe::parse_with_base(&text, path.parent()).with_context(|| format!("in {}", path.display()))?;
     for issue in &loaded.issues {
         let level = if issue.blocks_run { "error" } else { "warning" };
         eprintln!("{level}: {}: {}: {}", path.display(), issue.path, issue.message);
@@ -229,11 +238,17 @@ fn tokens_cmd(path: &std::path::Path) -> Result<u8> {
     let kind = if meta.is_dir() { ItemKind::Dir } else { ItemKind::File };
     let root = abs.parent().map(std::path::Path::to_path_buf).unwrap_or_else(|| abs.clone());
     let item = Item::new(abs, root, kind);
-    let fs = RealFs;
-    let tokens = ItemTokens::new(&item, &fs);
+    let fs: Arc<RealFs> = Arc::new(RealFs);
+    let batch = Batch { meta: Some(Arc::new(edict_meta::MetaCache::new(fs.clone()))), fs, ..Default::default() };
+    let tokens = batch.tokens(&item);
     let tz = jiff::tz::TimeZone::system();
     let width = TOKENS.iter().map(|t| t.name.len()).max().unwrap_or(0);
+    let mut family = None;
     for t in TOKENS {
+        if family != Some(t.family.title()) {
+            family = Some(t.family.title());
+            println!("{}{}", if t.name == TOKENS[0].name { "" } else { "\n" }, t.family.title());
+        }
         let v = tokens.resolve(t.name, None, &tz);
         let shown = match &v {
             Value::Missing => "(missing)".to_owned(),
@@ -293,11 +308,7 @@ fn run(store: &Store, args: RunArgs) -> Result<u8> {
         },
         dirs_as_items: args.as_item,
     };
-    let mut scanned = scan(&args.paths, &opts);
-    let filtered = filter.retain(&mut scanned.items).map_err(anyhow::Error::msg)?;
-    if filtered > 0 {
-        eprintln!("note: {filtered} entries do not match the recipe's filter");
-    }
+    let scanned = scan(&args.paths, &opts);
     for (p, e) in &scanned.errors {
         eprintln!("warning: {}: {e}", p.display());
     }
@@ -305,8 +316,52 @@ fn run(store: &Store, args: RunArgs) -> Result<u8> {
         eprintln!("note: {} hidden entries skipped (use --hidden to include them)", scanned.hidden_skipped);
     }
     let rules = if args.portable { NameRules::Portable } else { NameRules::CurrentOs };
-    let batch = Batch { params, rules, ..Default::default() };
-    let cands = evaluate(&scanned.items, r, &batch).candidates;
+    let override_ = match (&args.copy_to, &args.move_to) {
+        (Some(d), _) => Some((recipe::OutputMode::Copy, d.clone())),
+        (_, Some(d)) => Some((recipe::OutputMode::Move, d.clone())),
+        _ => None,
+    };
+    let mut output = r.output_target(&params, override_).map_err(anyhow::Error::msg)?;
+    output.verify |= args.verify;
+    let fs: Arc<RealFs> = Arc::new(RealFs);
+    let batch = Batch {
+        params,
+        rules,
+        output,
+        meta: Some(Arc::new(edict_meta::MetaCache::new(fs.clone()))),
+        fs,
+        ..Default::default()
+    };
+    let cancel = cancel_flag();
+    let tty = std::io::IsTerminal::is_terminal(&std::io::stderr());
+    let progress = |done: usize, total: usize| {
+        if tty && total > 0 {
+            eprint!("\rreading metadata {done}/{total}…");
+            if done == total {
+                eprint!("\r\x1b[2K");
+            }
+        }
+    };
+    let prepared =
+        edict_engine::pipeline::prepare(scanned.items, r, &batch, &Default::default(), &cancel, &progress)
+            .map_err(anyhow::Error::msg)?;
+    let Some(prepared) = prepared else {
+        eprintln!("cancelled");
+        return Ok(code::ERROR);
+    };
+    if prepared.not_matching > 0 {
+        eprintln!("note: {} entries do not match the recipe's filter", prepared.not_matching);
+    }
+    if prepared.when.not_matching > 0 {
+        eprintln!("note: {} entries do not meet the filter condition", prepared.when.not_matching);
+    }
+    if prepared.when.missing > 0 {
+        eprintln!("note: {} entries lack a value the filter condition needs", prepared.when.missing);
+    }
+    if prepared.discovered > 0 {
+        eprintln!("note: {} companion files (sidecars, other formats) were added", prepared.discovered);
+    }
+    let cands = evaluate(&prepared.items, r, &batch).candidates;
     let policy = match args.on_conflict {
         OnConflict::Fail => ConflictPolicy::Fail,
         OnConflict::Skip => ConflictPolicy::Skip,
@@ -342,7 +397,6 @@ fn run(store: &Store, args: RunArgs) -> Result<u8> {
     let recipe_json = serde_json::to_value(r).ok();
     let header = exec::header(store, RunKind::Run, None, recipe_json, &plan.ops);
     let mut ex = Executor::begin(&RealFs, store, header, plan.ops.clone()).context("cannot write the run journal")?;
-    let cancel = cancel_flag();
     execute(&mut ex, &cancel, args.on_error, RunKind::Run)
 }
 

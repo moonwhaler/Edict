@@ -11,9 +11,11 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::counter::CounterDef;
+use crate::lookup::LookupDef;
+use crate::metadata::Family;
 use crate::model::Item;
 use crate::scan::KindFilter;
-use crate::steps::{CheckCtx, StepConfig, check_template};
+use crate::steps::{CheckCtx, CondPlace, StepConfig, check_condition, check_template};
 use crate::tokens;
 use crate::value::Value;
 
@@ -33,10 +35,48 @@ pub struct Recipe {
     pub params: Vec<Param>,
     #[serde(default, rename = "counter")]
     pub counters: Vec<CounterDef>,
+    #[serde(default, rename = "lookup", skip_serializing_if = "Vec::is_empty")]
+    pub lookups: Vec<LookupDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub companions: Option<crate::companions::Companions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<Output>,
     #[serde(default)]
     pub order: Order,
     #[serde(default, rename = "step")]
     pub steps: Vec<StepConfig>,
+}
+
+/// Where results go: renamed in place, moved or copied to a folder.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Output {
+    #[serde(default)]
+    pub mode: OutputMode,
+    /// Destination folder; may use `{$param}`. Without it, targets stay
+    /// below each item's own folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// Compare the content of copies before finishing them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub verify: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputMode {
+    #[default]
+    Rename,
+    Move,
+    Copy,
+}
+
+/// The resolved output of a batch.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OutputTarget {
+    pub action: crate::plan::Action,
+    /// Targets are built below this folder instead of each item's root.
+    pub dest: Option<std::path::PathBuf>,
+    pub verify: bool,
 }
 
 /// Which items a recipe applies to.
@@ -58,6 +98,9 @@ pub struct Filter {
     pub max_depth: Option<usize>,
     #[serde(default)]
     pub hidden: Option<bool>,
+    /// A condition every item must meet, e.g. `"exists(exif.date)"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
 }
 
 impl Filter {
@@ -74,24 +117,46 @@ impl Filter {
     }
 
     /// Keeps the items that pass the filter. Returns how many were removed.
+    /// A companion group stays as a whole when any member that is not a
+    /// sidecar passes.
     pub fn retain(&self, items: &mut Vec<Item>) -> Result<usize, String> {
+        use crate::companions::Role;
         let include = Self::globs(&self.include)?;
         let exclude = Self::globs(&self.exclude)?;
         let exts: Vec<String> = self.extensions.iter().map(|e| e.trim_start_matches('.').to_lowercase()).collect();
         let before = items.len();
-        items.retain(|item| {
-            let Some(name) = item.path.file_name() else { return false };
-            let name_str = name.to_string_lossy();
-            if !exts.is_empty() {
-                let (_, ext) = crate::model::split_name(&name_str, item.kind);
-                if !ext.is_some_and(|e| exts.contains(&e.to_lowercase())) {
+        let pass: Vec<bool> = items
+            .iter()
+            .map(|item| {
+                let Some(name) = item.path.file_name() else { return false };
+                let name_str = name.to_string_lossy();
+                if !exts.is_empty() {
+                    let (_, ext) = crate::model::split_name(&name_str, item.kind);
+                    if !ext.is_some_and(|e| exts.contains(&e.to_lowercase())) {
+                        return false;
+                    }
+                }
+                if include.as_ref().is_some_and(|g| !g.is_match(name)) {
                     return false;
                 }
+                !exclude.as_ref().is_some_and(|g| g.is_match(name))
+            })
+            .collect();
+        let mut group_ok: HashMap<std::sync::Arc<std::path::Path>, bool> = HashMap::new();
+        for (item, ok) in items.iter().zip(&pass) {
+            if let Some(g) = &item.group
+                && matches!(g.role, Role::Primary | Role::Alternate)
+            {
+                *group_ok.entry(g.primary.clone()).or_default() |= *ok;
             }
-            if include.as_ref().is_some_and(|g| !g.is_match(name)) {
-                return false;
+        }
+        let mut k = pass.into_iter();
+        items.retain(|item| {
+            let ok = k.next().unwrap_or(false);
+            match &item.group {
+                Some(g) => group_ok.get(&g.primary).copied().unwrap_or(false),
+                None => ok,
             }
-            !exclude.as_ref().is_some_and(|g| g.is_match(name))
         });
         Ok(before - items.len())
     }
@@ -218,6 +283,16 @@ impl Recipe {
         let params: Vec<String> = self.params.iter().map(|p| p.id.clone()).collect();
 
         let mut seen = HashSet::new();
+        for (i, l) in self.lookups.iter().enumerate() {
+            if l.name.trim().is_empty() {
+                issue(format!("lookup[{i}].name"), "a lookup table needs a name".into());
+            } else if !seen.insert(l.name.as_str()) {
+                issue(format!("lookup[{i}].name"), format!("\"{}\" is defined twice", l.name));
+            }
+        }
+        let tables: Vec<String> = self.lookups.iter().map(|l| l.name.clone()).collect();
+
+        let mut seen = HashSet::new();
         for (i, c) in self.counters.iter().enumerate() {
             if c.name.as_deref().is_some_and(|n| !is_ident(n)) {
                 issue(format!("counter[{i}].name"), "use letters, digits and _ only".into());
@@ -229,7 +304,7 @@ impl Recipe {
                 issue(format!("counter[{i}].step"), "must not be 0".into());
             }
             if !matches!(c.reset_on.as_str(), "batch" | "folder" | "") {
-                let ctx = CheckCtx { params: &params, counters: &[] };
+                let ctx = CheckCtx { params: &params, counters: &[], tables: &tables };
                 for f in check_template("reset_on", &c.reset_on, &ctx) {
                     issue(format!("counter[{i}].reset_on"), f.message);
                 }
@@ -252,11 +327,37 @@ impl Recipe {
             }
         }
 
-        let ctx = CheckCtx { params: &params, counters: &counters };
+        let ctx = CheckCtx { params: &params, counters: &counters, tables: &tables };
         for (i, step) in self.steps.iter().enumerate() {
             if let Some(s) = step.as_step() {
                 for f in s.check(&ctx) {
                     issue(format!("step[{i}].{}", f.field), f.message);
+                }
+            }
+            if let Some(w) = step.when().filter(|w| !w.trim().is_empty()) {
+                for f in check_condition("when", w, &ctx, CondPlace::Step) {
+                    issue(format!("step[{i}].when"), f.message);
+                }
+            }
+        }
+        if let Some(w) = self.filter.when.as_deref().filter(|w| !w.trim().is_empty()) {
+            for f in check_condition("when", w, &ctx, CondPlace::Filter) {
+                issue("filter.when".into(), f.message);
+            }
+        }
+        if let Some(to) = self.output.as_ref().and_then(|o| o.to.as_deref()) {
+            match crate::template::Template::parse(to) {
+                Err(e) => issue("output.to".into(), e.message),
+                Ok(t) => {
+                    for r in t.references() {
+                        match &r.primary {
+                            crate::template::Primary::Param(p) if params.contains(p) => {}
+                            crate::template::Primary::Param(p) => {
+                                issue("output.to".into(), format!("unknown parameter \"${p}\""))
+                            }
+                            _ => issue("output.to".into(), "only {$parameters} can be used in the destination".into()),
+                        }
+                    }
                 }
             }
         }
@@ -264,7 +365,196 @@ impl Recipe {
     }
 }
 
+impl Recipe {
+    /// An empty recipe in the current format.
+    pub fn new(name: impl Into<String>) -> Self {
+        Recipe {
+            schema: SCHEMA,
+            name: name.into(),
+            description: None,
+            tags: Vec::new(),
+            filter: Filter::default(),
+            params: Vec::new(),
+            counters: Vec::new(),
+            lookups: Vec::new(),
+            companions: None,
+            output: None,
+            order: Order::default(),
+            steps: Vec::new(),
+        }
+    }
+
+    /// Metadata families the recipe refers to anywhere (step settings,
+    /// conditions, order keys, counter resets). Over-approximates: every
+    /// string setting that parses as a template counts.
+    pub fn families(&self, phase: Phase) -> std::collections::BTreeSet<Family> {
+        let mut names: Vec<String> = Vec::new();
+        let push_refs = |refs: Vec<crate::template::Reference>, names: &mut Vec<String>| {
+            for r in refs {
+                if let crate::template::Primary::Token(n) = r.primary {
+                    names.push(n);
+                }
+            }
+        };
+        let from_cond = |s: &str, names: &mut Vec<String>| {
+            if let Ok(c) = crate::template::Condition::parse(s) {
+                push_refs(c.references(), names);
+            }
+        };
+        if phase == Phase::Filter {
+            if let Some(w) = &self.filter.when {
+                from_cond(w, &mut names);
+            }
+            return family_set(&names);
+        }
+        for step in self.steps.iter().filter(|s| s.enabled()) {
+            if let Some(w) = step.when() {
+                from_cond(w, &mut names);
+            }
+        }
+        let mut from_template = |s: &str| {
+            if let Ok(t) = crate::template::Template::parse(s) {
+                for r in t.references() {
+                    if let crate::template::Primary::Token(n) = r.primary {
+                        names.push(n);
+                    }
+                }
+            }
+        };
+        for step in self.steps.iter().filter(|s| s.enabled()) {
+            if let Ok(toml::Value::Table(t)) = toml::Value::try_from(step) {
+                for v in t.values() {
+                    if let toml::Value::String(s) = v {
+                        from_template(s);
+                    }
+                }
+            }
+        }
+        for c in &self.counters {
+            from_template(&c.reset_on);
+        }
+        for k in &self.order.by {
+            names.push(k.trim_start_matches('-').to_owned());
+        }
+        family_set(&names)
+    }
+
+    /// Resolves `[output]`. `override_` (CLI `--copy-to` / `--move-to`)
+    /// replaces the recipe's mode and folder. Relative folders are taken
+    /// from the current directory.
+    pub fn output_target(
+        &self,
+        params: &HashMap<String, Value>,
+        override_: Option<(OutputMode, std::path::PathBuf)>,
+    ) -> Result<OutputTarget, String> {
+        use crate::plan::Action;
+        let out = self.output.clone().unwrap_or_default();
+        let (mode, dest) = match override_ {
+            Some((m, p)) => (m, Some(p)),
+            None => {
+                let dest = match out.to.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+                    None => None,
+                    Some(t) => {
+                        let tpl =
+                            crate::template::Template::parse(t).map_err(|e| format!("output.to: {}", e.message))?;
+                        Some(std::path::PathBuf::from(
+                            tpl.render_path(&ParamLookup(params)).map_err(|e| format!("output.to: {e}"))?,
+                        ))
+                    }
+                };
+                (out.mode, dest)
+            }
+        };
+        let dest = match dest {
+            Some(d) => Some(std::path::absolute(&d).map_err(|e| format!("output.to: {e}"))?),
+            None => None,
+        };
+        let action = match (mode, &dest) {
+            (OutputMode::Copy, _) => Action::Copy,
+            (OutputMode::Move, Some(_)) => Action::MoveTo,
+            _ => Action::Rename,
+        };
+        // Rename keeps files below their own folders.
+        let dest = if mode == OutputMode::Rename { None } else { dest };
+        Ok(OutputTarget { action, dest, verify: out.verify })
+    }
+
+    /// The recipe's lookup tables, ready for evaluation.
+    pub fn tables(&self) -> crate::lookup::Tables {
+        crate::lookup::tables(&self.lookups)
+    }
+}
+
+/// When metadata is needed: for the filter condition, or for evaluation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Filter,
+    Evaluate,
+}
+
+/// Parameters only: `output.to` is resolved once per batch, not per file.
+struct ParamLookup<'a>(&'a HashMap<String, Value>);
+
+impl crate::template::Lookup for ParamLookup<'_> {
+    fn token(&self, _name: &str) -> Value {
+        Value::Missing
+    }
+    fn param(&self, name: &str) -> Option<Value> {
+        self.0.get(name).cloned()
+    }
+    fn counter(&self, _name: Option<&str>) -> Option<crate::template::CounterValue> {
+        None
+    }
+    fn tz(&self) -> &jiff::tz::TimeZone {
+        static UTC: jiff::tz::TimeZone = jiff::tz::TimeZone::UTC;
+        &UTC
+    }
+}
+
+fn family_set(names: &[String]) -> std::collections::BTreeSet<Family> {
+    let mut out = std::collections::BTreeSet::new();
+    for n in names {
+        if let Some(info) = tokens::find(n)
+            && info.family != Family::File
+        {
+            out.insert(info.family);
+        }
+    }
+    out
+}
+
 pub fn parse(text: &str) -> Result<Loaded, RecipeError> {
+    parse_with_base(text, None)
+}
+
+/// Like [`parse`]; `base` is the folder of the recipe file, used to read
+/// lookup files. Recipes without a file (starters, unsaved ones) have none.
+pub fn parse_with_base(text: &str, base: Option<&std::path::Path>) -> Result<Loaded, RecipeError> {
+    let mut loaded = parse_inner(text)?;
+    for (i, l) in loaded.recipe.lookups.iter_mut().enumerate() {
+        let Some(f) = l.file.as_deref().filter(|f| !f.trim().is_empty()) else { continue };
+        let path = std::path::Path::new(f);
+        let full = match base {
+            _ if path.is_absolute() => path.to_path_buf(),
+            Some(b) => b.join(path),
+            None => {
+                loaded.issues.push(Issue {
+                    path: format!("lookup[{i}].file"),
+                    message: "save the recipe before using a lookup file (its path is relative to the recipe)".into(),
+                    blocks_run: true,
+                });
+                continue;
+            }
+        };
+        match crate::lookup::read_csv(&full, l.header) {
+            Ok(m) => l.loaded = Some(std::sync::Arc::new(m)),
+            Err(e) => loaded.issues.push(Issue { path: format!("lookup[{i}].file"), message: e, blocks_run: true }),
+        }
+    }
+    Ok(loaded)
+}
+
+fn parse_inner(text: &str) -> Result<Loaded, RecipeError> {
     let raw: toml::Table = toml::from_str(text)?;
     let schema = raw.get("schema").and_then(toml::Value::as_integer);
     let recipe: Recipe = match toml::Value::Table(raw.clone()).try_into() {
@@ -298,13 +588,6 @@ pub fn parse(text: &str) -> Result<Loaded, RecipeError> {
             issues.push(Issue {
                 path: format!("{p}.type"),
                 message: format!("unknown step type \"{name}\""),
-                blocks_run: true,
-            });
-        }
-        if step.when().is_some_and(|w| !w.trim().is_empty()) {
-            issues.push(Issue {
-                path: format!("{p}.when"),
-                message: "conditions are not supported by this version yet".into(),
                 blocks_run: true,
             });
         }
@@ -461,7 +744,66 @@ mod tests {
         )
         .unwrap();
         let paths: Vec<_> = l.issues.iter().map(|i| i.path.as_str()).collect();
-        assert_eq!(paths, vec!["step[0].type", "step[1].when"]);
+        assert_eq!(paths, vec!["step[0].type"], "a valid condition no longer blocks");
+        let l = parse(
+            "schema = 1\nname = \"x\"\n[filter]\nwhen = \"n > 1\"\n[[step]]\ntype = \"replace\"\nfind = \"a\"\nwhen = \"ext = 'jpg'\"\n[[step]]\ntype = \"case\"\nmode = \"upper\"\nwhen = \"nope.token\"\n",
+        )
+        .unwrap();
+        let paths: Vec<_> = l.issues.iter().map(|i| i.path.as_str()).collect();
+        assert_eq!(paths, vec!["step[0].when", "step[1].when", "filter.when"], "{:?}", l.issues);
+        assert!(l.issues[2].message.contains("counters"));
+    }
+
+    #[test]
+    fn documented_example_loads() {
+        let doc = include_str!("../../../docs/recipe-format.md");
+        let start = doc.find("```toml\n").unwrap() + 8;
+        let end = start + doc[start..].find("```").unwrap();
+        let l = parse(&doc[start..end]).unwrap();
+        assert!(l.runnable(), "{:?}", l.issues);
+        assert!(l.recipe.companions.is_some() && l.recipe.output.is_some());
+    }
+
+    #[test]
+    fn families_per_phase() {
+        let l = parse(
+            r#"schema = 1
+name = "x"
+[filter]
+when = "exists(exif.date)"
+[order]
+by = ["audio.track"]
+[[counter]]
+reset_on = "{video.date}"
+[[step]]
+type = "template"
+pattern = "{hash.crc32} {media.date}"
+when = "audio.year > 2000"
+"#,
+        )
+        .unwrap();
+        assert!(l.runnable(), "{:?}", l.issues);
+        use crate::metadata::{Family, HashAlg};
+        let f: Vec<Family> = l.recipe.families(Phase::Filter).into_iter().collect();
+        assert_eq!(f, vec![Family::Image]);
+        let e: Vec<Family> = l.recipe.families(Phase::Evaluate).into_iter().collect();
+        assert_eq!(e, vec![Family::Audio, Family::Video, Family::Media, Family::Hash(HashAlg::Crc32)]);
+    }
+
+    #[test]
+    fn lookup_tables_load_and_check() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.csv"), "Beatles,The Beatles\n").unwrap();
+        let text = "schema = 1\nname = \"x\"\n[[lookup]]\nname = \"a\"\nfile = \"a.csv\"\n[[step]]\ntype = \"template\"\npattern = \"{stem|lookup('a') ?? stem}{stem|lookup('b')}\"\n";
+        let l = parse_with_base(text, Some(dir.path())).unwrap();
+        assert_eq!(l.issues.len(), 1, "{:?}", l.issues);
+        assert!(l.issues[0].message.contains("unknown lookup table \"b\""));
+        assert_eq!(l.recipe.tables()["a"].get("beatles"), Some("The Beatles"));
+        let l = parse(text).unwrap();
+        assert!(l.issues.iter().any(|i| i.path == "lookup[0].file" && i.message.contains("save the recipe")));
+        // Saving keeps the file reference and never inlines the CSV.
+        let saved = save(text, &l.recipe).unwrap();
+        assert!(saved.contains("file = \"a.csv\"") && !saved.contains("The Beatles"), "{saved}");
     }
 
     #[test]

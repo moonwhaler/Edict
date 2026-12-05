@@ -29,6 +29,38 @@ pub struct Candidate {
     pub source: PathBuf,
     pub kind: ItemKind,
     pub target: Result<PathBuf, Vec<Problem>>,
+    /// Companion group: rows of one group succeed or fail together.
+    pub group: Option<Grouping>,
+    pub action: Action,
+    /// Copies and cross-drive moves compare content before finishing.
+    pub verify: bool,
+}
+
+/// What happens to a row's file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Action {
+    /// Rename in place (or move within its root).
+    #[default]
+    Rename,
+    /// Move into another destination folder: across drives this becomes a
+    /// transfer (copy, then delete the original).
+    MoveTo,
+    /// Copy into the target; the original stays.
+    Copy,
+}
+
+impl Candidate {
+    pub fn new(source: PathBuf, kind: ItemKind, target: Result<PathBuf, Vec<Problem>>) -> Self {
+        Self { source, kind, target, group: None, action: Action::Rename, verify: false }
+    }
+}
+
+/// A candidate's companion group. `id` is the index of the group's primary
+/// in the candidate list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Grouping {
+    pub id: u32,
+    pub role: crate::companions::Role,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -61,6 +93,9 @@ pub enum Op {
         #[serde(with = "pathenc")]
         to: PathBuf,
         id: Identity,
+        /// Companion group: skipping one op skips the whole group.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group: Option<u32>,
     },
     Mkdir {
         #[serde(with = "pathenc")]
@@ -70,20 +105,126 @@ pub enum Op {
         #[serde(with = "pathenc")]
         path: PathBuf,
     },
+    /// Copies `from` (still the file `id`) into the unique `temp` in the
+    /// target folder, then renames `temp` to `to` without replacing.
+    Copy {
+        #[serde(with = "pathenc")]
+        from: PathBuf,
+        #[serde(with = "pathenc")]
+        to: PathBuf,
+        #[serde(with = "pathenc")]
+        temp: PathBuf,
+        id: Identity,
+        /// Compare the content of both files before the rename.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        verify: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group: Option<u32>,
+    },
+    /// A move to another volume: the steps of `Copy`, then the source is
+    /// deleted after checking it is still the file `id`.
+    Transfer {
+        #[serde(with = "pathenc")]
+        from: PathBuf,
+        #[serde(with = "pathenc")]
+        to: PathBuf,
+        #[serde(with = "pathenc")]
+        temp: PathBuf,
+        id: Identity,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        verify: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group: Option<u32>,
+    },
+    /// Undo of a copy: deletes `to` only while it is still exactly the
+    /// file the copy created (`created`). `id` is the copy's source, for redo.
+    Uncopy {
+        #[serde(with = "pathenc")]
+        from: PathBuf,
+        #[serde(with = "pathenc")]
+        to: PathBuf,
+        created: Identity,
+        id: Identity,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group: Option<u32>,
+    },
+}
+
+/// A fresh temporary name next to `near`, for ops created at undo time.
+pub fn fresh_temp(near: &Path, salt: usize) -> PathBuf {
+    let dir = near.parent().unwrap_or(Path::new(""));
+    dir.join(format!("{TEMP_PREFIX}{}-u{salt}", seed()))
 }
 
 impl Op {
-    pub fn inverse(&self) -> Op {
-        match self {
-            Op::Rename { from, to, id } => Op::Rename { from: to.clone(), to: from.clone(), id: id.clone() },
+    /// The op that reverts this one. Copy and transfer need the identity of
+    /// the file they created (`result`); without it they were not applied
+    /// and there is nothing to revert. `salt` keeps temp names unique.
+    pub fn undo(&self, result: Option<&Identity>, salt: usize) -> Option<Op> {
+        Some(match self {
+            Op::Rename { from, to, id, group } => {
+                Op::Rename { from: to.clone(), to: from.clone(), id: id.clone(), group: *group }
+            }
             Op::Mkdir { path } => Op::Rmdir { path: path.clone() },
             Op::Rmdir { path } => Op::Mkdir { path: path.clone() },
+            Op::Copy { from, to, id, group, .. } => Op::Uncopy {
+                from: from.clone(),
+                to: to.clone(),
+                created: result?.clone(),
+                id: id.clone(),
+                group: *group,
+            },
+            Op::Transfer { from, to, verify, group, .. } => Op::Transfer {
+                from: to.clone(),
+                to: from.clone(),
+                temp: fresh_temp(from, salt),
+                id: result?.clone(),
+                verify: *verify,
+                group: *group,
+            },
+            Op::Uncopy { from, to, id, group, .. } => Op::Copy {
+                from: from.clone(),
+                to: to.clone(),
+                temp: fresh_temp(to, salt),
+                id: id.clone(),
+                verify: false,
+                group: *group,
+            },
+        })
+    }
+
+    /// Whether the op moves a file away from `from` (so its path frees up).
+    pub fn vacates(&self) -> bool {
+        matches!(self, Op::Rename { .. } | Op::Transfer { .. })
+    }
+
+    /// Whether the op creates a file whose identity is recorded in the journal.
+    pub fn creates(&self) -> bool {
+        matches!(self, Op::Copy { .. } | Op::Transfer { .. })
+    }
+
+    pub fn group(&self) -> Option<u32> {
+        match self {
+            Op::Rename { group, .. }
+            | Op::Copy { group, .. }
+            | Op::Transfer { group, .. }
+            | Op::Uncopy { group, .. } => *group,
+            Op::Mkdir { .. } | Op::Rmdir { .. } => None,
+        }
+    }
+
+    /// Every path the op touches.
+    pub fn paths(&self) -> Vec<&Path> {
+        match self {
+            Op::Rename { from, to, .. } | Op::Uncopy { from, to, .. } => vec![from, to],
+            Op::Copy { from, to, temp, .. } | Op::Transfer { from, to, temp, .. } => vec![from, to, temp],
+            Op::Mkdir { path } | Op::Rmdir { path } => vec![path],
         }
     }
 
     pub fn identity(&self) -> Option<&Identity> {
         match self {
-            Op::Rename { id, .. } => Some(id),
+            Op::Rename { id, .. } | Op::Copy { id, .. } | Op::Transfer { id, .. } => Some(id),
             _ => None,
         }
     }
@@ -193,13 +334,24 @@ fn seed() -> String {
     format!("{:x}{:x}", std::process::id() & 0xffff, nanos)
 }
 
+/// Whether a target is on the source's volume.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Device {
+    Same,
+    Other,
+    Unknown,
+}
+
 /// What is at a target path.
 enum Probe {
     Exists(Identity),
-    /// Free; `dirs` are the missing parent folders (outermost first).
+    /// Free; `dirs` are the missing parent folders (outermost first);
+    /// `existing` is the nearest folder that exists.
     Free {
         dirs: Vec<PathBuf>,
         problem: Option<Problem>,
+        device: Device,
+        existing: Option<(PathBuf, Option<u64>)>,
     },
     Failed(Problem),
 }
@@ -211,17 +363,18 @@ fn probe_target(fs: &dyn Fs, target: &Path, source: &Identity) -> Probe {
         Ok(None) => {
             let mut dirs = Vec::new();
             let mut problem = None;
+            let mut device = Device::Unknown;
+            let mut existing = None;
             let mut p = target.parent();
             while let Some(dir) = p {
                 match stat_opt(fs, dir) {
                     Ok(Some(did)) => {
                         if did.kind != ItemKind::Dir {
                             problem = Some(Problem::ParentIsFile);
-                        } else if let (Some(a), Some(b)) = (did.dev(), source.dev())
-                            && a != b
-                        {
-                            problem = Some(Problem::OtherDevice);
+                        } else if let (Some(a), Some(b)) = (did.dev(), source.dev()) {
+                            device = if a == b { Device::Same } else { Device::Other };
                         }
+                        existing = Some((dir.to_path_buf(), did.dev()));
                         break;
                     }
                     Ok(None) => {
@@ -235,7 +388,7 @@ fn probe_target(fs: &dyn Fs, target: &Path, source: &Identity) -> Probe {
                 }
             }
             dirs.reverse();
-            Probe::Free { dirs, problem }
+            Probe::Free { dirs, problem, device, existing }
         }
     }
 }
@@ -263,6 +416,14 @@ pub fn build_cancellable(fs: &dyn Fs, cands: &[Candidate], cancel: &AtomicBool) 
         for (i, (c, st)) in cands.iter().zip(stats).enumerate() {
             match &c.target {
                 Err(p) => problems[i].extend(p.iter().cloned()),
+                Ok(t) if c.action == Action::Copy => {
+                    if *t == c.source {
+                        problems[i].push(Problem::SameAsSource);
+                    }
+                    if c.kind == ItemKind::Dir {
+                        problems[i].push(Problem::CopyFolder);
+                    }
+                }
                 Ok(t) => unchanged[i] = *t == c.source,
             }
             match st {
@@ -327,16 +488,35 @@ pub fn build_cancellable(fs: &dyn Fs, cands: &[Candidate], cancel: &AtomicBool) 
     }
     // Sources by key, only needed when some target is occupied.
     let by_source: HashMap<String, usize> = if probes.iter().any(|p| matches!(p, Some(Probe::Exists(_)))) {
-        active.par_iter().map(|&i| (keys.key(&cands[i].source), i)).collect()
+        // Copies leave their source in place: it never frees a target.
+        active
+            .par_iter()
+            .filter(|&&i| cands[i].action != Action::Copy)
+            .map(|&i| (keys.key(&cands[i].source), i))
+            .collect()
     } else {
         HashMap::new()
     };
     let mut needs_temp = vec![false; n];
+    let mut transfer = vec![false; n];
+    let mut dest_dir: Vec<Option<(PathBuf, Option<u64>)>> = vec![None; n];
     let mut blocker: Vec<Option<usize>> = vec![None; n];
     let mut mkdirs: Vec<Vec<PathBuf>> = vec![Vec::new(); n];
     for (&i, probe) in to_probe.iter().zip(probes) {
         let (Some(probe), Some(sid)) = (probe, src_id[i].as_ref()) else { continue };
+        let copy = cands[i].action == Action::Copy;
         match probe {
+            Probe::Exists(tid) if copy => {
+                // A copy may wait for a file that moves away, never replace one.
+                if let Some(&j) = by_source.get(&tkey[i])
+                    && j != i
+                    && src_id[j].as_ref().is_some_and(|s| s.same_file(&tid))
+                {
+                    blocker[i] = Some(j);
+                } else {
+                    problems[i].push(Problem::TargetExists);
+                }
+            }
             Probe::Exists(tid) => {
                 if sid.same_file(&tid) {
                     // Same file under another spelling (case or normalisation only).
@@ -351,10 +531,21 @@ pub fn build_cancellable(fs: &dyn Fs, cands: &[Candidate], cancel: &AtomicBool) 
                     problems[i].push(Problem::TargetExists);
                 }
             }
-            Probe::Free { dirs, problem } => {
+            Probe::Free { dirs, problem, device, existing } => {
                 if let Some(p) = problem {
                     problems[i].push(p);
                 }
+                let file = cands[i].kind == ItemKind::File;
+                match (copy, device, cands[i].action) {
+                    (true, _, _) => {}
+                    (false, Device::Other, _) if file => transfer[i] = true,
+                    (false, Device::Other, _) => problems[i].push(Problem::OtherDevice),
+                    // No device numbers (FAT, exFAT): moving to another folder
+                    // tree is treated as possibly crossing drives.
+                    (false, Device::Unknown, Action::MoveTo) if file => transfer[i] = true,
+                    _ => {}
+                }
+                dest_dir[i] = existing;
                 mkdirs[i] = dirs;
             }
             Probe::Failed(p) => problems[i].push(p),
@@ -393,6 +584,30 @@ pub fn build_cancellable(fs: &dyn Fs, cands: &[Candidate], cancel: &AtomicBool) 
         }
     }
 
+    // Enough free space for copies and transfers, per target volume.
+    {
+        let mut need: HashMap<String, (PathBuf, u64, Vec<usize>)> = HashMap::new();
+        for &i in &active {
+            if !problems[i].is_empty() || !(cands[i].action == Action::Copy || transfer[i]) {
+                continue;
+            }
+            let Some((dir, dev)) = &dest_dir[i] else { continue };
+            let key = dev.map_or_else(|| dir.to_string_lossy().into_owned(), |d| format!("dev:{d}"));
+            let e = need.entry(key).or_insert_with(|| (dir.clone(), 0, Vec::new()));
+            e.1 = e.1.saturating_add(src_id[i].as_ref().map_or(0, |s| s.len));
+            e.2.push(i);
+        }
+        for (dir, needed, rows) in need.into_values() {
+            let Ok(available) = fs.available_space(&dir) else { continue };
+            // Keep a 1% margin for metadata and other writers.
+            if needed > available - available / 100 {
+                for i in rows {
+                    problems[i].push(Problem::NotEnoughSpace { needed, available });
+                }
+            }
+        }
+    }
+
     let ok: Vec<bool> = (0..n).map(|i| !unchanged[i] && problems[i].is_empty()).collect();
     let mut temps = Temps { fs, seed: seed(), n: 0, used: HashSet::new() };
     let mut ops = Vec::new();
@@ -421,6 +636,7 @@ pub fn build_cancellable(fs: &dyn Fs, cands: &[Candidate], cancel: &AtomicBool) 
         src_id: &src_id,
         blocker: &blocker,
         needs_temp: &needs_temp,
+        transfer: &transfer,
         done: vec![false; n],
         on_path: vec![false; n],
         temp_of: HashMap::new(),
@@ -435,7 +651,7 @@ pub fn build_cancellable(fs: &dyn Fs, cands: &[Candidate], cancel: &AtomicBool) 
     let dir_moves: Vec<(PathBuf, PathBuf)> = ops
         .iter()
         .filter_map(|op| match op {
-            Op::Rename { from, to, id } if id.kind == ItemKind::Dir => Some((from.clone(), to.clone())),
+            Op::Rename { from, to, id, .. } if id.kind == ItemKind::Dir => Some((from.clone(), to.clone())),
             _ => None,
         })
         .collect();
@@ -465,7 +681,29 @@ pub fn build_cancellable(fs: &dyn Fs, cands: &[Candidate], cancel: &AtomicBool) 
             Row { source: c.source.clone(), target: target(i).cloned(), final_path, status }
         })
         .collect();
-    Some(Plan { rows, ops })
+    let mut plan = Plan { rows, ops };
+    propagate_group_problems(&mut plan, cands);
+    Some(plan)
+}
+
+/// A group fails as a whole: when any of its rows has a problem, every
+/// other row of the group gets [`Problem::GroupProblem`].
+fn propagate_group_problems(plan: &mut Plan, cands: &[Candidate]) {
+    let bad: HashSet<u32> = cands
+        .iter()
+        .zip(&plan.rows)
+        .filter(|(_, r)| matches!(r.status, RowStatus::Problems { .. }))
+        .filter_map(|(c, _)| c.group.map(|g| g.id))
+        .collect();
+    if bad.is_empty() {
+        return;
+    }
+    for (c, r) in cands.iter().zip(plan.rows.iter_mut()) {
+        if c.group.is_some_and(|g| bad.contains(&g.id)) && !matches!(r.status, RowStatus::Problems { .. }) {
+            r.status = RowStatus::Problems { problems: vec![Problem::GroupProblem] };
+            r.final_path = None;
+        }
+    }
 }
 
 struct Order<'a> {
@@ -473,6 +711,7 @@ struct Order<'a> {
     src_id: &'a [Option<Identity>],
     blocker: &'a [Option<usize>],
     needs_temp: &'a [bool],
+    transfer: &'a [bool],
     done: Vec<bool>,
     on_path: Vec<bool>,
     temp_of: HashMap<usize, PathBuf>,
@@ -495,7 +734,7 @@ impl Order<'_> {
             if self.on_path[m] {
                 let from = self.cands[m].source.clone();
                 let tmp = temps.next(&from);
-                ops.push(Op::Rename { from: from.clone(), to: tmp.clone(), id: self.id(m) });
+                ops.push(Op::Rename { from: from.clone(), to: tmp.clone(), id: self.id(m), group: self.group(m) });
                 self.temp_of.insert(m, tmp);
                 break;
             }
@@ -510,6 +749,10 @@ impl Order<'_> {
         }
     }
 
+    fn group(&self, i: usize) -> Option<u32> {
+        self.cands[i].group.map(|g| g.id)
+    }
+
     fn id(&self, i: usize) -> Identity {
         self.src_id[i].clone().unwrap_or(Identity { id: None, kind: self.cands[i].kind, len: 0, mtime_ns: None })
     }
@@ -518,12 +761,37 @@ impl Order<'_> {
         let source = &self.cands[k].source;
         let Ok(target) = &self.cands[k].target else { return };
         let from = self.temp_of.remove(&k).unwrap_or_else(|| source.clone());
+        let c = &self.cands[k];
+        if c.action == Action::Copy {
+            let temp = temps.next(target);
+            ops.push(Op::Copy {
+                from,
+                to: target.clone(),
+                temp,
+                id: self.id(k),
+                verify: c.verify,
+                group: self.group(k),
+            });
+            return;
+        }
+        if self.transfer[k] {
+            let temp = temps.next(target);
+            ops.push(Op::Transfer {
+                from,
+                to: target.clone(),
+                temp,
+                id: self.id(k),
+                verify: c.verify,
+                group: self.group(k),
+            });
+            return;
+        }
         if self.needs_temp[k] {
             let tmp = temps.next(source);
-            ops.push(Op::Rename { from, to: tmp.clone(), id: self.id(k) });
-            ops.push(Op::Rename { from: tmp, to: target.clone(), id: self.id(k) });
+            ops.push(Op::Rename { from, to: tmp.clone(), id: self.id(k), group: self.group(k) });
+            ops.push(Op::Rename { from: tmp, to: target.clone(), id: self.id(k), group: self.group(k) });
         } else {
-            ops.push(Op::Rename { from, to: target.clone(), id: self.id(k) });
+            ops.push(Op::Rename { from, to: target.clone(), id: self.id(k), group: self.group(k) });
         }
     }
 }
@@ -559,6 +827,9 @@ pub fn build_with_policy_cancellable(
     let mut work: Vec<Candidate> = cands.to_vec();
     let mut changed: HashSet<usize> = HashSet::new();
     let mut suffix = vec![1usize; cands.len()];
+    let members = |id: u32| -> Vec<usize> {
+        cands.iter().enumerate().filter(|(_, c)| c.group.is_some_and(|g| g.id == id)).map(|(j, _)| j).collect()
+    };
     for _round in 0..64 {
         let plan = build_cancellable(fs, &work, cancel)?;
         let problem_rows: Vec<usize> = plan
@@ -576,9 +847,17 @@ pub fn build_with_policy_cancellable(
             let RowStatus::Problems { problems } = &plan.rows[i].status else { continue };
             match policy {
                 ConflictPolicy::Skip => {
-                    work[i].target = Ok(work[i].source.clone());
-                    changed.insert(i);
-                    progressed = true;
+                    let rows = match cands[i].group {
+                        Some(g) => members(g.id),
+                        None => vec![i],
+                    };
+                    for j in rows {
+                        if work[j].target.as_ref().ok() != Some(&work[j].source) {
+                            work[j].target = Ok(work[j].source.clone());
+                            changed.insert(j);
+                            progressed = true;
+                        }
+                    }
                 }
                 ConflictPolicy::Suffix if problems.iter().all(Problem::is_conflict) => {
                     // In a duplicate group the first row keeps its name.
@@ -589,10 +868,29 @@ pub fn build_with_policy_cancellable(
                     if first_of_group {
                         continue;
                     }
-                    let Ok(base) = &cands[i].target else { continue };
-                    suffix[i] += 1;
-                    work[i].target = Ok(with_suffix(base, suffix[i], cands[i].kind));
-                    changed.insert(i);
+                    // In a companion group the primary takes the suffix and
+                    // the companions follow, so their names keep matching.
+                    let p = cands[i].group.map_or(i, |g| g.id as usize);
+                    let Ok(base) = &cands[p].target else { continue };
+                    suffix[p] += 1;
+                    let new_target = with_suffix(base, suffix[p], cands[p].kind);
+                    work[p].target = Ok(new_target.clone());
+                    changed.insert(p);
+                    if let Some(g) = cands[i].group {
+                        for j in members(g.id) {
+                            if j != p
+                                && let Some(gj) = cands[j].group
+                            {
+                                work[j].target = Ok(crate::companions::companion_target(
+                                    &cands[p].source,
+                                    &new_target,
+                                    gj.role,
+                                    &cands[j].source,
+                                ));
+                                changed.insert(j);
+                            }
+                        }
+                    }
                     progressed = true;
                 }
                 _ => {}

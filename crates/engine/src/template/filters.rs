@@ -3,7 +3,7 @@
 
 use jiff::tz::TimeZone;
 
-use super::Arg;
+use super::{Arg, Lookup};
 use crate::text;
 use crate::value::Value;
 
@@ -155,6 +155,30 @@ pub const FILTERS: &[FilterInfo] = &[
         example: "{n|alpha}",
     },
     FilterInfo {
+        name: "ascii",
+        args: &[],
+        optional: 0,
+        signature: "ascii",
+        doc: "Transliterate to plain ASCII: \"Ä\" becomes \"A\", \"ß\" \"ss\", \"北京\" \"Bei Jing\".",
+        example: "{artist|ascii}",
+    },
+    FilterInfo {
+        name: "lookup",
+        args: &[Text],
+        optional: 0,
+        signature: "lookup(table)",
+        doc: "Replace the value with its entry in a recipe `[[lookup]]` table. No entry: missing (use `??` for a fallback).",
+        example: "{audio.artist|lookup('artists') ?? audio.artist}",
+    },
+    FilterInfo {
+        name: "format",
+        args: &[Text],
+        optional: 0,
+        signature: "format(spec)",
+        doc: "A date as text in a strftime format; useful in conditions.",
+        example: "{exif.date|format('%Y')}",
+    },
+    FilterInfo {
         name: "utc",
         args: &[],
         optional: 0,
@@ -214,7 +238,7 @@ fn pad(s: &str, width: i64, fill: &str, left: bool) -> String {
 }
 
 /// Applies a filter. Arguments were validated by [`check`].
-pub fn apply(name: &str, v: Value, args: &[Arg], _tz: &TimeZone) -> Result<Value, String> {
+pub fn apply(name: &str, v: Value, args: &[Arg], lookup: &dyn Lookup) -> Result<Value, String> {
     let s = || v.to_string();
     Ok(match name {
         "lower" => Value::Str(s().to_lowercase()),
@@ -257,6 +281,19 @@ pub fn apply(name: &str, v: Value, args: &[Arg], _tz: &TimeZone) -> Result<Value
         },
         "roman" => Value::Str(text::roman(v.as_int().ok_or_else(|| format!("\"{v}\" is not a number"))?)),
         "alpha" => Value::Str(text::alpha(v.as_int().ok_or_else(|| format!("\"{v}\" is not a number"))?)),
+        "ascii" => Value::Str(deunicode::deunicode_with_tofu(&s(), "_")),
+        "lookup" => {
+            let table = text_arg(args, 0, "");
+            let t = lookup.table(&table).ok_or_else(|| format!("no lookup table \"{table}\""))?;
+            t.get(&s()).map_or(Value::Missing, |found| Value::Str(found.to_owned()))
+        }
+        "format" => match &v {
+            Value::DateTime(z) => Value::Str(
+                jiff::fmt::strtime::format(text_arg(args, 0, "").as_bytes(), z)
+                    .map_err(|e| format!("invalid date format: {e}"))?,
+            ),
+            other => return Err(format!("\"{other}\" is not a date")),
+        },
         "utc" => match v {
             Value::DateTime(z) => Value::DateTime(z.with_time_zone(TimeZone::UTC)),
             other => return Err(format!("\"{other}\" is not a date")),

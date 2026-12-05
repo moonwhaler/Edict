@@ -1,0 +1,28 @@
+[package]
+name = "edict-meta"
+description = "Metadata readers (audio tags, EXIF, video, hashes) for the rename engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+edict-engine = { path = "../engine" }
+blake3 = "1.8.9"
+chrono = { version = "0.4", default-features = false }
+crc32fast = "1.5.6"
+jiff = "1.1.0"
+lofty = "0.25.5"
+md5 = { package = "md-5", version = "0.11.0" }
+nom-exif = "3.8.0"
+rayon = "1.12.0"
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+
+[dev-dependencies]
+proptest = "1.12.0"
+tempfile = "3.27.0"

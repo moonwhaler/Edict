@@ -114,6 +114,30 @@ impl Fs for CachedFs {
         self.invalidate(path);
         r
     }
+
+    fn copy_file(&self, from: &Path, to: &Path, cancel: &std::sync::atomic::AtomicBool) -> io::Result<()> {
+        let r = self.inner.copy_file(from, to, cancel);
+        self.invalidate(to);
+        r
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        let r = self.inner.remove_file(path);
+        self.invalidate(path);
+        r
+    }
+
+    fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+        self.inner.sync_dir(dir)
+    }
+
+    fn available_space(&self, path: &Path) -> io::Result<u64> {
+        self.inner.available_space(path)
+    }
+
+    fn same_content(&self, a: &Path, b: &Path) -> io::Result<bool> {
+        self.inner.same_content(a, b)
+    }
 }
 
 #[cfg(test)]

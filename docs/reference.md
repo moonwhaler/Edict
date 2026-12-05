@@ -20,6 +20,11 @@ A token without a value (no tag, no date) is **missing**: the row is blocked unl
 
 ## Tokens
 
+Audio, image, video and hash tokens are read from the file's content (tags, EXIF, track headers) and only when a recipe uses them. Files of another type simply have no value (missing).
+
+
+### File
+
 | Token | Type | Meaning | Example |
 |---|---|---|---|
 | `name` | text | Current file name with extension. | `holiday.jpg` |
@@ -37,6 +42,76 @@ A token without a value (no tag, no date) is **missing**: the row is blocked unl
 | `size` | number | Size in bytes (files only). | `2483991` |
 | `created` | date/time | Creation time (where the filesystem records it). | `2024-07-14` |
 | `modified` | date/time | Last modification time. | `2024-07-15` |
+
+### Audio
+
+| Token | Type | Meaning | Example |
+|---|---|---|---|
+| `audio.title` | text | Track title tag. | `Blue in Green` |
+| `audio.artist` | text | Track artist tag. | `Miles Davis` |
+| `audio.album` | text | Album tag. | `Kind of Blue` |
+| `audio.albumartist` | text | Album artist tag. | `Miles Davis` |
+| `audio.track` | number | Track number. | `3` |
+| `audio.tracktotal` | number | Number of tracks on the disc. | `5` |
+| `audio.disc` | number | Disc number. | `1` |
+| `audio.disctotal` | number | Number of discs. | `1` |
+| `audio.year` | number | Release year. | `1959` |
+| `audio.date` | date/time | Full release date, when the tag has one. | `1959-08-17` |
+| `audio.genre` | text | Genre tag. | `Jazz` |
+| `audio.composer` | text | Composer tag. | `Bill Evans` |
+| `audio.comment` | text | Comment tag. | `Remastered` |
+| `audio.duration` | number | Length in seconds. | `337` |
+| `audio.bitrate` | number | Audio bitrate in kbit/s. | `320` |
+| `audio.samplerate` | number | Sample rate in Hz. | `44100` |
+| `audio.channels` | number | Number of channels. | `2` |
+| `audio.codec` | text | File format, e.g. FLAC, MP3, AAC. | `FLAC` |
+
+### Image (EXIF)
+
+| Token | Type | Meaning | Example |
+|---|---|---|---|
+| `exif.date` | date/time | When the photo was taken (DateTimeOriginal, else CreateDate). | `2024-07-14` |
+| `exif.make` | text | Camera maker. | `Canon` |
+| `exif.model` | text | Camera model. | `EOS R6` |
+| `exif.lens` | text | Lens model. | `RF24-105mm F4 L IS USM` |
+| `exif.iso` | number | ISO speed. | `400` |
+| `exif.fnumber` | decimal | Aperture (f-number). | `4` |
+| `exif.exposure` | text | Exposure time. | `1/250` |
+| `exif.focal` | decimal | Focal length in mm. | `50` |
+| `exif.width` | number | Image width in pixels. | `6000` |
+| `exif.height` | number | Image height in pixels. | `4000` |
+| `exif.orientation` | number | EXIF orientation (1 to 8). | `1` |
+| `exif.gps.lat` | decimal | GPS latitude in degrees (south is negative). | `48.1372` |
+| `exif.gps.lon` | decimal | GPS longitude in degrees (west is negative). | `11.5756` |
+
+### Video
+
+| Token | Type | Meaning | Example |
+|---|---|---|---|
+| `video.date` | date/time | When the video was recorded. | `2024-07-14` |
+| `video.duration` | number | Length in seconds. | `95` |
+| `video.width` | number | Frame width in pixels. | `3840` |
+| `video.height` | number | Frame height in pixels. | `2160` |
+| `video.make` | text | Device maker, when the recorder stores it. | `Apple` |
+| `video.model` | text | Device model, when the recorder stores it. | `iPhone 15` |
+
+### Media
+
+| Token | Type | Meaning | Example |
+|---|---|---|---|
+| `media.date` | date/time | First of exif.date, video.date, audio.date. No file-time fallback. | `2024-07-14` |
+| `media.width` | number | First of exif.width, video.width. | `6000` |
+| `media.height` | number | First of exif.height, video.height. | `4000` |
+
+### Hash
+
+| Token | Type | Meaning | Example |
+|---|---|---|---|
+| `hash.crc32` | text | CRC-32 of the content, 8 hex digits. | `3610a686` |
+| `hash.md5` | text | MD5 of the content (hex). | `5d41402abc4b2a76b9719d911017c592` |
+| `hash.sha1` | text | SHA-1 of the content (hex). | `aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d` |
+| `hash.sha256` | text | SHA-256 of the content (hex). | `2cf24dba5fb0a30e…` |
+| `hash.blake3` | text | BLAKE3 of the content (hex). Use [0..8] for a short form. | `ea8f163db38682925e…` |
 
 ## Filters
 
@@ -58,4 +133,23 @@ A token without a value (no tag, no date) is **missing**: the row is blocked unl
 | `num` | The leading whole number of a text ("03/12" becomes 3). | `{track\|num:02}` |
 | `roman` | A number as lower-case Roman numerals (1 to 3999). | `{n\|roman\|upper}` |
 | `alpha` | A number as letters: 1 = a, 26 = z, 27 = aa. | `{n\|alpha}` |
+| `ascii` | Transliterate to plain ASCII: "Ä" becomes "A", "ß" "ss", "北京" "Bei Jing". | `{artist\|ascii}` |
+| `lookup(table)` | Replace the value with its entry in a recipe `[[lookup]]` table. No entry: missing (use `??` for a fallback). | `{audio.artist\|lookup('artists') ?? audio.artist}` |
+| `format(spec)` | A date as text in a strftime format; useful in conditions. | `{exif.date\|format('%Y')}` |
 | `utc` | A date/time converted to UTC (dates use local time by default). | `{modified\|utc:%H%M}` |
+
+## Conditions
+
+`when` on a step runs the step only for files where the condition holds; `[filter] when` keeps only those files. Values are written like template expressions, without braces.
+
+| Form | Meaning |
+|---|---|
+| `a == b`, `a != b` | Equal / not equal. Text ignores case, numbers compare as numbers |
+| `<`, `<=`, `>`, `>=` | Order: numbers, dates (`exif.date >= '2024-01-01'`), else text |
+| `a ~ 'regex'` | Regular expression search (`(?i)` for case-insensitive) |
+| `ext in ['jpg', 'png']` | One of a list |
+| `exists(audio.album)` | The token has a value |
+| `not`, `and`, `or`, `( )` | Combine conditions |
+| `audio.year` | A bare value: true when not empty and not 0 |
+
+A missing value makes a step condition a row problem (as in templates) unless it is guarded with `exists()` or `??`. In `[filter] when` a missing value means "not matching". Counters (`n`) can be used in step conditions, not in the filter.

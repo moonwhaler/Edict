@@ -39,6 +39,14 @@ pub enum Problem {
     MissingValue { token: String },
     #[error("{message}")]
     Step { message: String },
+    #[error("another file of this group has a problem")]
+    GroupProblem,
+    #[error("folders can't be copied")]
+    CopyFolder,
+    #[error("the copy would have the same path as the original")]
+    SameAsSource,
+    #[error("not enough free space on the target drive ({needed} bytes needed, {available} free)")]
+    NotEnoughSpace { needed: u64, available: u64 },
 }
 
 impl Problem {

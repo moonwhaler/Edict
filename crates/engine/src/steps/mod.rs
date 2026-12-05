@@ -1,6 +1,7 @@
 //! Rename steps. Each step transforms [`NameParts`] in place.
 
 mod case;
+mod clean;
 mod extension;
 mod insert;
 mod remove;
@@ -15,6 +16,7 @@ use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
 pub use case::{Case, CaseMode};
+pub use clean::Clean;
 pub use extension::{ExtCase, Extension};
 pub use insert::{Insert, Position};
 pub use remove::{CharClass, Remove};
@@ -23,9 +25,11 @@ pub use sanitize::Sanitize;
 pub use template::TemplateStep;
 
 use crate::fs::{Fs, RealFs};
+use crate::lookup::{LookupTable, Tables};
+use crate::metadata::MetaSource;
 use crate::model::{Item, NameParts, split_name};
 use crate::names::NameRules;
-use crate::template::{CounterValue, EvalError, Lookup, Primary, Template};
+use crate::template::{Condition, CounterValue, EvalError, Lookup, Primary, Reference, Template};
 use crate::tokens::{self, ItemTokens};
 use crate::value::Value;
 
@@ -36,11 +40,28 @@ pub struct Batch {
     pub rules: NameRules,
     /// Where token metadata (size, dates) is read from; a cache in the app.
     pub fs: Arc<dyn Fs>,
+    /// Audio, image, video and hash metadata. `None`: those tokens are missing.
+    pub meta: Option<Arc<dyn MetaSource>>,
+    /// Rename in place, move or copy to a destination.
+    pub output: crate::recipe::OutputTarget,
 }
 
 impl Default for Batch {
     fn default() -> Self {
-        Self { tz: TimeZone::system(), params: HashMap::new(), rules: NameRules::CurrentOs, fs: Arc::new(RealFs) }
+        Self {
+            tz: TimeZone::system(),
+            params: HashMap::new(),
+            rules: NameRules::CurrentOs,
+            fs: Arc::new(RealFs),
+            meta: None,
+            output: Default::default(),
+        }
+    }
+}
+
+impl Batch {
+    pub fn tokens<'a>(&'a self, item: &'a Item) -> ItemTokens<'a> {
+        ItemTokens::new(item, &*self.fs).with_meta(self.meta.as_deref())
     }
 }
 
@@ -72,6 +93,7 @@ pub struct EvalCtx<'a> {
     pub index: usize,
     pub batch: &'a Batch,
     pub counters: &'a CounterTable,
+    pub tables: &'a Tables,
 }
 
 impl EvalCtx<'_> {
@@ -82,6 +104,11 @@ impl EvalCtx<'_> {
     /// Renders a template against the current name.
     pub fn render(&self, t: &Template, parts: &NameParts) -> Result<String, StepError> {
         t.render(&StepLookup { ctx: self, parts }).map_err(StepError::from)
+    }
+
+    /// Evaluates a condition against the current name.
+    pub fn test(&self, c: &Condition, parts: &NameParts) -> Result<bool, StepError> {
+        c.eval(&StepLookup { ctx: self, parts }).map_err(StepError::from)
     }
 }
 
@@ -102,6 +129,9 @@ impl Lookup for StepLookup<'_> {
     }
     fn tz(&self) -> &TimeZone {
         &self.ctx.batch.tz
+    }
+    fn table(&self, name: &str) -> Option<&LookupTable> {
+        self.ctx.tables.get(name)
     }
 }
 
@@ -133,6 +163,8 @@ pub struct FieldIssue {
 pub struct CheckCtx<'a> {
     pub params: &'a [String],
     pub counters: &'a [Option<String>],
+    /// Names of the recipe's lookup tables.
+    pub tables: &'a [String],
 }
 
 pub trait Step {
@@ -151,8 +183,63 @@ pub fn check_template(field: &str, source: &str, ctx: &CheckCtx<'_>) -> Vec<Fiel
         Ok(t) => t,
         Err(e) => return vec![issue(format!("{} (at position {})", e.message, e.span.start + 1))],
     };
+    let mut out = check_refs(field, &t.references(), ctx, true);
+    for e in t.check_filters() {
+        out.push(issue(format!("{} (at position {})", e.message, e.span.start + 1)));
+    }
+    let calls: Vec<&crate::template::FilterCall> = t.filter_calls().collect();
+    out.extend(check_tables(field, &calls, ctx));
+    out
+}
+
+/// Where a condition is used: counters only exist for step conditions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CondPlace {
+    Step,
+    Filter,
+}
+
+/// Checks a condition setting (`when`).
+pub fn check_condition(field: &str, source: &str, ctx: &CheckCtx<'_>, place: CondPlace) -> Vec<FieldIssue> {
+    let issue = |message: String| FieldIssue { field: field.to_owned(), message };
+    let c = match Condition::parse(source) {
+        Ok(c) => c,
+        Err(e) => return vec![issue(format!("{} (at position {})", e.message, e.span.start + 1))],
+    };
+    let mut out = check_refs(field, &c.references(), ctx, place == CondPlace::Step);
+    for e in c.check_filters() {
+        out.push(issue(format!("{} (at position {})", e.message, e.span.start + 1)));
+    }
+    out.extend(check_tables(field, &c.filter_calls(), ctx));
+    out
+}
+
+fn check_tables(field: &str, calls: &[&crate::template::FilterCall], ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
     let mut out = Vec::new();
-    for r in t.references() {
+    for f in calls.iter().filter(|f| f.name == "lookup") {
+        if let Some(crate::template::Arg::Str(name)) = f.args.first()
+            && !ctx.tables.iter().any(|t| t == name)
+        {
+            out.push(FieldIssue {
+                field: field.to_owned(),
+                message: format!("unknown lookup table \"{name}\" (at position {})", f.span.start + 1),
+            });
+        }
+    }
+    out
+}
+
+fn check_refs(field: &str, refs: &[Reference], ctx: &CheckCtx<'_>, counters: bool) -> Vec<FieldIssue> {
+    let issue = |message: String| FieldIssue { field: field.to_owned(), message };
+    let mut out = Vec::new();
+    for r in refs {
+        if !counters && matches!(r.primary, Primary::Counter(_)) {
+            out.push(issue(format!(
+                "counters can't be used here: numbers are given after filtering (at position {})",
+                r.span.start + 1
+            )));
+            continue;
+        }
         let at = r.span.start + 1;
         match &r.primary {
             Primary::Token(name) if tokens::find(name).is_none() => {
@@ -166,9 +253,6 @@ pub fn check_template(field: &str, source: &str, ctx: &CheckCtx<'_>) -> Vec<Fiel
             }
             _ => {}
         }
-    }
-    for e in t.check_filters() {
-        out.push(issue(format!("{} (at position {})", e.message, e.span.start + 1)));
     }
     out
 }
@@ -197,6 +281,7 @@ pub enum StepConfig {
     Remove(Remove),
     Extension(Extension),
     Sanitize(Sanitize),
+    Clean(Clean),
     /// A step type this version does not know. The recipe still loads and
     /// saves intact, but cannot run.
     #[serde(other)]
@@ -213,6 +298,7 @@ macro_rules! each_step {
             StepConfig::Remove($s) => $e,
             StepConfig::Extension($s) => $e,
             StepConfig::Sanitize($s) => $e,
+            StepConfig::Clean($s) => $e,
             StepConfig::Unknown => $u,
         }
     };
@@ -281,7 +367,8 @@ pub(crate) mod testing {
         let batch = Batch { tz: TimeZone::UTC, rules: NameRules::Portable, ..Default::default() };
         let tokens = ItemTokens::new(&item, &*batch.fs);
         let counters = CounterTable::default();
-        let ctx = EvalCtx { tokens: &tokens, index: 0, batch: &batch, counters: &counters };
+        let tables = Tables::new();
+        let ctx = EvalCtx { tokens: &tokens, index: 0, batch: &batch, counters: &counters, tables: &tables };
         let mut parts = NameParts::from_item(&item).map_err(|p| StepError::Other(p.to_string()))?;
         step.apply(&ctx, &mut parts)?;
         let mut comps = parts.dir.clone();
@@ -290,6 +377,6 @@ pub(crate) mod testing {
     }
 
     pub fn ctx() -> CheckCtx<'static> {
-        CheckCtx { params: &[], counters: &[] }
+        CheckCtx { params: &[], counters: &[], tables: &[] }
     }
 }

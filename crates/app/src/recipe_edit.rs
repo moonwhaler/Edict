@@ -3,8 +3,8 @@
 //! deserialisation and checks validate the result.
 
 use edict_engine::recipe::Recipe;
-use edict_engine::steps::{CheckCtx, StepConfig, check_template};
-use edict_engine::template::{Part, Template};
+use edict_engine::steps::{CheckCtx, CondPlace, StepConfig, check_condition, check_template};
+use edict_engine::template::{Condition, Part, Template};
 
 /// How a field is edited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +14,10 @@ pub enum Kind {
     Choice = 2,
     Number = 3,
     Template = 4,
+    /// A folder path with a picker button.
+    Folder = 5,
+    /// A condition (`when`), coloured and checked like a template.
+    Condition = 6,
 }
 
 pub struct Spec {
@@ -32,7 +36,9 @@ const fn c(key: &'static str, choices: &'static [&'static str]) -> Spec {
 
 const SCOPES: &[&str] = &["stem", "name", "ext", "path"];
 
-const TEMPLATE: &[Spec] = &[f("pattern", Kind::Template), c("scope", SCOPES)];
+const WHEN: Spec = f("when", Kind::Condition);
+
+const TEMPLATE: &[Spec] = &[f("pattern", Kind::Template), c("scope", SCOPES), WHEN];
 const REPLACE: &[Spec] = &[
     f("find", Kind::Text),
     f("replace", Kind::Text),
@@ -40,23 +46,35 @@ const REPLACE: &[Spec] = &[
     f("case_sensitive", Kind::Switch),
     f("occurrence", Kind::Number),
     c("scope", SCOPES),
+    WHEN,
 ];
-const CASE: &[Spec] = &[c("mode", &["title", "sentence", "lower", "upper"]), c("scope", SCOPES)];
+const CASE: &[Spec] = &[c("mode", &["title", "sentence", "lower", "upper"]), c("scope", SCOPES), WHEN];
 const INSERT: &[Spec] =
-    &[f("text", Kind::Template), c("position", &["end", "start"]), f("index", Kind::Number), c("scope", SCOPES)];
+    &[f("text", Kind::Template), c("position", &["end", "start"]), f("index", Kind::Number), c("scope", SCOPES), WHEN];
 const REMOVE: &[Spec] = &[
     f("first", Kind::Number),
     f("last", Kind::Number),
     f("from", Kind::Number),
     f("count", Kind::Number),
     f("bracketed", Kind::Switch),
+    f("classes", Kind::Text),
     f("trim", Kind::Switch),
     f("trim_chars", Kind::Text),
     f("collapse_spaces", Kind::Switch),
     c("scope", SCOPES),
+    WHEN,
 ];
-const EXTENSION: &[Spec] = &[f("set", Kind::Text), c("case", &["keep", "lower", "upper"])];
-const SANITIZE: &[Spec] = &[c("target", &["portable", "current_os"]), f("replacement", Kind::Text)];
+const EXTENSION: &[Spec] = &[f("set", Kind::Text), c("case", &["keep", "lower", "upper"]), f("map", Kind::Text), WHEN];
+const SANITIZE: &[Spec] =
+    &[c("target", &["portable", "current_os"]), f("replacement", Kind::Text), f("ascii", Kind::Switch), WHEN];
+const CLEAN: &[Spec] = &[
+    f("square", Kind::Switch),
+    f("curly", Kind::Switch),
+    f("round", Kind::Switch),
+    f("separators", Kind::Text),
+    c("scope", SCOPES),
+    WHEN,
+];
 
 pub fn specs(kind: &str) -> &'static [Spec] {
     match kind {
@@ -67,13 +85,14 @@ pub fn specs(kind: &str) -> &'static [Spec] {
         "remove" => REMOVE,
         "extension" => EXTENSION,
         "sanitize" => SANITIZE,
+        "clean" => CLEAN,
         _ => &[],
     }
 }
 
 /// Defaults that differ from "absent" (switches whose serde default is true).
 fn default_true(key: &str) -> bool {
-    matches!(key, "case_sensitive" | "enabled")
+    matches!(key, "case_sensitive" | "enabled" | "square" | "curly")
 }
 
 pub fn kind_of(step: &StepConfig) -> &'static str {
@@ -85,6 +104,7 @@ pub fn kind_of(step: &StepConfig) -> &'static str {
         StepConfig::Remove(_) => "remove",
         StepConfig::Extension(_) => "extension",
         StepConfig::Sanitize(_) => "sanitize",
+        StepConfig::Clean(_) => "clean",
         StepConfig::Unknown => "unknown",
     }
 }
@@ -141,6 +161,60 @@ pub fn spans(pattern: &str) -> Vec<(String, i32)> {
     out
 }
 
+/// Spans of a condition: all literal, or the error range marked.
+pub fn cond_spans(src: &str) -> Vec<(String, i32)> {
+    if src.trim().is_empty() {
+        return Vec::new();
+    }
+    match Condition::parse(src) {
+        Ok(_) => vec![(src.to_owned(), 1)],
+        Err(e) => {
+            let (mut a, b) =
+                (floor_boundary(src, e.span.start.min(src.len())), floor_boundary(src, e.span.end.min(src.len())));
+            // An error at the very end (something missing) marks the last character.
+            if a >= src.len() {
+                a = src.char_indices().next_back().map_or(0, |(i, _)| i);
+            }
+            let b = if b <= a { src.len() } else { b };
+            [(src[..a].to_owned(), 0), (src[a..b].to_owned(), 2), (src[b..].to_owned(), 0)]
+                .into_iter()
+                .filter(|(t, _)| !t.is_empty())
+                .collect()
+        }
+    }
+}
+
+/// "jpeg=jpg, tif=tiff" ⇄ the extension step's map.
+fn map_text(v: Option<&toml::Value>) -> String {
+    match v {
+        Some(toml::Value::Table(t)) => {
+            t.iter().map(|(k, v)| format!("{k}={}", v.as_str().unwrap_or_default())).collect::<Vec<_>>().join(", ")
+        }
+        _ => String::new(),
+    }
+}
+
+fn parse_map(s: &str) -> Result<toml::Table, String> {
+    let mut t = toml::Table::new();
+    for pair in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let (a, b) = pair.split_once('=').ok_or_else(|| format!("\"{pair}\": write from=to"))?;
+        let (a, b) = (a.trim().trim_start_matches('.'), b.trim().trim_start_matches('.'));
+        if a.is_empty() {
+            return Err(format!("\"{pair}\": write from=to"));
+        }
+        t.insert(a.to_owned(), toml::Value::String(b.to_owned()));
+    }
+    Ok(t)
+}
+
+/// "digits, punctuation" ⇄ a list of strings.
+fn list_text(v: Option<&toml::Value>) -> String {
+    match v {
+        Some(toml::Value::Array(a)) => a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", "),
+        _ => String::new(),
+    }
+}
+
 fn floor_boundary(s: &str, mut i: usize) -> usize {
     while i > 0 && !s.is_char_boundary(i) {
         i -= 1;
@@ -161,13 +235,16 @@ pub fn fields(recipe: &Recipe, index: usize) -> Vec<FieldView> {
     let Some(step) = recipe.steps.get(index) else { return Vec::new() };
     let t = table(step);
     let (params, counters) = check_ctx_parts(recipe);
-    let ctx = CheckCtx { params: &params, counters: &counters };
+    let tables: Vec<String> = recipe.lookups.iter().map(|l| l.name.clone()).collect();
+    let ctx = CheckCtx { params: &params, counters: &counters, tables: &tables };
     let issues = step.as_step().map(|s| s.check(&ctx)).unwrap_or_default();
     specs(kind_of(step))
         .iter()
         .map(|spec| {
             let raw = t.get(spec.key);
             let value = match raw {
+                _ if spec.key == "map" => map_text(raw),
+                _ if spec.key == "classes" => list_text(raw),
                 Some(toml::Value::String(s)) => s.clone(),
                 Some(toml::Value::Integer(i)) => i.to_string(),
                 Some(other) if spec.kind != Kind::Switch => other.to_string(),
@@ -180,9 +257,19 @@ pub fn fields(recipe: &Recipe, index: usize) -> Vec<FieldView> {
             let current = spec.choices.iter().position(|c| *c == value).unwrap_or(0);
             let error =
                 issues.iter().filter(|i| i.field == spec.key).map(|i| i.message.clone()).collect::<Vec<_>>().join("; ");
-            let spans = if spec.kind == Kind::Template { spans(&value) } else { Vec::new() };
+            let spans = match spec.kind {
+                Kind::Template => spans(&value),
+                Kind::Condition => cond_spans(&value),
+                _ => Vec::new(),
+            };
             let error = if spec.kind == Kind::Template && error.is_empty() {
                 check_template(spec.key, &value, &ctx).into_iter().map(|i| i.message).collect::<Vec<_>>().join("; ")
+            } else if spec.kind == Kind::Condition && !value.trim().is_empty() {
+                check_condition(spec.key, &value, &ctx, CondPlace::Step)
+                    .into_iter()
+                    .map(|i| i.message)
+                    .collect::<Vec<_>>()
+                    .join("; ")
             } else {
                 error
             };
@@ -229,6 +316,25 @@ pub fn apply(recipe: &mut Recipe, index: usize, key: &str, edit: Edit) -> Result
         (Kind::Text, Edit::Text(s)) if key == "set" && s.is_empty() => {
             t.remove(key);
         }
+        (Kind::Text, Edit::Text(s)) if key == "map" => {
+            t.insert(key.into(), toml::Value::Table(parse_map(&s)?));
+        }
+        (Kind::Text, Edit::Text(s)) if key == "classes" => {
+            let items: Vec<toml::Value> = s
+                .split(',')
+                .map(|c| c.trim().to_lowercase().replace([' ', '-'], "_"))
+                .filter(|c| !c.is_empty())
+                .map(toml::Value::String)
+                .collect();
+            t.insert(key.into(), toml::Value::Array(items));
+        }
+        (Kind::Condition, Edit::Text(s)) => {
+            if s.trim().is_empty() {
+                t.remove(key);
+            } else {
+                t.insert(key.into(), toml::Value::String(s));
+            }
+        }
         (Kind::Text | Kind::Template, Edit::Text(s)) => {
             t.insert(key.into(), toml::Value::String(s));
         }
@@ -258,6 +364,7 @@ pub fn new_step(kind: &str) -> Option<StepConfig> {
         "remove" => "trim = true\ncollapse_spaces = true",
         "extension" => "case = \"lower\"",
         "sanitize" => "target = \"portable\"",
+        "clean" => "square = true\ncurly = true\nseparators = \"_\"",
         _ => return None,
     };
     toml::from_str(&format!("type = \"{kind}\"\n{body}")).ok()
@@ -271,16 +378,25 @@ pub fn quick_action(id: &str) -> Vec<StepConfig> {
         "replace" => vec![parse("type = \"replace\"\nfind = \"_\"\nreplace = \" \"")],
         "case" => vec![parse("type = \"case\"\nmode = \"title\"")],
         "date" => vec![parse("type = \"template\"\npattern = \"{modified:%Y-%m-%d} {stem}\"")],
-        "photos" => {
-            vec![parse("type = \"template\"\nscope = \"path\"\npattern = \"{modified:%Y}/{modified:%Y-%m-%d}/{stem}\"")]
-        }
+        "photos" => vec![parse(
+            "type = \"template\"\nscope = \"path\"\npattern = \"{media.date ?? modified:%Y}/{media.date ?? modified:%Y-%m-%d}/{stem}\"",
+        )],
+        "music" => vec![parse(
+            "type = \"template\"\nscope = \"path\"\npattern = \"{audio.albumartist ?? audio.artist ?? 'Unknown Artist'}/{audio.album ?? 'Unknown Album'}/{audio.track ?? n:02} {audio.title ?? stem}\"",
+        )],
         "clean" => vec![
-            parse("type = \"remove\"\nbracketed = true\ntrim = true\ntrim_chars = \"-_.\"\ncollapse_spaces = true"),
-            parse("type = \"sanitize\""),
+            parse("type = \"clean\"\nround = true\nseparators = \"_\""),
+            parse("type = \"sanitize\"\nascii = true"),
         ],
+        "hash" => vec![parse("type = \"insert\"\ntext = \" [{hash.crc32}]\"\nposition = \"end\"")],
         _ => Vec::new(),
     };
     steps.into_iter().flatten().collect()
+}
+
+/// Whether a quick action also turns on companion groups (RAW + JPG + XMP).
+pub fn quick_action_companions(id: &str) -> bool {
+    id == "photos"
 }
 
 /// One-line summary of a step for its card. `label` translates choice values.
@@ -338,6 +454,26 @@ pub fn summary(step: &StepConfig, label: &dyn Fn(&str) -> String) -> String {
         StepConfig::Sanitize(s) => {
             label(if s.target == edict_engine::names::NameRules::Portable { "portable" } else { "current_os" })
         }
+        StepConfig::Clean(s) => {
+            let mut parts = Vec::new();
+            if s.square {
+                parts.push("[ ]");
+            }
+            if s.curly {
+                parts.push("{ }");
+            }
+            if s.round {
+                parts.push("( )");
+            }
+            let mut out = parts.join(" ");
+            if !s.separators.is_empty() {
+                if !out.is_empty() {
+                    out.push_str(" · ");
+                }
+                out.push_str(&format!("{} → ␣", s.separators));
+            }
+            out
+        }
         StepConfig::Unknown => String::new(),
     }
 }
@@ -381,7 +517,61 @@ pub fn options(recipe: &Recipe) -> Vec<FieldView> {
         view("order.by", Kind::Choice, by, false, ORDER_KEYS),
         view("order.desc", Kind::Switch, String::new(), desc, &[]),
         view("filter.extensions", Kind::Text, recipe.filter.extensions.join(", "), false, &[]),
+        {
+            let w = recipe.filter.when.clone().unwrap_or_default();
+            let (params, counters) = check_ctx_parts(recipe);
+            let tables: Vec<String> = recipe.lookups.iter().map(|l| l.name.clone()).collect();
+            let ctx = CheckCtx { params: &params, counters: &counters, tables: &tables };
+            let error = if w.trim().is_empty() {
+                String::new()
+            } else {
+                check_condition("when", &w, &ctx, CondPlace::Filter)
+                    .into_iter()
+                    .map(|i| i.message)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            };
+            FieldView { spans: cond_spans(&w), error, ..view("filter.when", Kind::Condition, w, false, &[]) }
+        },
+        view(
+            "companions.enabled",
+            Kind::Switch,
+            String::new(),
+            recipe.companions.as_ref().is_some_and(|c| c.enabled),
+            &[],
+        ),
+        view("output.mode", Kind::Choice, output_mode(recipe).to_owned(), false, OUTPUT_MODES),
+        view(
+            "output.to",
+            Kind::Folder,
+            recipe.output.as_ref().and_then(|o| o.to.clone()).unwrap_or_default(),
+            false,
+            &[],
+        ),
+        view("output.verify", Kind::Switch, String::new(), recipe.output.as_ref().is_some_and(|o| o.verify), &[]),
+        view("lookup.map", Kind::Text, lookup_text(recipe), false, &[]),
     ]
+}
+
+const OUTPUT_MODES: &[&str] = &["rename", "move", "copy"];
+
+fn output_mode(recipe: &Recipe) -> &'static str {
+    use edict_engine::recipe::OutputMode;
+    match recipe.output.as_ref().map(|o| o.mode) {
+        Some(OutputMode::Move) => "move",
+        Some(OutputMode::Copy) => "copy",
+        _ => "rename",
+    }
+}
+
+/// The inline lookup table named "map": "from = to; from = to".
+fn lookup_text(recipe: &Recipe) -> String {
+    recipe
+        .lookups
+        .iter()
+        .find(|l| l.name == "map")
+        .map(|l| l.entries.iter().map(|(k, v)| format!("{k} = {v}")).collect::<Vec<_>>().join("; "))
+        .unwrap_or_default()
 }
 
 pub fn apply_option(recipe: &mut Recipe, key: &str, edit: Edit) -> Result<(), String> {
@@ -444,6 +634,46 @@ pub fn apply_option(recipe: &mut Recipe, key: &str, edit: Edit) -> Result<(), St
             recipe.filter.extensions =
                 s.split(',').map(|e| e.trim().trim_start_matches('.').to_owned()).filter(|e| !e.is_empty()).collect();
         }
+        ("filter.when", Edit::Text(s)) => {
+            recipe.filter.when = (!s.trim().is_empty()).then_some(s);
+        }
+        ("companions.enabled", Edit::Switch(on)) => {
+            recipe.companions = on.then(Default::default);
+        }
+        ("output.mode", Edit::Choice(c)) => {
+            use edict_engine::recipe::{Output, OutputMode};
+            let mode =
+                [OutputMode::Rename, OutputMode::Move, OutputMode::Copy].get(c).copied().ok_or("invalid choice")?;
+            let out = recipe.output.get_or_insert_with(Output::default);
+            out.mode = mode;
+            if mode == OutputMode::Rename && out.to.is_none() && !out.verify {
+                recipe.output = None;
+            }
+        }
+        ("output.to", Edit::Text(s)) => {
+            let out = recipe.output.get_or_insert_with(Default::default);
+            out.to = (!s.trim().is_empty()).then(|| s.trim().to_owned());
+        }
+        ("output.verify", Edit::Switch(v)) => {
+            recipe.output.get_or_insert_with(Default::default).verify = v;
+        }
+        ("lookup.map", Edit::Text(s)) => {
+            let mut entries = std::collections::BTreeMap::new();
+            for pair in s.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+                let (a, b) = pair.split_once('=').ok_or_else(|| format!("\"{pair}\": write from = to"))?;
+                entries.insert(a.trim().to_owned(), b.trim().to_owned());
+            }
+            match recipe.lookups.iter_mut().find(|l| l.name == "map") {
+                Some(l) => l.entries = entries,
+                None if !entries.is_empty() => recipe.lookups.push(edict_engine::lookup::LookupDef {
+                    name: "map".into(),
+                    entries,
+                    ..Default::default()
+                }),
+                None => {}
+            }
+            recipe.lookups.retain(|l| l.name != "map" || !l.entries.is_empty() || l.file.is_some());
+        }
         _ => return Err(format!("unknown option {key}")),
     }
     Ok(())
@@ -496,6 +726,51 @@ mod tests {
     }
 
     #[test]
+    fn conditions_maps_and_classes() {
+        let mut r = recipe("[[step]]\ntype = \"extension\"\n");
+        apply(&mut r, 0, "when", Edit::Text("ext ==".into())).unwrap();
+        let f = fields(&r, 0);
+        let when = f.iter().find(|x| x.key == "when").unwrap();
+        assert!(!when.error.is_empty() && when.spans.iter().any(|s| s.1 == 2), "{when:?}");
+        apply(&mut r, 0, "when", Edit::Text("n > 1".into())).unwrap();
+        assert!(fields(&r, 0).iter().find(|x| x.key == "when").unwrap().error.is_empty());
+        apply(&mut r, 0, "when", Edit::Text("  ".into())).unwrap();
+        assert!(r.steps[0].when().is_none(), "empty removes the condition");
+        apply(&mut r, 0, "map", Edit::Text("jpeg=jpg, .tiff = tif".into())).unwrap();
+        assert_eq!(fields(&r, 0).iter().find(|x| x.key == "map").unwrap().value, "jpeg=jpg, tiff=tif");
+        assert!(apply(&mut r, 0, "map", Edit::Text("nope".into())).is_err());
+        let mut r = recipe("[[step]]\ntype = \"remove\"\n");
+        apply(&mut r, 0, "classes", Edit::Text("Digits, non-ascii".into())).unwrap();
+        assert_eq!(fields(&r, 0).iter().find(|x| x.key == "classes").unwrap().value, "digits, non_ascii");
+        assert!(apply(&mut r, 0, "classes", Edit::Text("vowels".into())).is_err());
+    }
+
+    #[test]
+    fn output_companion_and_lookup_options() {
+        let mut r = recipe("");
+        apply_option(&mut r, "output.mode", Edit::Choice(2)).unwrap();
+        apply_option(&mut r, "output.to", Edit::Text("/backup".into())).unwrap();
+        apply_option(&mut r, "output.verify", Edit::Switch(true)).unwrap();
+        apply_option(&mut r, "companions.enabled", Edit::Switch(true)).unwrap();
+        apply_option(&mut r, "lookup.map", Edit::Text("a = b; c=d".into())).unwrap();
+        apply_option(&mut r, "filter.when", Edit::Text("n > 1".into())).unwrap();
+        let o = options(&r);
+        let get = |k: &str| o.iter().find(|f| f.key == k).unwrap().clone();
+        assert_eq!(get("output.mode").current, 2);
+        assert_eq!(get("output.to").value, "/backup");
+        assert!(get("output.verify").checked && get("companions.enabled").checked);
+        assert_eq!(get("lookup.map").value, "a = b; c = d");
+        assert!(get("filter.when").error.contains("counters"), "{:?}", get("filter.when"));
+        let text = edict_engine::recipe::save("", &r).unwrap();
+        let back = parse(&text).unwrap().recipe;
+        assert_eq!(back.output.unwrap().to.as_deref(), Some("/backup"));
+        assert!(back.companions.is_some());
+        assert_eq!(back.lookups[0].entries.len(), 2);
+        apply_option(&mut r, "lookup.map", Edit::Text(String::new())).unwrap();
+        assert!(r.lookups.is_empty());
+    }
+
+    #[test]
     fn template_fields_get_spans_and_errors() {
         let r = recipe("[[step]]\ntype = \"template\"\npattern = \"{stem} - {artst}\"\n");
         let f = &fields(&r, 0)[0];
@@ -534,11 +809,17 @@ mod tests {
 
     #[test]
     fn new_steps_and_quick_actions_are_valid() {
-        for k in ["template", "replace", "case", "insert", "remove", "extension", "sanitize"] {
+        for k in ["template", "replace", "case", "insert", "remove", "clean", "extension", "sanitize"] {
             assert!(new_step(k).is_some(), "{k}");
         }
-        for q in ["number", "replace", "case", "date", "photos", "clean"] {
-            assert!(!quick_action(q).is_empty(), "{q}");
+        for q in ["number", "replace", "case", "date", "photos", "music", "clean", "hash"] {
+            let steps = quick_action(q);
+            assert!(!steps.is_empty(), "{q}");
+            let mut r = recipe("");
+            r.steps = steps;
+            let text = edict_engine::recipe::save("", &r).unwrap();
+            let l = parse(&text).unwrap();
+            assert!(l.runnable(), "{q}: {:?}", l.issues);
         }
         let mut r = recipe("");
         r.steps.push(new_step("extension").unwrap());

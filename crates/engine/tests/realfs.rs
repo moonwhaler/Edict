@@ -205,6 +205,14 @@ impl Fs for Faulty {
         self.tick()?;
         RealFs.remove_dir(path)
     }
+    fn copy_file(&self, from: &Path, to: &Path, cancel: &AtomicBool) -> io::Result<()> {
+        self.tick()?;
+        RealFs.copy_file(from, to, cancel)
+    }
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        self.tick()?;
+        RealFs.remove_file(path)
+    }
 }
 
 const POOL: &[&str] = &["a", "b", "c", "A", "e.txt", "sub/a", "f"];
@@ -268,4 +276,73 @@ proptest! {
             prop_assert_eq!(tree(r), before);
         }
     }
+}
+
+#[test]
+fn copy_keeps_times_and_permissions_and_undo_spares_edited_copies() {
+    let d = tempdir();
+    let r = d.path();
+    let src = r.join("a.txt");
+    std::fs::write(&src, b"hello").unwrap();
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+    std::fs::File::options().write(true).open(&src).unwrap().set_modified(old).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o640)).unwrap();
+    }
+    let (_t, store) = common::store();
+    let mut c = common::file(&src, r.join("out/b.txt"));
+    c.action = edict_engine::plan::Action::Copy;
+    c.verify = true;
+    let p = common::plan(&RealFs, &[c]);
+    let run = common::execute(&RealFs, &store, &p);
+    let copy = r.join("out/b.txt");
+    assert_eq!(std::fs::read(&copy).unwrap(), b"hello");
+    assert_eq!(std::fs::metadata(&copy).unwrap().modified().unwrap(), old);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o640);
+    }
+    assert!(
+        std::fs::read_dir(r.join("out")).unwrap().all(|e| !e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".~rn-"))
+    );
+    // Edit the copy: undo must keep it.
+    std::fs::write(&copy, b"edited!").unwrap();
+    let j = common::journal(&store, &run.run_id);
+    let ops = recover::undo_ops(&j).unwrap();
+    let header = exec::header(&store, RunKind::Undo, Some(run.run_id), None, &ops);
+    let mut ex = Executor::begin(&RealFs, &store, header, ops).unwrap();
+    assert!(matches!(ex.run(&AtomicBool::new(false), &mut |_, _| {}), Stop::Failed { .. }));
+    assert_eq!(std::fs::read(&copy).unwrap(), b"edited!");
+    assert!(src.exists());
+}
+
+/// Across two real volumes (the special-filesystems CI job: the test root is
+/// a loop mount, the system temp dir another filesystem): a move becomes a
+/// transfer, and undo brings the file back.
+#[test]
+fn transfer_between_volumes() {
+    let Some(root) = std::env::var_os("EDICT_TEST_ROOT") else { return };
+    let src_dir = tempfile::tempdir_in(root).unwrap();
+    let dst_dir = tempfile::tempdir().unwrap();
+    let (a, b) = (src_dir.path().join("a.txt"), dst_dir.path().join("sub/a.txt"));
+    std::fs::write(&a, b"payload").unwrap();
+    let (_t, store) = common::store();
+    let mut c = common::file(&a, &b);
+    c.action = edict_engine::plan::Action::MoveTo;
+    let p = common::plan(&RealFs, &[c]);
+    assert_eq!(p.rows[0].status, RowStatus::Ok, "{:?}", p.rows);
+    assert!(p.ops.iter().any(|o| matches!(o, edict_engine::Op::Transfer { .. })), "{:?}", p.ops);
+    let run = common::execute(&RealFs, &store, &p);
+    assert!(!a.exists());
+    assert_eq!(std::fs::read(&b).unwrap(), b"payload");
+    common::undo(&RealFs, &store, &run.run_id);
+    assert_eq!(std::fs::read(&a).unwrap(), b"payload");
+    assert!(!b.exists());
 }

@@ -1,7 +1,22 @@
 use std::ops::Range;
 
-use super::lexer::{Lexed, Tok, lex};
+use super::cond::{CmpOp, CondExpr, Operand};
+use super::lexer::{Lexed, Tok, lex, lex_mode};
 use super::{Arg, Expr, FilterCall, Format, Part, Pipeline, Primary, Slice, Template, TemplateError};
+
+/// Parses a condition (`ext in ['jpg', 'png'] and not exists(exif.date)`).
+pub fn parse_condition(source: &str) -> Result<CondExpr, TemplateError> {
+    let toks = lex_mode(source, 0, true)?;
+    if toks.is_empty() {
+        return Err(TemplateError::new("empty condition", 0..source.len()));
+    }
+    let mut p = Parser { toks, pos: 0, end: source.len() };
+    let c = p.cond_or()?;
+    if let Some(t) = p.peek() {
+        return Err(TemplateError::new("unexpected text (expected and, or, or the end)", t.span.clone()));
+    }
+    Ok(c)
+}
 
 pub fn parse(source: &str) -> Result<Template, TemplateError> {
     let mut parts = Vec::new();
@@ -251,6 +266,142 @@ impl Parser {
         }
         let end = self.toks.get(self.pos.saturating_sub(1)).map_or(start, |l| l.span.end);
         Ok(Pipeline { primary, slice, filters, span: start..end })
+    }
+
+    fn is_kw(&self, kw: &str) -> bool {
+        matches!(self.peek(), Some(Lexed { tok: Tok::Ident(s), .. }) if s == kw)
+    }
+
+    fn cond_or(&mut self) -> Result<CondExpr, TemplateError> {
+        let mut v = vec![self.cond_and()?];
+        while self.is_kw("or") {
+            self.pos += 1;
+            v.push(self.cond_and()?);
+        }
+        Ok(if v.len() == 1 { v.remove(0) } else { CondExpr::Or(v) })
+    }
+
+    fn cond_and(&mut self) -> Result<CondExpr, TemplateError> {
+        let mut v = vec![self.cond_not()?];
+        while self.is_kw("and") {
+            self.pos += 1;
+            v.push(self.cond_not()?);
+        }
+        Ok(if v.len() == 1 { v.remove(0) } else { CondExpr::And(v) })
+    }
+
+    fn cond_not(&mut self) -> Result<CondExpr, TemplateError> {
+        if self.is_kw("not") {
+            self.pos += 1;
+            return Ok(CondExpr::Not(Box::new(self.cond_not()?)));
+        }
+        self.cond_cmp()
+    }
+
+    fn cond_cmp(&mut self) -> Result<CondExpr, TemplateError> {
+        let start = self.here();
+        let lhs = self.operand()?;
+        let op = match self.peek() {
+            Some(Lexed { tok: Tok::Cmp(op), .. }) => Some(*op),
+            _ if self.is_kw("in") => Some(CmpOp::In),
+            _ => None,
+        };
+        let Some(op) = op else {
+            return Ok(match lhs {
+                Operand::Group(c) => *c,
+                Operand::List(_) => return Err(TemplateError::new("a list needs \"in\" before it", start)),
+                other => CondExpr::Truthy(other),
+            });
+        };
+        if matches!(lhs, Operand::Group(_) | Operand::List(_)) {
+            return Err(TemplateError::new("only values can be compared", start));
+        }
+        self.pos += 1;
+        let rhs_span = self.here();
+        let rhs = self.operand()?;
+        match (&rhs, op) {
+            (Operand::List(_), CmpOp::In) => {}
+            (_, CmpOp::In) => {
+                return Err(TemplateError::new("in expects a list, e.g. ext in ['jpg', 'png']", rhs_span));
+            }
+            (Operand::List(_) | Operand::Group(_), _) => {
+                return Err(TemplateError::new("only values can be compared", rhs_span));
+            }
+            _ => {}
+        }
+        let mut regex = None;
+        if op == CmpOp::Match
+            && let Operand::Expr(e) = &rhs
+            && let [Pipeline { primary: Primary::Str(s), slice: None, filters, .. }] = e.alts.as_slice()
+            && filters.is_empty()
+        {
+            regex =
+                Some(regex::Regex::new(s).map_err(|err| {
+                    TemplateError::new(format!("invalid regular expression: {err}"), rhs_span.clone())
+                })?);
+        }
+        Ok(CondExpr::Cmp { lhs, op, rhs, regex })
+    }
+
+    fn operand(&mut self) -> Result<Operand, TemplateError> {
+        match self.peek().map(|l| &l.tok) {
+            Some(Tok::LParen) => {
+                self.pos += 1;
+                let c = self.cond_or()?;
+                if !self.eat(&Tok::RParen) {
+                    return Err(TemplateError::new("expected ) to close (", self.here()));
+                }
+                Ok(Operand::Group(Box::new(c)))
+            }
+            Some(Tok::LBracket) => {
+                self.pos += 1;
+                let mut items = Vec::new();
+                if self.eat(&Tok::RBracket) {
+                    return Ok(Operand::List(items));
+                }
+                loop {
+                    items.push(self.expr_alts()?);
+                    if self.eat(&Tok::Comma) {
+                        continue;
+                    }
+                    if self.eat(&Tok::RBracket) {
+                        return Ok(Operand::List(items));
+                    }
+                    return Err(TemplateError::new("expected , or ] in the list", self.here()));
+                }
+            }
+            Some(Tok::Ident(s))
+                if s == "exists" && matches!(self.toks.get(self.pos + 1), Some(Lexed { tok: Tok::LParen, .. })) =>
+            {
+                let start = self.here().start;
+                self.pos += 2;
+                let (first, _) = self.ident("a token name")?;
+                let mut path = vec![first];
+                while self.eat(&Tok::Dot) {
+                    path.push(self.ident("a name after .")?.0);
+                }
+                let close = self.here();
+                if !self.eat(&Tok::RParen) {
+                    return Err(TemplateError::new("expected ) after the token name", close));
+                }
+                Ok(Operand::Exists(path.join("."), start..close.end))
+            }
+            Some(Tok::Ident(s)) if matches!(s.as_str(), "and" | "or" | "in") => {
+                Err(TemplateError::new(format!("expected a value before \"{s}\""), self.here()))
+            }
+            _ => Ok(Operand::Expr(self.expr_alts()?)),
+        }
+    }
+
+    /// `pipeline ( ?? pipeline )*` without a format.
+    fn expr_alts(&mut self) -> Result<Expr, TemplateError> {
+        let start = self.here().start;
+        let mut alts = vec![self.pipeline()?];
+        while self.eat(&Tok::Coalesce) {
+            alts.push(self.pipeline()?);
+        }
+        let end = alts.last().map_or(start, |p| p.span.end);
+        Ok(Expr { alts, format: None, span: start..end })
     }
 
     fn opt_int(&mut self) -> Option<i64> {

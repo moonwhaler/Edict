@@ -1,26 +1,34 @@
-//! Tokens: named values a template can use. M1 provides filesystem tokens;
-//! audio, image, video and hash providers plug in here later.
+//! Tokens: named values a template can use. The catalogue lists every
+//! token of every family; values of metadata families come from a
+//! [`MetaSource`] (the `edict-meta` crate).
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use jiff::tz::TimeZone;
 
 use crate::fs::{FileTimes, Fs};
+use crate::metadata::{Family, HashAlg, MetaRecord, MetaSource, SLOTS};
 use crate::model::{Item, ItemKind, NameParts};
 use crate::value::{Value, ValueKind};
 
 pub struct TokenInfo {
     pub name: &'static str,
     pub kind: ValueKind,
+    pub family: Family,
     pub doc: &'static str,
     pub example: &'static str,
 }
 
 const fn t(name: &'static str, kind: ValueKind, doc: &'static str, example: &'static str) -> TokenInfo {
-    TokenInfo { name, kind, doc, example }
+    TokenInfo { name, kind, family: Family::File, doc, example }
 }
 
-use ValueKind::{DateTime, Int, Str};
+const fn m(family: Family, name: &'static str, kind: ValueKind, doc: &'static str, example: &'static str) -> TokenInfo {
+    TokenInfo { name, kind, family, doc, example }
+}
+
+use Family::{Audio, Hash, Image, Media, Video};
+use ValueKind::{DateTime, Float, Int, Str};
 
 /// Every token this version knows. `name`, `stem`, `ext` and `dir` are the
 /// *current* name (after earlier steps); `orig.*` is the name before any step.
@@ -40,6 +48,63 @@ pub const TOKENS: &[TokenInfo] = &[
     t("size", Int, "Size in bytes (files only).", "2483991"),
     t("created", DateTime, "Creation time (where the filesystem records it).", "2024-07-14"),
     t("modified", DateTime, "Last modification time.", "2024-07-15"),
+    m(Audio, "audio.title", Str, "Track title tag.", "Blue in Green"),
+    m(Audio, "audio.artist", Str, "Track artist tag.", "Miles Davis"),
+    m(Audio, "audio.album", Str, "Album tag.", "Kind of Blue"),
+    m(Audio, "audio.albumartist", Str, "Album artist tag.", "Miles Davis"),
+    m(Audio, "audio.track", Int, "Track number.", "3"),
+    m(Audio, "audio.tracktotal", Int, "Number of tracks on the disc.", "5"),
+    m(Audio, "audio.disc", Int, "Disc number.", "1"),
+    m(Audio, "audio.disctotal", Int, "Number of discs.", "1"),
+    m(Audio, "audio.year", Int, "Release year.", "1959"),
+    m(Audio, "audio.date", DateTime, "Full release date, when the tag has one.", "1959-08-17"),
+    m(Audio, "audio.genre", Str, "Genre tag.", "Jazz"),
+    m(Audio, "audio.composer", Str, "Composer tag.", "Bill Evans"),
+    m(Audio, "audio.comment", Str, "Comment tag.", "Remastered"),
+    m(Audio, "audio.duration", Int, "Length in seconds.", "337"),
+    m(Audio, "audio.bitrate", Int, "Audio bitrate in kbit/s.", "320"),
+    m(Audio, "audio.samplerate", Int, "Sample rate in Hz.", "44100"),
+    m(Audio, "audio.channels", Int, "Number of channels.", "2"),
+    m(Audio, "audio.codec", Str, "File format, e.g. FLAC, MP3, AAC.", "FLAC"),
+    m(Image, "exif.date", DateTime, "When the photo was taken (DateTimeOriginal, else CreateDate).", "2024-07-14"),
+    m(Image, "exif.make", Str, "Camera maker.", "Canon"),
+    m(Image, "exif.model", Str, "Camera model.", "EOS R6"),
+    m(Image, "exif.lens", Str, "Lens model.", "RF24-105mm F4 L IS USM"),
+    m(Image, "exif.iso", Int, "ISO speed.", "400"),
+    m(Image, "exif.fnumber", Float, "Aperture (f-number).", "4"),
+    m(Image, "exif.exposure", Str, "Exposure time.", "1/250"),
+    m(Image, "exif.focal", Float, "Focal length in mm.", "50"),
+    m(Image, "exif.width", Int, "Image width in pixels.", "6000"),
+    m(Image, "exif.height", Int, "Image height in pixels.", "4000"),
+    m(Image, "exif.orientation", Int, "EXIF orientation (1 to 8).", "1"),
+    m(Image, "exif.gps.lat", Float, "GPS latitude in degrees (south is negative).", "48.1372"),
+    m(Image, "exif.gps.lon", Float, "GPS longitude in degrees (west is negative).", "11.5756"),
+    m(Video, "video.date", DateTime, "When the video was recorded.", "2024-07-14"),
+    m(Video, "video.duration", Int, "Length in seconds.", "95"),
+    m(Video, "video.width", Int, "Frame width in pixels.", "3840"),
+    m(Video, "video.height", Int, "Frame height in pixels.", "2160"),
+    m(Video, "video.make", Str, "Device maker, when the recorder stores it.", "Apple"),
+    m(Video, "video.model", Str, "Device model, when the recorder stores it.", "iPhone 15"),
+    m(
+        Media,
+        "media.date",
+        DateTime,
+        "First of exif.date, video.date, audio.date. No file-time fallback.",
+        "2024-07-14",
+    ),
+    m(Media, "media.width", Int, "First of exif.width, video.width.", "6000"),
+    m(Media, "media.height", Int, "First of exif.height, video.height.", "4000"),
+    m(Hash(HashAlg::Crc32), "hash.crc32", Str, "CRC-32 of the content, 8 hex digits.", "3610a686"),
+    m(Hash(HashAlg::Md5), "hash.md5", Str, "MD5 of the content (hex).", "5d41402abc4b2a76b9719d911017c592"),
+    m(Hash(HashAlg::Sha1), "hash.sha1", Str, "SHA-1 of the content (hex).", "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d"),
+    m(Hash(HashAlg::Sha256), "hash.sha256", Str, "SHA-256 of the content (hex).", "2cf24dba5fb0a30e…"),
+    m(
+        Hash(HashAlg::Blake3),
+        "hash.blake3",
+        Str,
+        "BLAKE3 of the content (hex). Use [0..8] for a short form.",
+        "ea8f163db38682925e…",
+    ),
 ];
 
 pub fn find(name: &str) -> Option<&'static TokenInfo> {
@@ -51,13 +116,41 @@ pub fn find(name: &str) -> Option<&'static TokenInfo> {
 pub struct ItemTokens<'a> {
     item: &'a Item,
     fs: &'a dyn Fs,
+    source: Option<&'a dyn MetaSource>,
     original: Option<NameParts>,
     meta: OnceLock<Option<FileTimes>>,
+    records: [OnceLock<Option<Arc<MetaRecord>>>; SLOTS],
 }
 
 impl<'a> ItemTokens<'a> {
     pub fn new(item: &'a Item, fs: &'a dyn Fs) -> Self {
-        Self { item, fs, original: NameParts::from_item(item).ok(), meta: OnceLock::new() }
+        Self {
+            item,
+            fs,
+            source: None,
+            original: NameParts::from_item(item).ok(),
+            meta: OnceLock::new(),
+            records: Default::default(),
+        }
+    }
+
+    /// Adds a metadata source for the audio, image, video and hash tokens.
+    pub fn with_meta(mut self, source: Option<&'a dyn MetaSource>) -> Self {
+        self.source = source;
+        self
+    }
+
+    fn record(&self, family: Family) -> Option<&MetaRecord> {
+        let slot = family.slot()?;
+        let source = self.source?;
+        if self.item.kind != ItemKind::File {
+            return None;
+        }
+        self.records[slot].get_or_init(|| source.read(&self.item.path, family)).as_deref()
+    }
+
+    fn meta_value(&self, family: Family, name: &str, tz: &TimeZone) -> Value {
+        self.record(family).and_then(|r| r.get(name)).map_or(Value::Missing, |v| v.to_value(tz))
     }
 
     pub fn item(&self) -> &'a Item {
@@ -85,6 +178,26 @@ impl<'a> ItemTokens<'a> {
 
     /// Resolves a token. `current` is the name as edited by earlier steps.
     pub fn resolve(&self, name: &str, current: Option<&NameParts>, tz: &TimeZone) -> Value {
+        if let Some(info) = find(name) {
+            match info.family {
+                Family::File => {}
+                Media => {
+                    let field = name.trim_start_matches("media.");
+                    let sources: &[(Family, &str)] = match field {
+                        "date" => &[(Image, "exif.date"), (Video, "video.date"), (Audio, "audio.date")],
+                        "width" => &[(Image, "exif.width"), (Video, "video.width")],
+                        "height" => &[(Image, "exif.height"), (Video, "video.height")],
+                        _ => &[],
+                    };
+                    return sources
+                        .iter()
+                        .map(|(f, n)| self.meta_value(*f, n, tz))
+                        .find(|v| !v.is_missing())
+                        .unwrap_or(Value::Missing);
+                }
+                f => return self.meta_value(f, name, tz),
+            }
+        }
         let cur = current.or(self.original.as_ref());
         let s = |v: &str| Value::Str(v.to_owned());
         match name {

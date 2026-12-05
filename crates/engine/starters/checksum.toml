@@ -1,0 +1,9 @@
+schema = 1
+name = "Add a checksum"
+description = "Appends the CRC-32 of the content: holiday [3610a686].jpg."
+tags = ["hash"]
+
+[[step]]
+type = "insert"
+text = " [{hash.crc32}]"
+position = "end"

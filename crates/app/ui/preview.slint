@@ -14,6 +14,8 @@ export struct PreviewRow {
     problem-count: int,
     selected: bool,
     adjusted: bool,
+    // 0 alone, 1 primary of a companion group, 2 companion
+    role: int,
 }
 
 component StatusDot inherits Rectangle {
@@ -35,7 +37,9 @@ export component PreviewPane inherits Rectangle {
     in property <bool> drop-supported;
     in property <bool> busy;
     in property <string> note;
+    in property <string> progress-text;
     in property <[string]> recent;
+    callback cancel-preview();
     callback open-recent(int);
     callback filter-changed(int);
     callback add-files();
@@ -69,7 +73,9 @@ export component PreviewPane inherits Rectangle {
             Chip { text: @tr("Problems"); count: root.count-problems; tone: Theme.danger; selected: root.filter == 2; clicked => { root.filter-changed(2); } }
             Chip { text: @tr("Unchanged"); count: root.count-unchanged; selected: root.filter == 3; clicked => { root.filter-changed(3); } }
             Rectangle { horizontal-stretch: 1; }
-            if root.busy: Text { text: @tr("Updating…"); color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+            if root.busy && root.progress-text == "": Text { text: @tr("Updating…"); color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+            if root.progress-text != "": Text { text: root.progress-text; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+            if root.progress-text != "": Button { text: @tr("Cancel"); compact: true; variant: 2; clicked => { root.cancel-preview(); } }
         }
         if root.note != "": Text { text: root.note; color: Theme.text-muted; font-size: Theme.fs-sm; }
         table := Rectangle {
@@ -104,10 +110,11 @@ export component PreviewPane inherits Rectangle {
                             HorizontalLayout {
                                 width: 42%;
                                 spacing: 6px;
-                                if row.folder != "": Text { text: row.folder + "/"; color: Theme.text-faint; font-size: Theme.fs; vertical-alignment: center; overflow: elide; max-width: 160px; }
+                                if row.role == 2: Text { text: "↳"; color: Theme.text-faint; font-size: Theme.fs; vertical-alignment: center; }
+                                if row.folder != "" && row.role != 2: Text { text: row.folder + "/"; color: Theme.text-faint; font-size: Theme.fs; vertical-alignment: center; overflow: elide; max-width: 160px; }
                                 Text {
                                     text: row.original;
-                                    color: row.status == 3 ? Theme.text-faint : Theme.text;
+                                    color: row.status == 3 || row.role == 2 ? Theme.text-faint : Theme.text;
                                     font-size: Theme.fs;
                                     vertical-alignment: center;
                                     overflow: elide;
