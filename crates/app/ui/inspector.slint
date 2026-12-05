@@ -5,13 +5,17 @@ import { Button, TextField } from "components.slint";
 
 // Everything known about one file: every value it has, with its real
 // content. A click puts the value into the name.
-export struct FileValue { name: string, value: string, group: string }
+// have / total: how many of the loaded files have this value (total 0: not
+// counted, as for name and size, which every file has).
+export struct FileValue { name: string, value: string, group: string, have: int, total: int }
 export global Details {
     in property <string> file;
     in property <[FileValue]> values;
     in-out property <bool> open;
     // Use this value in the new name.
     callback use(string);
+    // The panel was opened: count which files have which values.
+    callback opened();
 }
 
 export component DetailsPanel inherits Rectangle {
@@ -79,6 +83,13 @@ export component DetailsPanel inherits Rectangle {
                                 spacing: Theme.s3;
                                 Text { text: Strings.token-label(v.name); color: Theme.text-muted; font-size: Theme.fs; vertical-alignment: center; width: 42%; overflow: elide; accessible-role: none; }
                                 Text { text: v.value; font-family: Theme.mono; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; accessible-role: none; }
+                                if v.total > 0 && !vta.has-hover: Text {
+                                    text: @tr("{} of {}", v.have, v.total);
+                                    color: v.have < v.total ? Theme.warning : Theme.text-faint;
+                                    font-size: Theme.fs-sm;
+                                    vertical-alignment: center;
+                                    accessible-role: none;
+                                }
                                 if vta.has-hover: Text { text: @tr("Use"); color: Theme.accent; font-size: Theme.fs-sm; font-weight: 600; vertical-alignment: center; accessible-role: none; }
                             }
                             vta := TouchArea { mouse-cursor: pointer; clicked => { Details.use(v.name); } }

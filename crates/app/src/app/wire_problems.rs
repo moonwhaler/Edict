@@ -13,11 +13,31 @@ pub(super) fn wire_problems(ui: &AppWindow, ctx: &Ctx) {
     let c = ctx.clone();
     problems.on_opened(move || c.start_trials());
     let c = ctx.clone();
-    problems.on_show(move |_| {
-        c.model.set_filter(2);
+    problems.on_show(move |group| {
+        let Some(ui) = c.ui() else { return };
+        let Some(files) = c.st.borrow().problem_groups.get(group.max(0) as usize).map(|(files, _)| files.clone())
+        else {
+            return;
+        };
+        let problems = ui.global::<Problems>();
+        let title = problems
+            .get_groups()
+            .row_data(group.max(0) as usize)
+            .map(|g| ui.global::<Strings>().invoke_cause_title(g.cause, g.arg));
+        c.model.show_only(Some(files.into_iter().collect()));
+        c.model.set_filter(0);
+        ui.set_filter(0);
+        problems.set_showing(title.unwrap_or_default());
+        problems.set_open(false);
+        c.show_counts();
+    });
+    let c = ctx.clone();
+    problems.on_show_all(move || {
+        c.model.show_only(None);
         if let Some(ui) = c.ui() {
-            ui.set_filter(2);
+            ui.global::<Problems>().set_showing(SharedString::new());
         }
+        c.show_counts();
     });
 }
 

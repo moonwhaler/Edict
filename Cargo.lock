@@ -1500,6 +1500,7 @@ dependencies = [
  "chrono",
  "crc32fast",
  "edict-engine",
+ "flate2",
  "jiff",
  "lofty",
  "md-5",

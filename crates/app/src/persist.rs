@@ -66,6 +66,9 @@ pub struct Settings {
     /// 0 compact, 1 comfortable, 2 spacious.
     #[serde(default = "comfortable")]
     pub density: i32,
+    /// "" = the system's language, else "en" or "de".
+    #[serde(default)]
+    pub language: String,
 }
 
 fn comfortable() -> i32 {
@@ -82,6 +85,7 @@ impl Default for Settings {
             recent: Vec::new(),
             layout: Layout::default(),
             density: 1,
+            language: String::new(),
         }
     }
 }

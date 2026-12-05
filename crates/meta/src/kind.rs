@@ -7,6 +7,7 @@ pub enum MediaKind {
     Audio,
     Image,
     Video,
+    Document,
 }
 
 const AUDIO: &[&str] = &[
@@ -16,6 +17,7 @@ const IMAGE: &[&str] = &[
     "jpg", "jpeg", "jpe", "heic", "heif", "hif", "avif", "png", "tif", "tiff", "dng", "cr3", "raf", "iiq", "nef",
     "arw", "cr2", "orf", "rw2", "pef", "srw", "webp",
 ];
+const DOCUMENT: &[&str] = &["pdf", "epub", "docx", "xlsx", "pptx", "odt", "ods", "odp"];
 const VIDEO: &[&str] = &["mp4", "m4v", "mov", "qt", "3gp", "3g2", "mkv", "webm"];
 
 /// The reader for a file: by extension, or by its first bytes when the
@@ -31,6 +33,10 @@ pub fn media_kind(path: &Path) -> Option<MediaKind> {
         }
         if VIDEO.contains(&ext) {
             return Some(MediaKind::Video);
+        }
+        // Documents are told by their extension only (never sniffed).
+        if DOCUMENT.contains(&ext) {
+            return Some(MediaKind::Document);
         }
     }
     sniff(path)

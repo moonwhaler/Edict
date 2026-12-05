@@ -157,6 +157,21 @@ pub(super) fn wire_run(ui: &AppWindow, ctx: &Ctx) {
         }
         c.save_settings();
     });
+    on!(on_language_changed, |c, i| {
+        let code = ["", "en", "de"].get(i.max(0) as usize).copied().unwrap_or("");
+        c.st.borrow_mut().settings.language = code.to_owned();
+        if let Some(ui) = c.ui() {
+            ui.set_language(i);
+        }
+        // A named language applies at once; "system" from the next start.
+        if !code.is_empty() {
+            let _ = slint::select_bundled_translation(code);
+        }
+        c.save_settings();
+        // Texts made in Rust (summaries, notes) are written again.
+        c.refresh_recipe();
+        c.show_counts();
+    });
     on!(on_keep_runs_changed, |c, t| {
         if let Ok(n) = t.trim().parse::<usize>() {
             c.st.borrow_mut().settings.keep_runs = n.max(1);

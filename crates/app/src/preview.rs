@@ -70,6 +70,8 @@ pub struct PreviewModel {
     filter: Cell<i32>,
     multi_dir: Cell<bool>,
     selected: RefCell<HashSet<PathBuf>>,
+    /// When set, only these files are listed (a problem group's files).
+    only: RefCell<Option<HashSet<PathBuf>>>,
     notify: ModelNotify,
 }
 
@@ -102,6 +104,12 @@ impl PreviewModel {
         self.refilter();
     }
 
+    /// Lists only `files` (on top of the filter), or everything again.
+    pub fn show_only(&self, files: Option<HashSet<PathBuf>>) {
+        *self.only.borrow_mut() = files;
+        self.refilter();
+    }
+
     pub fn set_filter(&self, f: i32) {
         self.filter.set(f);
         self.refilter();
@@ -111,6 +119,7 @@ impl PreviewModel {
         let v = match self.data.borrow().as_ref() {
             None => Vec::new(),
             Some(p) => (0..p.plan.rows.len())
+                .filter(|&i| self.only.borrow().as_ref().is_none_or(|o| o.contains(&p.plan.rows[i].source)))
                 .filter(|&i| {
                     let s = status_of(p, i);
                     match self.filter.get() {

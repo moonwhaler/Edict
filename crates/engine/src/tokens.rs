@@ -27,7 +27,7 @@ const fn m(family: Family, name: &'static str, kind: ValueKind, doc: &'static st
     TokenInfo { name, kind, family, doc, example }
 }
 
-use Family::{Audio, Hash, Image, Media, Video};
+use Family::{Audio, Document, Hash, Image, Media, Video};
 use ValueKind::{DateTime, Float, Int, Str};
 
 /// Every token this version knows. `name`, `stem`, `ext` and `dir` are the
@@ -95,12 +95,35 @@ pub const TOKENS: &[TokenInfo] = &[
     m(Image, "exif.orientation", Int, "EXIF orientation (1 to 8).", "1"),
     m(Image, "exif.gps.lat", Float, "GPS latitude in degrees (south is negative).", "48.1372"),
     m(Image, "exif.gps.lon", Float, "GPS longitude in degrees (west is negative).", "11.5756"),
+    m(Image, "xmp.title", Str, "Title written into the picture (XMP).", "Tram 28"),
+    m(Image, "xmp.description", Str, "Caption or description (XMP).", "Morning in Alfama"),
+    m(Image, "xmp.creator", Str, "Photographer or creator (XMP).", "Ana Sousa"),
+    m(Image, "xmp.keywords", Str, "Keywords, joined with a comma (XMP).", "tram, street"),
+    m(Image, "xmp.rating", Int, "Star rating, 0 to 5 (XMP).", "4"),
+    m(
+        Image,
+        "place.city",
+        Str,
+        "City: as written in the picture, else the nearest city to its GPS position.",
+        "Lisbon",
+    ),
+    m(Image, "place.region", Str, "State or region of that place.", "Lisbon"),
+    m(Image, "place.country", Str, "Country of that place.", "Portugal"),
     m(Video, "video.date", DateTime, "When the video was recorded.", "2024-07-14"),
     m(Video, "video.duration", Int, "Length in seconds.", "95"),
     m(Video, "video.width", Int, "Frame width in pixels.", "3840"),
     m(Video, "video.height", Int, "Frame height in pixels.", "2160"),
+    m(Video, "video.codec", Str, "Video codec: H.264, HEVC, AV1, VP9, ProRes, …", "HEVC"),
+    m(Video, "video.audio", Str, "Codec of the first audio track: AAC, AC-3, Opus, …", "AAC"),
+    m(Video, "video.fps", Float, "Frames per second.", "23.976"),
+    m(Video, "video.hdr", Str, "HDR10 or HLG; missing for standard dynamic range.", "HDR10"),
+    m(Video, "video.resolution", Str, "Resolution by height: 480p, 720p, 1080p, 4K, 8K.", "1080p"),
     m(Video, "video.make", Str, "Device maker, when the recorder stores it.", "Apple"),
     m(Video, "video.model", Str, "Device model, when the recorder stores it.", "iPhone 15"),
+    m(Document, "doc.title", Str, "Title stored in a PDF, EPUB or office document.", "Annual Report 2024"),
+    m(Document, "doc.author", Str, "Author stored in the document.", "Ana Sousa"),
+    m(Document, "doc.pages", Int, "Number of pages (slides for presentations), where the document says.", "12"),
+    m(Document, "doc.date", DateTime, "When the document was created, as stored in it.", "2024-07-14"),
     m(
         Media,
         "media.date",

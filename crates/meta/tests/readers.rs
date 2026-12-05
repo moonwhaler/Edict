@@ -280,6 +280,54 @@ fn exif_from_jpeg() {
     assert!(read_family(&q, Family::Image).is_some());
 }
 
+const XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF>
+ <rdf:Description rdf:about="" xmp:Rating="5" photoshop:City="Lisboa" photoshop:Country="Portugal">
+  <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Tram 28</rdf:li></rdf:Alt></dc:title>
+  <dc:subject><rdf:Bag><rdf:li>tram</rdf:li><rdf:li>street</rdf:li></rdf:Bag></dc:subject>
+ </rdf:Description></rdf:RDF></x:xmpmeta>"#;
+
+#[test]
+fn captions_keywords_and_place_from_xmp() {
+    let dir = tempfile::tempdir().unwrap();
+    // A JPEG with EXIF and an XMP packet: both are read into one record.
+    let mut bytes = jpeg();
+    let end = bytes.len() - 2;
+    bytes.splice(end..end, XMP.bytes());
+    let p = write(dir.path(), "a.jpg", &bytes);
+    let r = read_family(&p, Family::Image).unwrap();
+    assert_eq!(get(&r, "exif.model"), Value::Str("EOS R6".into()));
+    assert_eq!(get(&r, "xmp.title"), Value::Str("Tram 28".into()));
+    assert_eq!(get(&r, "xmp.keywords"), Value::Str("tram, street".into()));
+    assert_eq!(get(&r, "xmp.rating"), Value::Int(5));
+    assert_eq!(get(&r, "place.city"), Value::Str("Lisboa".into()));
+    assert_eq!(get(&r, "place.country"), Value::Str("Portugal".into()));
+    assert!(get(&r, "xmp.creator").is_missing());
+    // A picture without EXIF still gives its XMP.
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend(XMP.bytes());
+    let q = write(dir.path(), "b.png", &png);
+    let r = read_family(&q, Family::Image).unwrap();
+    assert_eq!(get(&r, "xmp.title"), Value::Str("Tram 28".into()));
+    // Neither EXIF nor XMP: nothing.
+    let plain = write(dir.path(), "c.png", b"\x89PNG\r\n\x1a\nnothing");
+    assert!(read_family(&plain, Family::Image).is_none());
+}
+
+#[test]
+fn document_values_from_a_pdf() {
+    let dir = tempfile::tempdir().unwrap();
+    let pdf = b"%PDF-1.4\n2 0 obj << /Type /Pages /Count 3 >> endobj\n5 0 obj << /Title (Report) /Author (Ana) /CreationDate (D:20240714) >> endobj";
+    let p = write(dir.path(), "r.pdf", pdf);
+    let r = read_family(&p, Family::Document).unwrap();
+    assert_eq!(get(&r, "doc.title"), Value::Str("Report".into()));
+    assert_eq!(get(&r, "doc.author"), Value::Str("Ana".into()));
+    assert_eq!(get(&r, "doc.pages"), Value::Int(3));
+    assert_eq!(get(&r, "doc.date").to_string(), "2024-07-14");
+    // Other readers leave a document alone, and a document reader other files.
+    assert!(read_family(&p, Family::Image).is_none());
+    assert!(read_family(&write(dir.path(), "a.wav", &wav()), Family::Document).is_none());
+}
+
 #[test]
 fn track_from_mp4() {
     let dir = tempfile::tempdir().unwrap();
@@ -288,6 +336,8 @@ fn track_from_mp4() {
     assert_eq!(get(&r, "video.duration"), Value::Int(95));
     assert_eq!(get(&r, "video.width"), Value::Int(3840));
     assert_eq!(get(&r, "video.height"), Value::Int(2160));
+    assert_eq!(get(&r, "video.resolution"), Value::Str("4K".into()));
+    assert!(get(&r, "video.codec").is_missing(), "this clip has no sample table");
     let Value::DateTime(z) = get(&r, "video.date") else { panic!("date: {r:?}") };
     assert_eq!(z.timestamp().as_second(), 1_720_952_553);
 }

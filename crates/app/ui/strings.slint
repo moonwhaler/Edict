@@ -132,6 +132,7 @@ export global Strings {
     }
     pure public function fix-label(id: string, arg: string) -> string {
         if id == "suffix" { return @tr("Add (2), (3), … to the clashing names"); }
+        if id == "tell_apart" { return @tr("Add “{}” to every name", arg); }
         if id == "make_safe" { return @tr("Add a “Make names safe” step"); }
         if id == "portable_off" { return @tr("Stop checking for Windows & Mac"); }
         if id == "info_text" { return @tr("Use “Unknown” instead"); }
@@ -273,6 +274,7 @@ export global Strings {
         if group == "music" { return @tr("Music"); }
         if group == "photo" { return @tr("Photo"); }
         if group == "video" { return @tr("Video"); }
+        if group == "document" { return @tr("Document"); }
         if group == "checksum" { return @tr("Checksum (computed when renaming)"); }
         return group;
     }
@@ -288,6 +290,23 @@ export global Strings {
         if name == "parent2" { return @tr("Folder above"); }
         if name == "size" { return @tr("Size in bytes"); }
         if name == "size.human" { return @tr("Size"); }
+        if name == "doc.title" { return @tr("Document title"); }
+        if name == "doc.author" { return @tr("Author"); }
+        if name == "doc.pages" { return @tr("Pages"); }
+        if name == "doc.date" { return @tr("Document date"); }
+        if name == "video.codec" { return @tr("Video codec"); }
+        if name == "video.audio" { return @tr("Audio codec"); }
+        if name == "video.fps" { return @tr("Frames per second"); }
+        if name == "video.hdr" { return @tr("HDR"); }
+        if name == "video.resolution" { return @tr("Resolution (1080p, 4K)"); }
+        if name == "xmp.title" { return @tr("Title (in the picture)"); }
+        if name == "xmp.description" { return @tr("Caption"); }
+        if name == "xmp.creator" { return @tr("Photographer"); }
+        if name == "xmp.keywords" { return @tr("Keywords"); }
+        if name == "xmp.rating" { return @tr("Rating (stars)"); }
+        if name == "place.city" { return @tr("City"); }
+        if name == "place.region" { return @tr("State or region"); }
+        if name == "place.country" { return @tr("Country"); }
         if name == "audio.label" { return @tr("Label"); }
         if name == "audio.catalog" { return @tr("Catalogue number"); }
         if name == "audio.isrc" { return @tr("ISRC"); }

@@ -18,8 +18,11 @@ export global Problems {
     callback fix(int, int);
     // The panel was opened: time to work out what each fix would do.
     callback opened();
-    // Show only this group's kind of rows in the list.
+    // List only this group's files.
     callback show(int);
+    // What the list is narrowed to (a group's title), or empty.
+    in property <string> showing;
+    callback show-all();
 }
 
 component GroupCard inherits Rectangle {
@@ -58,6 +61,15 @@ component GroupCard inherits Rectangle {
             color: Theme.text-muted;
             font-size: Theme.fs-sm;
             wrap: word-wrap;
+        }
+        Rectangle {
+            height: 20px;
+            width: sl.preferred-width;
+            accessible-role: button;
+            accessible-label: @tr("Show these files");
+            accessible-action-default => { Problems.show(root.index); }
+            sl := Text { text: @tr("Show these files"); color: slta.has-hover ? Theme.text : Theme.text-muted; font-size: Theme.fs-sm; }
+            slta := TouchArea { mouse-cursor: pointer; clicked => { Problems.show(root.index); } }
         }
         for f[fi] in root.group.fixes: HorizontalLayout {
             alignment: start;

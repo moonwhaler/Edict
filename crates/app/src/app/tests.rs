@@ -295,6 +295,12 @@ fn screenshots() {
     ui.global::<StepForm>().set_more_open(true);
     preview_now(&_app);
     shot("15-condition");
+    ui.invoke_language_changed(2);
+    shot("16-german");
+    ui.global::<Problems>().set_open(true);
+    shot("17-german-problems");
+    ui.global::<Problems>().set_open(false);
+    ui.invoke_language_changed(1);
     ui.global::<StepForm>().set_more_open(false);
     ui.invoke_row_pressed(0, false, false);
     ui.global::<crate::Details>().set_open(true);
@@ -1004,7 +1010,9 @@ fn problems_offer_fixes_that_work_and_undo() {
     assert_eq!(groups().len(), 1);
     assert_eq!((groups()[0].cause.as_str(), groups()[0].count), ("clash", 3));
     let fixes: Vec<String> = groups()[0].fixes.iter().map(|f| f.id.to_string()).collect();
-    assert_eq!(fixes, ["suffix", "exclude"]);
+    // The files share folder, size and date; their original names differ.
+    assert_eq!(fixes, ["suffix", "tell_apart", "exclude"]);
+    assert_eq!(groups()[0].fixes.row_data(1).unwrap().arg, "Original name without extension");
     assert!(!ui.get_can_rename());
 
     // The panel opens from the list. Leaving files out needs no trial; the
@@ -1012,7 +1020,7 @@ fn problems_offer_fixes_that_work_and_undo() {
     problems.set_open(true);
     problems.invoke_opened();
     let offer = |i: usize| groups()[0].fixes.row_data(i).unwrap();
-    assert_eq!((offer(1).solved, offer(1).fresh), (3, 0));
+    assert_eq!((offer(2).solved, offer(2).fresh), (3, 0));
     {
         let job = app.ctx.trial_job(&crate::fixes::Fix::Suffix, 1).expect("a trial job");
         let (tx, rx) = std::sync::mpsc::channel();
@@ -1041,8 +1049,29 @@ fn problems_offer_fixes_that_work_and_undo() {
     preview_now(&app);
     assert_eq!(groups().len(), 1, "the problem is back");
 
-    // Leaving the files out is always possible.
+    // "Show these files" narrows the list to the group; "Show all" undoes it.
+    std::fs::write(dir.path().join("in/other.md"), b"x").unwrap();
+    app.ctx.st.borrow_mut().rescan = true;
+    ui.global::<crate::Conditions>().invoke_add("when".into());
+    ui.global::<crate::Conditions>().invoke_set_value("when".into(), 0, "txt".into());
+    preview_now(&app);
+    assert_eq!(ui.get_rows().row_count(), 4);
+    problems.invoke_show(0);
+    assert_eq!(ui.get_rows().row_count(), 3);
+    assert_eq!(problems.get_showing(), "New name is already taken");
+    problems.invoke_show_all();
+    assert_eq!(ui.get_rows().row_count(), 4);
+
+    // A value that tells the files apart goes into every name.
     problems.invoke_fix(0, 1);
+    preview_now(&app);
+    assert!(groups().is_empty(), "the original names tell them apart");
+    assert_eq!(ui.get_rows().row_data(0).unwrap().target, "same a.txt");
+    ui.invoke_undo_edit();
+    preview_now(&app);
+
+    // Leaving the files out is always possible.
+    problems.invoke_fix(0, 2);
     preview_now(&app);
     assert!(groups().is_empty());
     assert_eq!(app.ctx.st.borrow().excluded.len(), 3);
@@ -1210,6 +1239,18 @@ fn file_details_list_values_and_add_them_to_the_name() {
     assert!(values.iter().all(|(_, v)| !v.is_empty()), "only values the file has");
     assert!(!values.iter().any(|(n, _)| n.starts_with("audio.")), "a text file has no tags");
 
+    // Counting which files have which values (what the panel does when it
+    // opens): values read from the file's content get "n of m".
+    {
+        let now = app.ctx.model.latest().unwrap();
+        let paths: Vec<PathBuf> = now.plan.rows.iter().map(|r| r.source.clone()).collect();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let (have, total) = counts::count(&paths, &*app.ctx.worker.meta, &stop).unwrap();
+        assert_eq!((have.len(), total), (0, 1), "a text file has no such values");
+        stop.store(true, Ordering::Relaxed);
+        assert!(counts::count(&paths, &*app.ctx.worker.meta, &stop).is_none(), "a stopped count gives nothing");
+    }
+
     // No step yet: the value becomes a new step.
     details.set_open(true);
     let parent = ElementHandle::find_by_accessible_label(&ui, "Folder")
@@ -1312,4 +1353,32 @@ fn conditions_are_built_from_rows() {
     preview_now(&app);
     assert_eq!(ui.get_rows().row_count(), 2);
     assert_eq!(conditions.get_filter_note(), "Applies to 2 of 3 files.");
+}
+
+/// In German, every step still reads as a sentence whose slots are real
+/// fields, and switching the language in Settings changes the texts at once.
+#[test]
+fn german_sentences_fit_their_fields_and_the_language_switches_live() {
+    let (dir, ui, _app) = setup();
+    let strings = ui.global::<Strings>();
+    assert_eq!(strings.invoke_step_title("number".into()), "Number");
+    ui.invoke_language_changed(2);
+    assert_eq!(strings.invoke_step_title("number".into()), "Nummer");
+    for (_, kind) in recipe_edit::LIBRARY {
+        ui.invoke_new_recipe();
+        ui.invoke_confirm_done(true);
+        ui.invoke_add_step((*kind).into());
+        let form = ui.global::<StepForm>();
+        assert!(form.get_sentence().row_count() > 0, "{kind}: the German sentence names a field the step lacks");
+        let shown = form.get_sentence().iter().filter(|p| p.is_field).count()
+            + form.get_blocks().row_count()
+            + form.get_more().row_count();
+        assert_eq!(shown, ui.get_fields().row_count(), "{kind}");
+    }
+    // The choice is remembered.
+    let saved = std::fs::read_to_string(dir.path().join("config/settings.toml")).unwrap();
+    assert!(saved.contains("language = \"de\""), "{saved}");
+    // Back to English, for the tests that share this thread's texts.
+    ui.invoke_language_changed(1);
+    assert_eq!(strings.invoke_step_title("number".into()), "Number");
 }

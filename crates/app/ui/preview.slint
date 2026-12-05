@@ -147,6 +147,20 @@ export component PreviewPane inherits Rectangle {
             if root.progress-text != "": Button { text: @tr("Cancel"); compact: true; variant: 2; clicked => { root.cancel-preview(); } }
         }
         if root.note != "": Text { text: root.note; color: Theme.text-muted; font-size: Theme.fs-sm; }
+        // The list is narrowed to one problem group's files.
+        if Problems.showing != "": Rectangle {
+            height: 36px;
+            border-radius: Theme.r-md;
+            background: Theme.danger-soft;
+            HorizontalLayout {
+                padding-left: Theme.s3;
+                padding-right: 6px;
+                spacing: Theme.s2;
+                Text { text: @tr("Showing only: {}", Problems.showing); color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; Button { text: @tr("Fix…"); compact: true; variant: 1; clicked => { Problems.open = true; Problems.opened(); } } }
+                VerticalLayout { alignment: center; Button { text: @tr("Show all"); compact: true; clicked => { Problems.show-all(); } } }
+            }
+        }
         // Files are in, the recipe is still empty: offer what fits them.
         if !root.empty && Goals.fitting.length > 0: Rectangle {
             height: 40px;
@@ -281,14 +295,19 @@ export component PreviewPane inherits Rectangle {
                                 Image { width: 15px; height: 15px; source: @image-url("icons/rotate-ccw.svg"); colorize: mta.has-hover ? Theme.text : Theme.text-faint; }
                                 mta := TouchArea { mouse-cursor: pointer; clicked => { Names.reset(i); } }
                             }
+                            if row.status == 2 && root.editing != i: VerticalLayout {
+                                alignment: center;
+                                opacity: rta.has-hover || fxb.has-hover ? 1 : 0;
+                                fxb := Button { text: @tr("Fix"); compact: true; clicked => { Problems.open = true; Problems.opened(); } }
+                            }
                             Rectangle {
                                 width: 22px;
                                 opacity: rta.has-hover || dta.has-hover ? 1 : 0;
                                 accessible-role: button;
                                 accessible-label: @tr("File details");
-                                accessible-action-default => { root.row-pressed(i, false, false); Details.open = true; }
+                                accessible-action-default => { root.row-pressed(i, false, false); Details.open = true; Details.opened(); }
                                 Text { text: "ⓘ"; font-size: Theme.fs-md; color: dta.has-hover ? Theme.text : Theme.text-faint; }
-                                dta := TouchArea { mouse-cursor: pointer; clicked => { root.row-pressed(i, false, false); Details.open = true; } }
+                                dta := TouchArea { mouse-cursor: pointer; clicked => { root.row-pressed(i, false, false); Details.open = true; Details.opened(); } }
                             }
                             Rectangle {
                                 width: 22px;

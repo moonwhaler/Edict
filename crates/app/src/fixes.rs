@@ -11,6 +11,12 @@ use crate::recipe_edit::{self, Edit};
 pub enum Fix {
     /// Conflict policy "add (2), (3)": touches only clashing names.
     Suffix,
+    /// Add a value that differs between the clashing files to every name.
+    /// `token` names it; `written` is how it goes into the template.
+    TellApart {
+        token: String,
+        written: String,
+    },
     /// A "Make names safe" step at the end (or the disabled one turned on).
     MakeSafe,
     /// Stop checking names against the rules of other systems.
@@ -50,6 +56,7 @@ impl Fix {
     pub fn id(&self) -> &'static str {
         match self {
             Fix::Suffix => "suffix",
+            Fix::TellApart { .. } => "tell_apart",
             Fix::MakeSafe => "make_safe",
             Fix::PortableOff => "portable_off",
             Fix::InfoText { .. } => "info_text",
@@ -89,12 +96,24 @@ fn ends_safe(recipe: &Recipe) -> bool {
 
 /// The fixes for `cause`, best first. Every cause but "another file of the
 /// group has a problem" gets at least one.
-pub fn offers(cause: &Cause, recipe: &Recipe, portable: bool, policy: i32) -> Vec<Fix> {
+///
+/// `apart`: for clashing names, a value that tells the files apart (token
+/// and how to write it), when one was found.
+pub fn offers(
+    cause: &Cause,
+    recipe: &Recipe,
+    portable: bool,
+    policy: i32,
+    apart: Option<(String, String)>,
+) -> Vec<Fix> {
     let mut out = Vec::new();
     match cause {
         Cause::Clash => {
             if policy != 2 {
                 out.push(Fix::Suffix);
+            }
+            if let Some((token, written)) = apart {
+                out.push(Fix::TellApart { token, written });
             }
             out.push(Fix::Exclude);
         }
@@ -170,6 +189,12 @@ pub fn apply_to_recipe(fix: &Fix, recipe: &mut Recipe) -> Option<usize> {
             };
             set(recipe, *step, "when", Edit::Text(when)).map(|()| *step)
         }
+        Fix::TellApart { written, .. } => {
+            recipe.steps.push(recipe_edit::new_step("insert")?);
+            let i = recipe.steps.len() - 1;
+            set(recipe, i, "text", Edit::Text(format!(" {{{written}}}")))?;
+            Some(i)
+        }
         Fix::KeepOriginal => {
             recipe.steps.push(recipe_edit::new_step("set")?);
             let i = recipe.steps.len() - 1;
@@ -214,22 +239,24 @@ mod tests {
             Cause::Other,
         ];
         for c in causes {
-            assert!(!offers(&c, &r, true, 0).is_empty(), "{c:?}");
+            assert!(!offers(&c, &r, true, 0, None).is_empty(), "{c:?}");
         }
-        assert!(offers(&Cause::Group, &r, true, 0).is_empty());
+        assert!(offers(&Cause::Group, &r, true, 0, None).is_empty());
     }
 
     #[test]
     fn offers_follow_the_recipe_and_settings() {
         let r = recipe("[[step]]\ntype = \"info\"\n[[step]]\ntype = \"date\"\nsource = \"taken\"\nfallback = false\n");
         let missing = |step| Cause::Missing { token: "artist".into(), step: Some(step) };
-        assert_eq!(ids(&offers(&missing(0), &r, false, 0)), ["info_text", "info_skip", "exclude"]);
-        assert_eq!(ids(&offers(&missing(1), &r, false, 0)), ["date_fallback", "exclude"]);
-        assert_eq!(ids(&offers(&Cause::Clash, &r, false, 0)), ["suffix", "exclude"]);
-        assert_eq!(ids(&offers(&Cause::Clash, &r, false, 2)), ["exclude"], "the policy is already on");
-        assert_eq!(ids(&offers(&Cause::UnsafeName, &r, true, 0)), ["make_safe", "portable_off", "exclude"]);
+        assert_eq!(ids(&offers(&missing(0), &r, false, 0, None)), ["info_text", "info_skip", "exclude"]);
+        assert_eq!(ids(&offers(&missing(1), &r, false, 0, None)), ["date_fallback", "exclude"]);
+        assert_eq!(ids(&offers(&Cause::Clash, &r, false, 0, None)), ["suffix", "exclude"]);
+        assert_eq!(ids(&offers(&Cause::Clash, &r, false, 2, None)), ["exclude"], "the policy is already on");
+        let apart = Some(("parent".to_owned(), "parent".to_owned()));
+        assert_eq!(ids(&offers(&Cause::Clash, &r, false, 0, apart)), ["suffix", "tell_apart", "exclude"]);
+        assert_eq!(ids(&offers(&Cause::UnsafeName, &r, true, 0, None)), ["make_safe", "portable_off", "exclude"]);
         let safe = recipe("[[step]]\ntype = \"sanitize\"\n");
-        assert_eq!(ids(&offers(&Cause::UnsafeName, &safe, false, 0)), ["exclude"], "already the last step");
+        assert_eq!(ids(&offers(&Cause::UnsafeName, &safe, false, 0, None)), ["exclude"], "already the last step");
     }
 
     #[test]
@@ -252,6 +279,8 @@ mod tests {
         assert!(text(&r).contains("when = \"(ext == 'flac') and exists(audio.disc)\""), "{}", text(&r));
 
         let mut r = recipe("[[step]]\ntype = \"clear\"\n");
+        let fix = Fix::TellApart { token: "best.date".into(), written: "best.date:%Y-%m-%d %H.%M.%S".into() };
+        assert_eq!(apply_to_recipe(&fix, &mut r.clone()), Some(1));
         assert_eq!(apply_to_recipe(&Fix::KeepOriginal, &mut r), Some(1));
         assert!(text(&r).contains("{orig.stem}"));
         assert_eq!(apply_to_recipe(&Fix::Exclude, &mut r), None);

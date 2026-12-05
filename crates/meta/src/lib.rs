@@ -8,9 +8,13 @@
 
 mod audio;
 mod capped;
+mod document;
 mod hash;
 mod image;
 mod kind;
+mod place;
+mod video;
+mod xmp;
 
 use std::collections::{BTreeSet, HashMap};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -163,6 +167,58 @@ impl MetaSource for MetaCache {
     }
 }
 
+/// A video's values: what the recorder stored (date, size, device), plus the
+/// technical data from the container's own tables.
+fn read_video(path: &Path) -> Option<MetaRecord> {
+    use edict_engine::metadata::MetaValue;
+    use edict_engine::value::Value;
+    let mut r = image::read_track(path).unwrap_or_default();
+    let tech = video::read(path).unwrap_or_default();
+    let mut put = |k: &'static str, v: Option<Value>| {
+        if let Some(v) = v {
+            r.insert(k, MetaValue::Value(v));
+        }
+    };
+    put("video.codec", tech.codec.map(Value::Str));
+    put("video.audio", tech.audio.map(Value::Str));
+    put("video.fps", tech.fps.map(Value::Float));
+    put("video.hdr", tech.hdr.map(|h| Value::Str(h.to_owned())));
+    let height = match r.get("video.height") {
+        Some(MetaValue::Value(Value::Int(h))) => Some(*h),
+        _ => tech.height.map(i64::from),
+    };
+    if let Some(h) = height.filter(|h| *h > 0) {
+        r.insert("video.resolution", MetaValue::Value(Value::Str(video::resolution_label(h))));
+    }
+    Some(r)
+}
+
+fn read_document(path: &Path) -> Option<MetaRecord> {
+    use edict_engine::metadata::MetaValue;
+    use edict_engine::value::Value;
+    let doc = document::read(path)?;
+    let mut r = MetaRecord::new();
+    if let Some(t) = doc.title {
+        r.insert("doc.title", MetaValue::Value(Value::Str(t)));
+    }
+    if let Some(a) = doc.author {
+        r.insert("doc.author", MetaValue::Value(Value::Str(a)));
+    }
+    if let Some(p) = doc.pages {
+        r.insert("doc.pages", MetaValue::Value(Value::Int(p)));
+    }
+    // A date without a time is the start of that day.
+    let date = doc.date.and_then(|d| {
+        d.parse::<jiff::civil::DateTime>()
+            .ok()
+            .or_else(|| d.get(..10)?.parse::<jiff::civil::Date>().ok().map(|d| d.at(0, 0, 0, 0)))
+    });
+    if let Some(d) = date {
+        r.insert("doc.date", MetaValue::Naive(d));
+    }
+    Some(r)
+}
+
 /// Runs a reader, turning a panic inside a parser into "no metadata".
 fn guarded<T>(f: impl FnOnce() -> T) -> Option<T> {
     catch_unwind(AssertUnwindSafe(f)).ok()
@@ -174,8 +230,9 @@ pub fn read_family(path: &Path, family: Family) -> Option<Arc<MetaRecord>> {
     let kind = media_kind(path)?;
     let rec = match (family, kind) {
         (Family::Audio, MediaKind::Audio) => guarded(|| audio::read(path))?,
-        (Family::Image, MediaKind::Image) => guarded(|| image::read_exif(path))?,
-        (Family::Video, MediaKind::Video) => guarded(|| image::read_track(path))?,
+        (Family::Image, MediaKind::Image) => guarded(|| image::read_image(path))?,
+        (Family::Video, MediaKind::Video) => guarded(|| read_video(path))?,
+        (Family::Document, MediaKind::Document) => guarded(|| read_document(path))?,
         _ => return None,
     }?;
     (!rec.is_empty()).then(|| Arc::new(rec))

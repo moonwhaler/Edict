@@ -74,6 +74,56 @@ fn exposure(v: &EntryValue) -> Option<MetaValue> {
     Some(MetaValue::Value(Value::Str(s)))
 }
 
+/// Most bytes searched for an XMP packet (it sits near the start).
+const XMP_CAP: u64 = 4 * 1024 * 1024;
+
+/// Everything read from an image: EXIF, then XMP (title, caption, keywords,
+/// rating, creator), then the place: as written in the file, else the
+/// nearest city to its GPS position.
+pub fn read_image(path: &Path) -> Option<MetaRecord> {
+    use std::io::Read;
+    let mut r = read_exif(path).unwrap_or_default();
+    let mut bytes = Vec::new();
+    if let Ok(f) = File::open(path) {
+        let _ = f.take(XMP_CAP).read_to_end(&mut bytes);
+    }
+    let xmp = crate::xmp::packet(&bytes).map(crate::xmp::parse).unwrap_or_default();
+    let mut put = |k: &'static str, v: Option<String>| {
+        if let Some(v) = v.filter(|v| !v.trim().is_empty()) {
+            r.insert(k, MetaValue::Value(Value::Str(v)));
+        }
+    };
+    put("xmp.title", xmp.title);
+    put("xmp.description", xmp.description);
+    put("xmp.creator", xmp.creator);
+    put("xmp.keywords", (!xmp.keywords.is_empty()).then(|| xmp.keywords.join(", ")));
+    put("place.city", xmp.city);
+    put("place.region", xmp.region);
+    put("place.country", xmp.country);
+    if let Some(rating) = xmp.rating {
+        r.insert("xmp.rating", MetaValue::Value(Value::Int(rating)));
+    }
+    // No place written into the file: name it from the position.
+    let position = |k: &str| match r.get(k) {
+        Some(MetaValue::Value(Value::Float(v))) => Some(*v),
+        _ => None,
+    };
+    if !r.contains_key("place.city")
+        && let (Some(lat), Some(lon)) = (position("exif.gps.lat"), position("exif.gps.lon"))
+        && let Some(place) = crate::place::nearest(lat, lon)
+    {
+        let mut put = |k: &'static str, v: &str| {
+            if !v.is_empty() && !r.contains_key(k) {
+                r.insert(k, MetaValue::Value(Value::Str(v.to_owned())));
+            }
+        };
+        put("place.city", place.city);
+        put("place.region", place.region);
+        put("place.country", place.country);
+    }
+    Some(r)
+}
+
 /// EXIF of an image (JPEG, HEIC, PNG, TIFF, CR3, RAF, ...).
 pub fn read_exif(path: &Path) -> Option<MetaRecord> {
     let ms = open(path)?;

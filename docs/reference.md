@@ -99,6 +99,14 @@ Audio, image, video and hash tokens are read from the file's content (tags, EXIF
 | `exif.orientation` | number | EXIF orientation (1 to 8). | `1` |
 | `exif.gps.lat` | decimal | GPS latitude in degrees (south is negative). | `48.1372` |
 | `exif.gps.lon` | decimal | GPS longitude in degrees (west is negative). | `11.5756` |
+| `xmp.title` | text | Title written into the picture (XMP). | `Tram 28` |
+| `xmp.description` | text | Caption or description (XMP). | `Morning in Alfama` |
+| `xmp.creator` | text | Photographer or creator (XMP). | `Ana Sousa` |
+| `xmp.keywords` | text | Keywords, joined with a comma (XMP). | `tram, street` |
+| `xmp.rating` | number | Star rating, 0 to 5 (XMP). | `4` |
+| `place.city` | text | City: as written in the picture, else the nearest city to its GPS position. | `Lisbon` |
+| `place.region` | text | State or region of that place. | `Lisbon` |
+| `place.country` | text | Country of that place. | `Portugal` |
 
 ### Video
 
@@ -108,8 +116,22 @@ Audio, image, video and hash tokens are read from the file's content (tags, EXIF
 | `video.duration` | number | Length in seconds. | `95` |
 | `video.width` | number | Frame width in pixels. | `3840` |
 | `video.height` | number | Frame height in pixels. | `2160` |
+| `video.codec` | text | Video codec: H.264, HEVC, AV1, VP9, ProRes, … | `HEVC` |
+| `video.audio` | text | Codec of the first audio track: AAC, AC-3, Opus, … | `AAC` |
+| `video.fps` | decimal | Frames per second. | `23.976` |
+| `video.hdr` | text | HDR10 or HLG; missing for standard dynamic range. | `HDR10` |
+| `video.resolution` | text | Resolution by height: 480p, 720p, 1080p, 4K, 8K. | `1080p` |
 | `video.make` | text | Device maker, when the recorder stores it. | `Apple` |
 | `video.model` | text | Device model, when the recorder stores it. | `iPhone 15` |
+
+### Document
+
+| Token | Type | Meaning | Example |
+|---|---|---|---|
+| `doc.title` | text | Title stored in a PDF, EPUB or office document. | `Annual Report 2024` |
+| `doc.author` | text | Author stored in the document. | `Ana Sousa` |
+| `doc.pages` | number | Number of pages (slides for presentations), where the document says. | `12` |
+| `doc.date` | date/time | When the document was created, as stored in it. | `2024-07-14` |
 
 ### Media
 

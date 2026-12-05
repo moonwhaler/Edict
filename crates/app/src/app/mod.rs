@@ -1,5 +1,6 @@
 //! Wires the UI to state, the preview worker and the rename thread.
 
+mod counts;
 mod trials;
 mod undo;
 mod view;
@@ -98,6 +99,11 @@ struct State {
     /// Undo and redo for edits.
     history: undo::History,
     trials: trials::Trials,
+    /// Value counts for the details panel: the running count's stop flag
+    /// and number, and the last finished count (per value, of how many).
+    count_cancel: Arc<std::sync::atomic::AtomicBool>,
+    count_serial: u64,
+    counts: Option<(HashMap<&'static str, usize>, usize)>,
     /// The groups the Problems panel shows: their files and their fixes.
     problem_groups: Vec<(Vec<PathBuf>, Vec<crate::fixes::Fix>)>,
 }
@@ -619,6 +625,12 @@ fn recipe_issues(r: &Recipe, base: Option<&Path>) -> Vec<String> {
 pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result<App, Box<dyn std::error::Error>> {
     let mut settings = dirs.as_ref().map(persist::load_settings).unwrap_or_default();
     settings.layout = settings.layout.clone().sanitized();
+    // Before any text is read. Tests look texts up in English, whatever
+    // language the machine they run on speaks.
+    let language = if cfg!(test) { "en" } else { settings.language.as_str() };
+    if !language.is_empty() {
+        let _ = slint::select_bundled_translation(language);
+    }
     let (ws, missing) = dirs.as_ref().map(persist::load_workspace).unwrap_or_default();
     let untitled = ui.global::<Strings>().invoke_untitled().to_string();
     let (recipe, source, original, dirty) =
@@ -668,6 +680,9 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         history: undo::History::default(),
         problem_groups: Vec::new(),
         trials: trials::Trials::default(),
+        count_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        count_serial: 0,
+        counts: None,
     }));
 
     let model = Rc::new(PreviewModel::default());
@@ -826,6 +841,11 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         ui.global::<Theme>().set_mode(s.settings.theme);
         ui.global::<Theme>().set_density(s.settings.density.clamp(0, 2));
         ui.set_theme_mode(s.settings.theme);
+        ui.set_language(match s.settings.language.as_str() {
+            "en" => 1,
+            "de" => 2,
+            _ => 0,
+        });
         ui.set_policy(s.settings.policy);
         ui.set_portable(s.settings.portable);
         ui.set_keep_runs(i32::try_from(s.settings.keep_runs).unwrap_or(i32::MAX));
@@ -905,6 +925,11 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
     {
         let c = ctx.clone();
         TRIAL_SINK.with(|sink| *sink.borrow_mut() = Some(Box::new(move |p: crate::worker::Preview| c.on_trial(p))));
+        let c = ctx.clone();
+        counts::COUNT_SINK
+            .with(|sink| *sink.borrow_mut() = Some(Box::new(move |r: counts::Counted| c.show_value_counts(r))));
+        let c = ctx.clone();
+        ui.global::<crate::Details>().on_opened(move || c.start_value_counts());
     }
     ctx.reset_history();
     Ok(App {

@@ -43,6 +43,8 @@ pub enum Family {
     Audio,
     Image,
     Video,
+    /// Title, author and pages of PDF, EPUB and office documents.
+    Document,
     /// `media.*`: the first of image, video and audio that has a value.
     Media,
     Hash(HashAlg),
@@ -55,6 +57,7 @@ impl Family {
             Family::Audio => "Audio",
             Family::Image => "Image (EXIF)",
             Family::Video => "Video",
+            Family::Document => "Document",
             Family::Media => "Media",
             Family::Hash(_) => "Hash",
         }
@@ -69,6 +72,7 @@ impl Family {
             Family::Audio => &[Family::Audio],
             Family::Image => &[Family::Image],
             Family::Video => &[Family::Video],
+            Family::Document => &[Family::Document],
             Family::Hash(HashAlg::Crc32) => &[Family::Hash(HashAlg::Crc32)],
             Family::Hash(HashAlg::Md5) => &[Family::Hash(HashAlg::Md5)],
             Family::Hash(HashAlg::Sha1) => &[Family::Hash(HashAlg::Sha1)],
@@ -77,19 +81,26 @@ impl Family {
         }
     }
 
+    /// Values of this family are read from the file's content by one reader
+    /// (not the name or file system, not a mix of readers, not a checksum).
+    pub fn slot_is_read(self) -> bool {
+        matches!(self, Family::Audio | Family::Image | Family::Video | Family::Document)
+    }
+
     /// Slot of a readable family in per-item caches.
     pub(crate) fn slot(self) -> Option<usize> {
         Some(match self {
             Family::Audio => 0,
             Family::Image => 1,
             Family::Video => 2,
-            Family::Hash(a) => 3 + a as usize,
+            Family::Document => 3,
+            Family::Hash(a) => 4 + a as usize,
             Family::File | Family::Media => return None,
         })
     }
 }
 
-pub(crate) const SLOTS: usize = 8;
+pub(crate) const SLOTS: usize = 9;
 
 /// A value as read from a file. Dates without a time zone (most EXIF dates)
 /// are interpreted in the batch's time zone when a template uses them.

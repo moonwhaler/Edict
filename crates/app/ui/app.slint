@@ -207,6 +207,9 @@ export component AppWindow inherits Window {
     callback close-settings();
     callback theme-changed(int);
     callback density-changed(int);
+    // 0 the system's language, 1 English, 2 German.
+    in property <int> language;
+    callback language-changed(int);
     callback keep-runs-changed(string);
     callback prompt-done(bool);
     callback cancel-preview();
@@ -585,6 +588,13 @@ export component AppWindow inherits Window {
             current: Theme.density;
             selected(i) => { root.density-changed(i); }
         }
+        SectionTitle { text: @tr("LANGUAGE"); }
+        Segmented {
+            labels: [@tr("System"), "English", "Deutsch"];
+            current: root.language;
+            selected(i) => { root.language-changed(i); }
+        }
+        if root.language == 0: Text { text: @tr("The system's language is used from the next start."); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
         SectionTitle { text: @tr("HISTORY"); }
         Text { text: @tr("Keep at least this many runs (older runs are also kept for 30 days):"); color: Theme.text-muted; wrap: word-wrap; }
         TextField { text: root.keep-runs; edited(t) => { root.keep-runs-changed(t); } }

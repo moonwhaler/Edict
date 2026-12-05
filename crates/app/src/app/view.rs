@@ -119,6 +119,56 @@ impl Ctx {
         conditions.set_filter_note(filter.unwrap_or_default());
     }
 
+    /// A value that differs between the files of every clash among `rows`,
+    /// so adding it to the names tells them apart: (token, how to write it).
+    /// The cheapest meaningful one wins; the original name always works for
+    /// files of one folder. Large groups are not searched.
+    fn tell_apart(&self, p: &crate::worker::Preview, rows: &[usize]) -> Option<(String, String)> {
+        use edict_engine::plan::RowStatus;
+        use edict_engine::problem::Problem;
+        use edict_engine::tokens::ItemTokens;
+        use edict_engine::value::Value;
+        if rows.len() > 5000 {
+            return None;
+        }
+        // Clash sets: a row and the rows it shares its new name with.
+        let mut sets: HashMap<usize, Vec<usize>> = HashMap::new();
+        for &i in rows {
+            let RowStatus::Problems { problems } = &p.plan.rows[i].status else { continue };
+            let with = problems.iter().find_map(|q| match q {
+                Problem::DuplicateTarget { with } => Some(with.as_slice()),
+                _ => None,
+            });
+            let id = with.into_iter().flatten().copied().chain([i]).min().unwrap_or(i);
+            sets.entry(id).or_default().push(i);
+        }
+        let fs = edict_engine::fs::RealFs;
+        let tz = jiff::tz::TimeZone::system();
+        let candidates = [
+            ("best.date", "best.date:%Y-%m-%d %H.%M.%S"),
+            ("parent", "parent"),
+            ("size", "size"),
+            ("orig.stem", "orig.stem"),
+        ];
+        candidates.into_iter().find_map(|(token, written)| {
+            let distinct = sets.values().all(|set| {
+                let mut seen = HashSet::new();
+                set.iter().all(|&i| {
+                    let path = &p.plan.rows[i].source;
+                    let root = path.parent().map(Path::to_path_buf).unwrap_or_default();
+                    let item = edict_engine::Item::new(path.clone(), root, edict_engine::ItemKind::File);
+                    let tokens = ItemTokens::new(&item, &fs).with_meta(Some(&*self.worker.meta));
+                    match tokens.resolve(token, None, &tz) {
+                        Value::Missing => false,
+                        Value::DateTime(z) => seen.insert(z.strftime("%Y-%m-%d %H.%M.%S").to_string()),
+                        v => seen.insert(v.to_string()),
+                    }
+                })
+            });
+            distinct.then(|| (token.to_owned(), written.to_owned()))
+        })
+    }
+
     /// Groups the preview's problems by cause and lists the fixes for each.
     pub(super) fn refresh_problems(&self) {
         use edict_engine::resolve::{self, Cause};
@@ -160,7 +210,10 @@ impl Ctx {
                 Cause::Group => ("group", String::new()),
                 Cause::Other => ("other", String::new()),
             };
-            let fixes = crate::fixes::offers(&g.cause, &st.recipe, st.settings.portable, st.settings.policy);
+            let apart = if g.cause == Cause::Clash { self.tell_apart(p, &rows) } else { None };
+            let apart_label =
+                apart.as_ref().map(|(token, _)| strings.invoke_token_label(token.as_str().into())).unwrap_or_default();
+            let fixes = crate::fixes::offers(&g.cause, &st.recipe, st.settings.portable, st.settings.policy, apart);
             shown.push(ProblemGroup {
                 cause: cause.into(),
                 arg: arg.into(),
@@ -170,7 +223,12 @@ impl Ctx {
                     let model = Rc::new(VecModel::from(
                         fixes
                             .iter()
-                            .map(|f| FixOffer { id: f.id().into(), arg: SharedString::new(), solved: -1, fresh: 0 })
+                            .map(|f| FixOffer {
+                                id: f.id().into(),
+                                arg: if f.id() == "tell_apart" { apart_label.clone() } else { SharedString::new() },
+                                solved: -1,
+                                fresh: 0,
+                            })
                             .collect::<Vec<_>>(),
                     ));
                     offers.push(model.clone());
@@ -723,9 +781,16 @@ impl Ctx {
         let values: Vec<crate::FileValue> = chips
             .iter()
             .filter(|c| !c.value.is_empty() && c.name != "n")
-            .map(|c| crate::FileValue { name: c.name.clone(), value: c.value.clone(), group: c.group.clone() })
+            .map(|c| crate::FileValue {
+                name: c.name.clone(),
+                value: c.value.clone(),
+                group: c.group.clone(),
+                have: 0,
+                total: 0,
+            })
             .collect();
         details.set_values(ModelRc::new(VecModel::from(values)));
+        self.apply_value_counts(&ui);
         ui.set_tokens(ModelRc::new(VecModel::from(chips)));
     }
 }
@@ -796,7 +861,7 @@ pub(super) fn result_line_full(trace: Option<&edict_engine::pipeline::Trace>, se
 }
 
 /// The insert picker's groups, in order.
-const TOKEN_GROUPS: &[&str] = &["file", "dates", "numbering", "music", "photo", "video", "checksum"];
+const TOKEN_GROUPS: &[&str] = &["file", "dates", "numbering", "music", "photo", "video", "document", "checksum"];
 
 pub(super) fn token_group(t: &edict_engine::tokens::TokenInfo) -> &'static str {
     use edict_engine::metadata::Family;
@@ -809,6 +874,7 @@ pub(super) fn token_group(t: &edict_engine::tokens::TokenInfo) -> &'static str {
         Family::Audio => "music",
         Family::Image | Family::Media => "photo",
         Family::Video => "video",
+        Family::Document => "document",
         Family::Hash(_) => "checksum",
     }
 }
