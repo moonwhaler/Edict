@@ -234,6 +234,8 @@ pub struct StepTrace {
 /// The name of one file before and after every step (the editor's result line).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Trace {
+    /// The traced file.
+    pub path: PathBuf,
     pub before: String,
     pub steps: Vec<StepTrace>,
     /// A companion is not evaluated: it takes its name from this primary.
@@ -260,7 +262,12 @@ pub fn trace_item(
     let original = NameParts::from_item(item).ok()?;
     let before = shown(&original);
     if let Some(g) = item.group.as_ref().filter(|g| g.is_companion()) {
-        return Some(Trace { before, steps: Vec::new(), companion_of: Some(g.primary.to_path_buf()) });
+        return Some(Trace {
+            path: item.path.clone(),
+            before,
+            steps: Vec::new(),
+            companion_of: Some(g.primary.to_path_buf()),
+        });
     }
     let tokens = batch.tokens(item);
     let tables = recipe.tables();
@@ -283,7 +290,7 @@ pub fn trace_item(
             Seen::Failed(p) => TraceState::Failed(p.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")),
         };
     });
-    Some(Trace { before, steps, companion_of: None })
+    Some(Trace { path: item.path.clone(), before, steps, companion_of: None })
 }
 
 /// Computes the target of one item.

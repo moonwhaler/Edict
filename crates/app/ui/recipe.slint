@@ -148,20 +148,35 @@ component InsertPicker inherits HorizontalLayout {
     }
 }
 
-component TemplateLine inherits HorizontalLayout {
+// The coloured template text under a template or condition field. Long
+// lines are cut at the right edge under a fade (they never widen the panel).
+component TemplateLine inherits Rectangle {
     in property <[Span]> spans;
-    spacing: 0;
-    alignment: start;
-    for s in root.spans: Text {
-        text: s.text;
-        font-family: "monospace";
-        font-size: Theme.fs-sm;
-        color: s.kind == 1 ? Theme.accent : s.kind == 2 ? Theme.danger : Theme.text-muted;
-        font-weight: s.kind == 1 ? 600 : 400;
+    clip: true;
+    min-width: 0px;
+    height: row.preferred-height;
+    row := HorizontalLayout {
+        x: 0;
+        width: max(self.preferred-width, root.width);
+        spacing: 0;
+        alignment: start;
+        for s in root.spans: Text {
+            text: s.text;
+            font-family: "monospace";
+            font-size: Theme.fs-sm;
+            color: s.kind == 1 ? Theme.accent : s.kind == 2 ? Theme.danger : Theme.text-muted;
+            font-weight: s.kind == 1 ? 600 : 400;
+        }
+    }
+    if row.preferred-width > root.width + 0.5px: Rectangle {
+        x: root.width - self.width;
+        width: min(40px, root.width);
+        background: @linear-gradient(90deg, Theme.surface.with-alpha(0) 0%, Theme.surface 60%);
+        Text { x: parent.width - self.width; text: "…"; font-size: Theme.fs-sm; color: Theme.text-muted; }
     }
 }
 
-component FieldEditor inherits VerticalLayout {
+export component FieldEditor inherits VerticalLayout {
     in property <Field> field;
     in property <length> win-width: 1280px;
     in property <length> win-height: 800px;
@@ -261,6 +276,7 @@ component StepCardView inherits Rectangle {
     callback remove();
     callback duplicate();
     callback save-preset();
+    callback open-workbench();
     // Pointer offset inside the card, the card's absolute x and width.
     callback drag-start(length, length, length);
     // Absolute pointer y.
@@ -398,6 +414,7 @@ component StepCardView inherits Rectangle {
                         MenuRow { text: @tr("Move down"); enabled: !root.last; clicked => { root.move(1); } }
                         MenuRow { text: @tr("Duplicate"); clicked => { root.duplicate(); } }
                         MenuRow { text: @tr("Save as preset…"); clicked => { root.save-preset(); } }
+                        MenuRow { text: @tr("Open in Workbench"); clicked => { root.open-workbench(); } }
                         MenuRow { text: @tr("Delete"); danger: true; clicked => { root.remove(); } }
                     }
                 }
@@ -428,6 +445,8 @@ export component RecipePanel inherits Rectangle {
     in property <int> result-state;
     in property <string> result-before;
     in property <string> result-after;
+    // The new folder when the step changed it.
+    in property <string> result-folder;
     in property <[string]> library-names;
     in property <int> library-current: -1;
     callback library-selected(int);
@@ -460,6 +479,7 @@ export component RecipePanel inherits Rectangle {
     callback delete-step(int);
     callback duplicate-step(int);
     callback save-preset(int);
+    callback open-workbench(int);
     callback add-step(string);
     callback add-preset(int);
     callback field-edited(string, string);
@@ -611,6 +631,7 @@ export component RecipePanel inherits Rectangle {
                         remove => { root.delete-step(i); }
                         duplicate => { root.duplicate-step(i); }
                         save-preset => { root.save-preset(i); }
+                        open-workbench => { root.open-workbench(i); }
                         drag-start(grab, x, w) => {
                             keys.focus();
                             root.grab-y = grab;
@@ -660,6 +681,12 @@ export component RecipePanel inherits Rectangle {
                                             overflow: elide;
                                             vertical-alignment: center;
                                         }
+                                    }
+                                    if root.result-state == 1 && root.result-folder != "": Text {
+                                        text: "📁 " + root.result-folder;
+                                        font-size: Theme.fs-sm;
+                                        color: Theme.ok;
+                                        overflow: elide;
                                     }
                                 }
                             }

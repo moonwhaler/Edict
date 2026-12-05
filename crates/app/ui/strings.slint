@@ -69,6 +69,10 @@ export global Strings {
     }
 
     // A before → after example for the steps library.
+    pure public function workbench-hint() -> string {
+        return @tr("New: the Workbench (top bar) tunes a recipe on one example file, step by step.");
+    }
+
     pure public function step-example(kind: string) -> string {
         if kind == "replace" { return @tr("my_file → my file"); }
         if kind == "insert" { return @tr("holiday → holiday 2024"); }
@@ -229,6 +233,11 @@ export global Strings {
         if key == "by" && value == "extension" { return @tr("File type (jpg, mp3, …)"); }
         if key == "by" && value == "camera" { return @tr("Camera model"); }
         if key == "by" && value == "first_letter" { return @tr("First letter (A, B, …)"); }
+        if key == "pool" && value == "all" { return @tr("All files"); }
+        if key == "pool" && value == "problems" { return @tr("With problems"); }
+        if key == "pool" && value == "changed" { return @tr("Changed"); }
+        if key == "pool" && value == "unchanged" { return @tr("Unchanged"); }
+        if key == "pool" && value == "other_folder" { return @tr("Another folder"); }
         if key == "separator" && value == " " { return @tr("Space"); }
         if key == "separator" && value == " - " { return @tr("Dash with spaces ( - )"); }
         if key == "separator" && value == "_" { return @tr("Underscore (_)"); }

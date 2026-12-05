@@ -48,6 +48,8 @@ pub struct Job {
     pub rescan: bool,
     /// The file the step editor's result line follows (the first row if none).
     pub focus: Option<PathBuf>,
+    /// Workbench "stop here": steps after this index are not applied.
+    pub stop_after: Option<usize>,
 }
 
 /// One file traced through the steps, for the step editor's result line.
@@ -98,6 +100,8 @@ pub struct Preview {
     pub output_error: Option<String>,
     /// The focused file through every step.
     pub trace: Option<Trace>,
+    /// Built with "stop here" set: only a partial recipe, never renamed.
+    pub stop_after: Option<usize>,
 }
 
 /// Progress of a long preview stage (reading metadata).
@@ -236,6 +240,13 @@ fn run(
             }
         }
         cancel.store(false, Ordering::SeqCst);
+        if let Some(k) = job.stop_after {
+            let mut r = (*job.recipe).clone();
+            for i in (k + 1)..r.steps.len() {
+                crate::recipe_edit::set_enabled(&mut r, i, false);
+            }
+            job.recipe = Arc::new(r);
+        }
 
         let opts = scan_options(&job.inputs, &job.recipe);
         let key = ((*job.inputs).clone(), format!("{opts:?}"));
@@ -365,6 +376,7 @@ fn run(
             Some(Last { generation: job.generation, items: items.clone(), recipe: job.recipe.clone(), batch, eval });
         on_result(Preview {
             trace,
+            stop_after: job.stop_after,
             generation: job.generation,
             plan,
             excluded,
@@ -403,7 +415,30 @@ mod tests {
             removed: Arc::new(HashSet::new()),
             rescan: false,
             focus: None,
+            stop_after: None,
         }
+    }
+
+    #[test]
+    fn stop_after_previews_a_partial_recipe() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "x").unwrap();
+        let (tx, rx) = channel();
+        let w = Worker::spawn(move |p| {
+            let _ = tx.send(p);
+        });
+        let r = "schema = 1\nname = \"x\"\n[[step]]\ntype = \"case\"\nmode = \"upper\"\n[[step]]\ntype = \"number\"\n";
+        let mut j = job(dir.path(), r, 1);
+        j.stop_after = Some(0);
+        let recipe = j.recipe.clone();
+        w.submit(j);
+        let p = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(p.stop_after, Some(0));
+        let target = p.plan.rows[0].target.as_ref().unwrap();
+        assert_eq!(target.file_name().unwrap(), "A.txt", "the number step is not applied");
+        assert!(recipe.steps[1].enabled(), "the recipe itself is unchanged");
+        let t = p.trace.unwrap();
+        assert_eq!(t.steps[1].state, edict_engine::pipeline::TraceState::Disabled);
     }
 
     #[test]

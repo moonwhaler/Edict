@@ -5,11 +5,12 @@ import "fonts/Inter-700.ttf";
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
-import { Button, TextField, Toggle, Select, Modal, SectionTitle, Card, Splitter } from "components.slint";
+import { Button, TextField, Toggle, Select, Modal, SectionTitle, Card, Splitter, Segmented, DiffPart } from "components.slint";
+import { WorkbenchPage, FlowRow, PinRow, CompanionRow } from "workbench.slint";
 import { PreviewPane, PreviewRow } from "preview.slint";
 import { RecipePanel, StepCard, Field, ParamField, QuickAction, Span, MenuRow, TokenChip, LibraryItem } from "recipe.slint";
 
-export { Theme, Strings, PreviewRow, StepCard, Field, ParamField, Span, TokenChip }
+export { Theme, Strings, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
 
 export struct HistoryRow { id: string, time: string, is-undo: bool, renames: int, status: string, undone: bool, can-undo: bool }
 
@@ -38,6 +39,51 @@ export component AppWindow inherits Window {
     property <length> recipe-width: root.narrow
         ? min(440px, root.width * 0.92)
         : max(root.min-recipe, min(root.width * root.recipe-ratio, root.width - root.min-preview - 7px));
+
+    // Mode: 0 Simple, 1 Workbench
+    in-out property <int> mode;
+    callback mode-changed(int);
+    callback open-workbench(int);
+    // Workbench
+    in property <bool> wb-has-example;
+    in property <string> wb-folder;
+    in property <string> wb-original;
+    in property <[DiffPart]> wb-target;
+    in property <string> wb-dest;
+    in property <[TokenChip]> wb-facts;
+    in property <int> wb-problem-step: -1;
+    in property <string> wb-problem-text;
+    in property <string> wb-companion-of;
+    in property <[CompanionRow]> wb-companions;
+    in property <bool> wb-pinned;
+    in property <bool> wb-can-back;
+    in property <bool> wb-can-forward;
+    in property <int> wb-pool;
+    in property <[PinRow]> wb-pins;
+    in property <[string]> wb-search-results;
+    in property <int> wb-file-count;
+    in property <string> wb-filter-text;
+    in property <int> wb-output-mode;
+    in property <[FlowRow]> wb-flow;
+    in property <int> stop-at: -1;
+    in-out property <float> wb-ratio: 0.45;
+    in-out property <bool> wb-text-view;
+    in property <string> recipe-text;
+    in property <string> text-error;
+    callback wb-ratio-committed(float);
+    callback wb-random();
+    callback wb-pool-changed(int);
+    callback wb-back();
+    callback wb-forward();
+    callback wb-pin();
+    callback wb-unpin(int);
+    callback wb-show-pin(int);
+    callback wb-search(string);
+    callback wb-pick(int);
+    callback wb-stop(int);
+    callback wb-clear-stop();
+    callback wb-text-edited(string);
+    callback wb-next-problem();
 
     // Preview
     in property <[PreviewRow]> rows;
@@ -72,6 +118,7 @@ export component AppWindow inherits Window {
     in property <int> result-state;
     in property <string> result-before;
     in property <string> result-after;
+    in property <string> result-folder;
     in property <[Field]> options;
     in property <bool> options-open;
     in property <string> confirm-text;
@@ -182,6 +229,15 @@ export component AppWindow inherits Window {
                     spacing: Theme.s2;
                     Text { text: "Edict"; font-size: Theme.fs-lg; font-weight: 700; color: Theme.text; vertical-alignment: center; }
                     Rectangle { width: Theme.s3; }
+                    VerticalLayout {
+                        alignment: center;
+                        Segmented {
+                            labels: [@tr("Simple"), @tr("Workbench")];
+                            current: root.mode;
+                            selected(i) => { if i != root.mode { root.mode = i; root.mode-changed(i); } }
+                        }
+                    }
+                    Rectangle { width: Theme.s2; }
                     HorizontalLayout {
                     alignment: start;
                     spacing: Theme.s2;
@@ -195,7 +251,7 @@ export component AppWindow inherits Window {
                     if root.has-items: VerticalLayout { alignment: center; Button { text: @tr("Clear"); variant: 2; clicked => { root.clear-items(); } } }
                     }
                     Rectangle { horizontal-stretch: 1; }
-                    if root.narrow: VerticalLayout {
+                    if root.narrow && root.mode == 0: VerticalLayout {
                         alignment: center;
                         Button {
                             text: @tr("Recipe ({})", root.steps.length) + (root.dirty ? " •" : "");
@@ -256,8 +312,13 @@ export component AppWindow inherits Window {
                     padding-left: Theme.s4;
                     padding-right: Theme.s4;
                     spacing: Theme.s3;
+                    if root.mode == 1 && root.count-problems > 0: VerticalLayout {
+                        alignment: center;
+                        Button { text: @tr("Next problem"); compact: true; clicked => { root.wb-next-problem(); } }
+                    }
                     Text {
-                        text: root.has-items ? Strings.summary(root.count-changes, root.count-problems, root.count-unchanged) : "";
+                        text: root.mode == 1 && root.stop-at >= 0 ? @tr("Clear “stop here” to rename")
+                            : root.has-items ? Strings.summary(root.count-changes, root.count-problems, root.count-unchanged) : "";
                         color: root.count-problems > 0 ? Theme.danger : Theme.text-muted;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
@@ -282,6 +343,81 @@ export component AppWindow inherits Window {
                 }
             }
         }
+        if root.mode == 1: Rectangle {
+            y: root.top-bar;
+            height: root.height - root.top-bar - root.bottom-bar;
+            width: root.width;
+            // Nothing below the page reacts to clicks.
+            TouchArea { }
+            WorkbenchPage {
+                has-example: root.wb-has-example;
+                folder: root.wb-folder;
+                original: root.wb-original;
+                target: root.wb-target;
+                dest: root.wb-dest;
+                facts: root.wb-facts;
+                problem-step: root.wb-problem-step;
+                problem-text: root.wb-problem-text;
+                companion-of: root.wb-companion-of;
+                companions: root.wb-companions;
+                pinned: root.wb-pinned;
+                can-back: root.wb-can-back;
+                can-forward: root.wb-can-forward;
+                pool: root.wb-pool;
+                pins: root.wb-pins;
+                search-results: root.wb-search-results;
+                file-count: root.wb-file-count;
+                filter-text: root.wb-filter-text;
+                output-mode: root.wb-output-mode;
+                flow: root.wb-flow;
+                selected: root.selected-step;
+                stop-at: root.stop-at;
+                readonly: root.readonly;
+                narrow: root.narrow;
+                fields: root.fields;
+                options: root.options;
+                params: root.params;
+                tokens: root.tokens;
+                library: root.library;
+                preset-names: root.preset-names;
+                win-width: root.width;
+                win-height: root.height;
+                ratio <=> root.wb-ratio;
+                text-view <=> root.wb-text-view;
+                recipe-text: root.recipe-text;
+                text-error: root.text-error;
+                ratio-committed(r) => { root.wb-ratio-committed(r); }
+                random => { root.wb-random(); }
+                pool-changed(i) => { root.wb-pool-changed(i); }
+                back => { root.wb-back(); }
+                forward => { root.wb-forward(); }
+                pin => { root.wb-pin(); }
+                unpin(i) => { root.wb-unpin(i); }
+                show-pin(i) => { root.wb-show-pin(i); }
+                search(q) => { root.wb-search(q); }
+                pick(i) => { root.wb-pick(i); }
+                select-step(i) => { root.select-step(i); }
+                toggle-step(i, v) => { root.toggle-step(i, v); }
+                stop(i) => { root.wb-stop(i); }
+                clear-stop => { root.wb-clear-stop(); }
+                move-step(i, d) => { root.move-step(i, d); }
+                move-step-to(i, s) => { root.move-step-to(i, s); }
+                delete-step(i) => { root.delete-step(i); }
+                duplicate-step(i) => { root.duplicate-step(i); }
+                add-step(k) => { root.add-step(k); }
+                add-preset(i) => { root.add-preset(i); }
+                field-edited(k, v) => { root.field-edited(k, v); }
+                field-toggled(k, v) => { root.field-toggled(k, v); }
+                field-chosen(k, i) => { root.field-chosen(k, i); }
+                insert-token(k, t) => { root.insert-token(k, t); }
+                option-edited(k, v) => { root.option-edited(k, v); }
+                option-toggled(k, v) => { root.option-toggled(k, v); }
+                option-chosen(k, i) => { root.option-chosen(k, i); }
+                option-pick(k) => { root.option-pick(k); }
+                param-edited(k, v) => { root.param-edited(k, v); }
+                text-edited(t) => { root.wb-text-edited(t); }
+            }
+        }
         recipe-panel := RecipePanel {
             width: root.recipe-width;
             height: root.height - root.top-bar - root.bottom-bar;
@@ -290,7 +426,7 @@ export component AppWindow inherits Window {
             property <float> slide: root.narrow && !root.recipe-open ? 0 : 1;
             animate slide { duration: 180ms; easing: ease-out; }
             x: root.width - self.width * self.slide;
-            visible: self.slide > 0;
+            visible: self.slide > 0 && root.mode == 0;
             drop-shadow-blur: root.narrow ? 24px : 0px;
             drop-shadow-color: Theme.shadow;
             win-width: root.width;

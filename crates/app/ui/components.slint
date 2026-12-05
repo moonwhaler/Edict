@@ -368,3 +368,118 @@ export component Splitter inherits Rectangle {
         }
     }
 }
+
+// A name with its changes marked: kind 3 inserted (green), 4 removed (red,
+// struck through), anything else plain.
+export struct DiffPart { text: string, kind: int }
+
+component DiffRow inherits HorizontalLayout {
+    in property <[DiffPart]> parts;
+    in property <length> size;
+    in property <int> weight;
+    in property <color> base;
+    spacing: 0;
+    alignment: start;
+    for p in root.parts: Rectangle {
+        width: t.preferred-width;
+        background: p.kind == 3 ? Theme.ok.with-alpha(0.16) : p.kind == 4 ? Theme.danger.with-alpha(0.10) : transparent;
+        border-radius: 3px;
+        t := Text {
+            text: p.text;
+            font-size: root.size;
+            font-weight: p.kind == 3 ? max(root.weight, 600) : root.weight;
+            color: p.kind == 3 ? Theme.ok : p.kind == 4 ? Theme.danger : root.base;
+            vertical-alignment: center;
+        }
+        if p.kind == 4: Rectangle {
+            y: parent.height / 2;
+            height: 1px;
+            background: Theme.danger;
+        }
+    }
+}
+
+// A name with its changes marked. When it fits it is shown whole; when it
+// doesn't, its start and its end are shown with "…" between them, so the
+// end (number, date, extension: often what a step changed) stays visible.
+export component DiffLine inherits Rectangle {
+    in property <[DiffPart]> parts;
+    in property <length> size: Theme.fs;
+    in property <int> weight: 400;
+    in property <color> base: Theme.text;
+    // Kept for callers; the middle cut needs no fade.
+    in property <brush> fade-to: Theme.surface;
+    min-width: 0px;
+    preferred-width: measure.preferred-width;
+    height: measure.preferred-height;
+    property <length> gap: root.size * 1.2;
+    property <bool> cut: measure.preferred-width > root.width + 0.5px;
+    measure := DiffRow { visible: false; x: 0; parts: root.parts; size: root.size; weight: root.weight; base: root.base; }
+    if !root.cut: DiffRow { x: 0; parts: root.parts; size: root.size; weight: root.weight; base: root.base; }
+    if root.cut: Rectangle {
+        x: 0;
+        width: max(0px, (root.width - root.gap) * 0.55);
+        clip: true;
+        DiffRow { x: 0; width: self.preferred-width; parts: root.parts; size: root.size; weight: root.weight; base: root.base; }
+    }
+    if root.cut: Text {
+        x: max(0px, (root.width - root.gap) * 0.55);
+        width: root.gap;
+        text: "…";
+        font-size: root.size;
+        color: root.base;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.cut: Rectangle {
+        x: max(0px, (root.width - root.gap) * 0.55) + root.gap;
+        width: max(0px, root.width - self.x);
+        clip: true;
+        DiffRow {
+            x: parent.width - self.preferred-width;
+            width: self.preferred-width;
+            parts: root.parts;
+            size: root.size;
+            weight: root.weight;
+            base: root.base;
+        }
+    }
+}
+
+// Two or more options side by side, one selected.
+export component Segmented inherits Rectangle {
+    in property <[string]> labels;
+    in property <int> current;
+    callback selected(int);
+    height: 30px;
+    width: row.preferred-width + 6px;
+    border-radius: 15px;
+    background: Theme.surface-2;
+    border-width: 1px;
+    border-color: Theme.border;
+    accessible-role: tab-list;
+    row := HorizontalLayout {
+        x: 3px;
+        padding-top: 3px;
+        padding-bottom: 3px;
+        spacing: 2px;
+        for l[i] in root.labels: Rectangle {
+            width: lt.preferred-width + 24px;
+            border-radius: 12px;
+            background: i == root.current ? Theme.surface : sta.has-hover ? Theme.surface-3 : transparent;
+            drop-shadow-blur: i == root.current ? 3px : 0px;
+            drop-shadow-color: Theme.shadow;
+            accessible-role: tab;
+            accessible-label: l;
+            accessible-item-selected: i == root.current;
+            animate background { duration: Theme.quick; }
+            lt := Text {
+                text: l;
+                font-size: Theme.fs;
+                font-weight: i == root.current ? 600 : 500;
+                color: i == root.current ? Theme.text : Theme.text-muted;
+            }
+            sta := TouchArea { mouse-cursor: pointer; clicked => { root.selected(i); } }
+        }
+    }
+}

@@ -6,6 +6,7 @@ mod persist;
 mod preview;
 mod recipe_edit;
 mod runner;
+mod workbench;
 mod worker;
 
 use std::path::PathBuf;

@@ -22,7 +22,10 @@ use crate::recipe_edit::FieldView;
 use crate::recipe_edit::{self, Edit};
 use crate::runner::{self, Choice, Event, Work};
 use crate::worker::{Inputs, Job, Worker};
-use crate::{AppWindow, Field, HistoryRow, LibraryItem, ParamField, Span, StepCard, Strings, Theme, TokenChip};
+use crate::{
+    AppWindow, CompanionRow, DiffPart, Field, FlowRow, HistoryRow, LibraryItem, ParamField, PinRow, Span, StepCard,
+    Strings, Theme, TokenChip,
+};
 
 enum Prompt {
     SaveAs,
@@ -62,6 +65,13 @@ struct State {
     close_after_run: bool,
     /// The focused file through every step (the step editor's result line).
     trace: Option<edict_engine::pipeline::Trace>,
+    /// 0 Simple, 1 Workbench.
+    mode: i32,
+    wb: crate::workbench::Workbench,
+    /// Recipe text typed in the Workbench, applied after a short pause.
+    pending_text: Option<String>,
+    /// A recipe change comes from the text view: don't rewrite its text.
+    from_text: bool,
 }
 
 impl State {
@@ -118,6 +128,8 @@ fn drop_supported() -> bool {
 
 pub struct App {
     _timers: Vec<Timer>,
+    #[cfg(test)]
+    ctx: Ctx,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -130,6 +142,7 @@ struct Ctx {
     debounce: Rc<Timer>,
     save_timer: Rc<Timer>,
     toast_timer: Rc<Timer>,
+    text_timer: Rc<Timer>,
 }
 
 impl Clone for Ctx {
@@ -142,6 +155,7 @@ impl Clone for Ctx {
             debounce: self.debounce.clone(),
             save_timer: self.save_timer.clone(),
             toast_timer: self.toast_timer.clone(),
+            text_timer: self.text_timer.clone(),
         }
     }
 }
@@ -167,24 +181,30 @@ impl Ctx {
         self.save_timer.start(TimerMode::SingleShot, Duration::from_secs(1), move || c.save_workspace());
     }
 
-    fn submit(&self) {
-        let job = {
-            let mut st = self.st.borrow_mut();
-            let job = Job {
-                generation: st.generation,
-                inputs: Arc::new(st.inputs.clone()),
-                recipe: Arc::new(st.recipe.clone()),
-                params: st.params.clone(),
-                policy: policy(st.settings.policy),
-                rules: if st.settings.portable { NameRules::Portable } else { NameRules::CurrentOs },
-                excluded: Arc::new(st.excluded.clone()),
-                removed: Arc::new(st.removed.clone()),
-                rescan: st.rescan,
-                focus: self.model.selection().into_iter().next(),
-            };
-            st.rescan = false;
-            job
+    /// The preview job for the current state.
+    fn job(&self) -> Job {
+        // Before borrowing the state: focus_path reads it too.
+        let focus = self.focus_path();
+        let mut st = self.st.borrow_mut();
+        let job = Job {
+            generation: st.generation,
+            inputs: Arc::new(st.inputs.clone()),
+            recipe: Arc::new(st.recipe.clone()),
+            params: st.params.clone(),
+            policy: policy(st.settings.policy),
+            rules: if st.settings.portable { NameRules::Portable } else { NameRules::CurrentOs },
+            excluded: Arc::new(st.excluded.clone()),
+            removed: Arc::new(st.removed.clone()),
+            rescan: st.rescan,
+            focus,
+            stop_after: if st.mode == 1 { st.wb.stop_at } else { None },
         };
+        st.rescan = false;
+        job
+    }
+
+    fn submit(&self) {
+        let job = self.job();
         if job.inputs.paths.is_empty() {
             self.model.clear();
             self.show_counts();
@@ -237,7 +257,9 @@ impl Ctx {
         let st = self.st.borrow();
         ui.set_has_items(!st.inputs.paths.is_empty());
         let runnable = recipe_runnable(&st.recipe, st.source.as_deref());
-        let clean = self.model.latest().is_some_and(|p| p.plan.is_clean() && !p.plan.ops.is_empty());
+        // A preview built with "stop here" shows a partial recipe: never renamed.
+        let clean =
+            self.model.latest().is_some_and(|p| p.plan.is_clean() && !p.plan.ops.is_empty() && p.stop_after.is_none());
         ui.set_can_rename(runnable && clean && st.run.is_none());
     }
 
@@ -314,8 +336,297 @@ impl Ctx {
         ui.set_library_current(current);
         let presets: Vec<SharedString> = st.presets.iter().map(|p| SharedString::from(p.name.clone())).collect();
         ui.set_preset_names(ModelRc::new(VecModel::from(presets)));
+        if st.mode == 1 && !st.from_text {
+            let text = recipe::save(st.original.as_deref().unwrap_or(""), &st.recipe).unwrap_or_default();
+            ui.set_recipe_text(text.into());
+            ui.set_text_error(SharedString::new());
+        }
         drop(st);
         self.refresh_result();
+        self.refresh_workbench();
+    }
+
+    /// Shows `path` as the Workbench example.
+    fn wb_show(&self, path: PathBuf) {
+        self.st.borrow_mut().wb.show(path);
+        self.wb_focus_changed();
+    }
+
+    fn wb_focus_changed(&self) {
+        self.refresh_tokens();
+        self.request_trace();
+        self.refresh_workbench();
+    }
+
+    /// Everything the Workbench page shows, from the latest preview, the
+    /// trace of the example and the recipe.
+    fn refresh_workbench(&self) {
+        use edict_engine::pipeline::TraceState;
+        use edict_engine::plan::RowStatus;
+
+        use crate::workbench::diff;
+        let Some(ui) = self.ui() else { return };
+        let st = self.st.borrow();
+        if st.mode != 1 {
+            return;
+        }
+        let parts = |v: Vec<(String, i32)>| {
+            ModelRc::new(VecModel::from(
+                v.into_iter().map(|(text, kind)| DiffPart { text: text.into(), kind }).collect::<Vec<_>>(),
+            ))
+        };
+        let name_of = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let roots: Vec<PathBuf> = st.inputs.paths.clone();
+        // "Photos/2024" for /home/me/Photos/2024/x.jpg added as /home/me/Photos.
+        let folder_of = |p: &Path| -> String {
+            let parent = p.parent().unwrap_or(Path::new(""));
+            for r in &roots {
+                let base = if r.is_dir() { r.as_path() } else { r.parent().unwrap_or(Path::new("")) };
+                if let Ok(rel) = parent.strip_prefix(base) {
+                    let top = name_of(base);
+                    let rel = rel.to_string_lossy();
+                    return if rel.is_empty() { top } else { format!("{top}/{rel}") };
+                }
+            }
+            parent.display().to_string()
+        };
+        let latest = self.model.latest();
+        let rows: &[edict_engine::plan::Row] = latest.as_ref().map_or(&[], |p| &p.plan.rows);
+        let target_of = |r: &edict_engine::plan::Row| r.final_path.as_ref().or(r.target.as_ref()).cloned();
+        let focus = st.wb.focus.clone();
+        let idx = focus.as_ref().and_then(|f| rows.iter().position(|r| &r.source == f));
+        ui.set_wb_has_example(idx.is_some());
+        ui.set_wb_file_count(rows.len() as i32);
+        ui.set_wb_filter_text(st.recipe.filter.extensions.join(", ").into());
+        ui.set_wb_output_mode(match st.recipe.output.as_ref().map(|o| o.mode) {
+            Some(recipe::OutputMode::Move) => 1,
+            Some(recipe::OutputMode::Copy) => 2,
+            _ => 0,
+        });
+        ui.set_stop_at(st.wb.stop_at.map_or(-1, |s| s as i32));
+        ui.set_wb_pool(st.wb.pool.index());
+        ui.set_wb_can_back(st.wb.can_back());
+        ui.set_wb_can_forward(st.wb.can_forward());
+        ui.set_wb_pinned(focus.as_ref().is_some_and(|f| st.wb.pins.contains(f)));
+
+        // Header
+        let (mut problem_step, mut problem_text) = (-1, String::new());
+        if let (Some(i), Some(f)) = (idx, focus.as_ref()) {
+            let row = &rows[i];
+            let original = name_of(f);
+            let target = target_of(row).unwrap_or_else(|| f.clone());
+            ui.set_wb_folder(folder_of(f).into());
+            ui.set_wb_original(original.clone().into());
+            ui.set_wb_target(parts(diff(&original, &name_of(&target), false)));
+            let dest = match latest.as_ref().and_then(|p| p.dest.as_ref()) {
+                Some(d) => target
+                    .parent()
+                    .and_then(|tp| tp.strip_prefix(d).ok())
+                    .map(|rel| format!("{}/{}", name_of(d), rel.display()))
+                    .unwrap_or_default(),
+                None if target.parent() != f.parent() => folder_of(&target),
+                None => String::new(),
+            };
+            ui.set_wb_dest(dest.trim_end_matches('/').to_owned().into());
+            if let RowStatus::Problems { problems } = &row.status {
+                problem_text = problems.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
+            }
+            let roles = latest.as_ref().map(|p| p.roles.clone()).unwrap_or_default();
+            let companions: Vec<CompanionRow> = (i + 1..rows.len())
+                .take_while(|&k| roles.get(k) == Some(&2))
+                .map(|k| CompanionRow {
+                    original: name_of(&rows[k].source).into(),
+                    target: target_of(&rows[k]).map(|t| name_of(&t)).unwrap_or_else(|| name_of(&rows[k].source)).into(),
+                })
+                .collect();
+            ui.set_wb_companions(ModelRc::new(VecModel::from(companions)));
+        } else {
+            ui.set_wb_folder(SharedString::new());
+            ui.set_wb_original(SharedString::new());
+            ui.set_wb_target(parts(Vec::new()));
+            ui.set_wb_dest(SharedString::new());
+            ui.set_wb_companions(ModelRc::new(VecModel::from(Vec::<CompanionRow>::new())));
+        }
+
+        // Flow: the name after every step, changes marked.
+        let trace = st.trace.as_ref().filter(|t| idx.is_some() && focus.as_deref().is_some_and(|f| t.path == f));
+        ui.set_wb_companion_of(trace.and_then(|t| t.companion_of.as_deref()).map(&name_of).unwrap_or_default().into());
+        let label = |k: &str, v: &str| ui.global::<Strings>().invoke_choice_label_for(k.into(), v.into()).to_string();
+        // Trace names are "folders/file": rows show the file name, and the
+        // folder only where a step changed it.
+        let split = |s: &str| -> (String, String) {
+            match s.rsplit_once('/') {
+                Some((d, f)) => (d.to_owned(), f.to_owned()),
+                None => (String::new(), s.to_owned()),
+            }
+        };
+        let mut prev = trace.map(|t| t.before.clone()).unwrap_or_default();
+        let flow: Vec<FlowRow> = st
+            .recipe
+            .steps
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let stopped = st.wb.stop_at.is_some_and(|k| i > k);
+                let state = trace.and_then(|t| t.steps.get(i)).map(|t| &t.state);
+                let (prev_dir, prev_file) = split(&prev);
+                let same = || diff(&prev_file, &prev_file, false);
+                let mut folder = String::new();
+                let (code, name, note) = match state {
+                    _ if stopped => (6, same(), String::new()),
+                    Some(TraceState::Done(n)) => {
+                        let (dir, file) = split(n);
+                        let d = diff(&prev_file, &file, true);
+                        if dir != prev_dir {
+                            folder = dir;
+                        }
+                        prev = n.clone();
+                        (1, d, String::new())
+                    }
+                    Some(TraceState::Skipped) => (2, same(), String::new()),
+                    Some(TraceState::Disabled) => (3, same(), String::new()),
+                    Some(TraceState::Failed(m)) => {
+                        if problem_step < 0 {
+                            problem_step = i as i32;
+                            problem_text = m.clone();
+                        }
+                        (4, Vec::new(), m.clone())
+                    }
+                    Some(TraceState::NotReached) => (5, Vec::new(), String::new()),
+                    None => (0, Vec::new(), String::new()),
+                };
+                FlowRow {
+                    kind: recipe_edit::kind_of(s).into(),
+                    summary: recipe_edit::summary(s, &label).into(),
+                    enabled: s.enabled(),
+                    name: parts(name),
+                    folder: folder.into(),
+                    state: code,
+                    note: note.into(),
+                }
+            })
+            .collect();
+        ui.set_wb_flow(ModelRc::new(VecModel::from(flow)));
+        ui.set_wb_problem_step(problem_step);
+        ui.set_wb_problem_text(problem_text.into());
+
+        // Key facts of the example.
+        let facts: Vec<TokenChip> = ui
+            .get_tokens()
+            .iter()
+            .filter(|t| {
+                !t.value.is_empty()
+                    && matches!(
+                        t.name.as_str(),
+                        "size"
+                            | "modified"
+                            | "media.date"
+                            | "exif.model"
+                            | "audio.artist"
+                            | "audio.album"
+                            | "audio.track"
+                    )
+            })
+            .collect();
+        ui.set_wb_facts(ModelRc::new(VecModel::from(facts)));
+
+        // Pinned files: their end result from the preview.
+        let pins: Vec<PinRow> = st
+            .wb
+            .pins
+            .iter()
+            .filter_map(|p| rows.iter().find(|r| &r.source == p))
+            .map(|r| {
+                let original = name_of(&r.source);
+                let target = target_of(r).map(|t| name_of(&t)).unwrap_or_else(|| original.clone());
+                PinRow {
+                    folder: folder_of(&r.source).into(),
+                    original: original.clone().into(),
+                    target: parts(diff(&original, &target, false)),
+                    problem: matches!(r.status, RowStatus::Problems { .. }),
+                }
+            })
+            .collect();
+        ui.set_wb_pins(ModelRc::new(VecModel::from(pins)));
+    }
+
+    /// Rows of the latest preview for the random picker.
+    fn wb_rows(&self) -> Vec<(PathBuf, crate::workbench::RowKind)> {
+        use edict_engine::plan::RowStatus;
+
+        use crate::workbench::RowKind;
+        let Some(p) = self.model.latest() else { return Vec::new() };
+        p.plan
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let kind = match &r.status {
+                    _ if p.excluded.get(i).copied().unwrap_or(false) => RowKind::Unchanged,
+                    RowStatus::Problems { .. } => RowKind::Problem,
+                    RowStatus::Ok => RowKind::Changed,
+                    RowStatus::Unchanged => RowKind::Unchanged,
+                };
+                (r.source.clone(), kind)
+            })
+            .collect()
+    }
+
+    /// Switches between Simple (0) and Workbench (1).
+    fn set_mode(&self, mode: i32) {
+        let stop_cleared = {
+            let mut st = self.st.borrow_mut();
+            st.mode = mode;
+            st.settings.layout.mode = mode;
+            if mode == 1 && st.wb.focus.is_none() {
+                let first = self.model.selection().into_iter().next().or_else(|| self.model.source(0));
+                if let Some(f) = first {
+                    st.wb.show(f);
+                }
+            }
+            mode == 0 && st.wb.stop_at.take().is_some()
+        };
+        if let Some(ui) = self.ui() {
+            ui.set_mode(mode);
+        }
+        self.save_settings();
+        if stop_cleared {
+            self.changed(false);
+        }
+        self.refresh_recipe();
+        self.wb_focus_changed();
+        self.show_counts();
+    }
+
+    /// Applies recipe text typed in the Workbench, if it is valid.
+    fn apply_text(&self) {
+        let Some(text) = self.st.borrow_mut().pending_text.take() else { return };
+        let Some(ui) = self.ui() else { return };
+        let base = recipe_base(self.st.borrow().source.as_deref()).map(Path::to_path_buf);
+        match recipe::parse_with_base(&text, base.as_deref()) {
+            Ok(loaded) => {
+                {
+                    let mut st = self.st.borrow_mut();
+                    st.recipe = loaded.recipe;
+                    st.original = Some(text);
+                    st.dirty = true;
+                    let n = st.recipe.steps.len();
+                    st.wb.clamp_stop(n);
+                    if st.selected_step >= n as i32 {
+                        st.selected_step = -1;
+                    }
+                    st.from_text = true;
+                }
+                ui.set_text_error(SharedString::new());
+                self.refresh_recipe();
+                self.st.borrow_mut().from_text = false;
+                self.changed(false);
+            }
+            Err(e) => {
+                let msg = e.to_string();
+                ui.set_text_error(msg.lines().take(3).collect::<Vec<_>>().join(" ").into());
+            }
+        }
     }
 
     /// The step editor's result line: what the selected step does to the
@@ -323,16 +634,25 @@ impl Ctx {
     fn refresh_result(&self) {
         let Some(ui) = self.ui() else { return };
         let st = self.st.borrow();
-        let (state, before, after) = result_line(st.trace.as_ref(), st.selected_step);
+        let (state, before, after, folder) = result_line(st.trace.as_ref(), st.selected_step);
         ui.set_result_state(state);
         ui.set_result_before(before.into());
         ui.set_result_after(after.into());
+        ui.set_result_folder(folder.into());
     }
 
     /// Re-traces the focused file after the selection changed.
+    /// The file the result line and the Workbench follow: the Workbench's
+    /// example, or the Simple selection (else the first row).
+    fn focus_path(&self) -> Option<PathBuf> {
+        let st = self.st.borrow();
+        let wb = if st.mode == 1 { st.wb.focus.clone() } else { None };
+        drop(st);
+        wb.or_else(|| self.model.selection().into_iter().next()).or_else(|| self.model.source(0))
+    }
+
     fn request_trace(&self) {
-        let path = self.model.selection().into_iter().next().or_else(|| self.model.source(0));
-        if let Some(path) = path {
+        if let Some(path) = self.focus_path() {
             self.worker.trace(self.st.borrow().generation, path);
         }
     }
@@ -340,8 +660,7 @@ impl Ctx {
     /// Token chips from the selected row (or the first one).
     fn refresh_tokens(&self) {
         let Some(ui) = self.ui() else { return };
-        let path = self.model.selection().into_iter().next().or_else(|| self.model.source(0));
-        let chips = path.map(|p| token_chips(&p, &*self.worker.meta)).unwrap_or_default();
+        let chips = self.focus_path().map(|p| token_chips(&p, &*self.worker.meta)).unwrap_or_default();
         ui.set_tokens(ModelRc::new(VecModel::from(chips)));
     }
 
@@ -365,6 +684,7 @@ impl Ctx {
                 {
                     let mut st = self.st.borrow_mut();
                     st.recipe = empty_recipe(&name);
+                    st.wb.stop_at = None;
                     st.source = None;
                     st.original = None;
                     st.dirty = false;
@@ -421,6 +741,7 @@ impl Ctx {
             let Some(e) = st.library.get(i).cloned() else { return };
             let Ok(loaded) = e.loaded else { return };
             st.recipe = loaded.recipe;
+            st.wb.stop_at = None;
             st.source = Some(e.id.clone());
             st.original = Some(e.text.clone());
             st.dirty = false;
@@ -597,7 +918,24 @@ fn to_field(f: FieldView) -> Field {
 
 /// State (see `RecipePanel.result-state`), the name before the step and
 /// the name after it (or the problem) for the step at `selected`.
-fn result_line(trace: Option<&edict_engine::pipeline::Trace>, selected: i32) -> (i32, String, String) {
+/// Names are file names only; the fourth value is the new folder when the
+/// step changed it (trace names are "folders/file").
+fn result_line(trace: Option<&edict_engine::pipeline::Trace>, selected: i32) -> (i32, String, String, String) {
+    let (state, before, after) = result_line_full(trace, selected);
+    let split = |s: &str| match s.rsplit_once('/') {
+        Some((d, f)) => (d.to_owned(), f.to_owned()),
+        None => (String::new(), s.to_owned()),
+    };
+    let (bd, bf) = split(&before);
+    if state != 1 {
+        return (state, bf, after, String::new());
+    }
+    let (ad, af) = split(&after);
+    let folder = if ad != bd { ad } else { String::new() };
+    (state, bf, af, folder)
+}
+
+fn result_line_full(trace: Option<&edict_engine::pipeline::Trace>, selected: i32) -> (i32, String, String) {
     use edict_engine::pipeline::TraceState;
     let none = (0, String::new(), String::new());
     let (Some(t), Ok(sel)) = (trace, usize::try_from(selected)) else { return none };
@@ -742,6 +1080,10 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         last_run: None,
         close_after_run: false,
         trace: None,
+        mode: 0,
+        wb: crate::workbench::Workbench::new(),
+        pending_text: None,
+        from_text: false,
     }));
 
     let model = Rc::new(PreviewModel::default());
@@ -784,6 +1126,7 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         debounce: Rc::new(Timer::default()),
         save_timer: Rc::new(Timer::default()),
         toast_timer: Rc::new(Timer::default()),
+        text_timer: Rc::new(Timer::default()),
     };
     {
         let c = ctx.clone();
@@ -821,12 +1164,26 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
                 });
                 ui.set_progress_meta(SharedString::new());
                 c.st.borrow_mut().trace = p.trace.clone();
+                let present: HashSet<PathBuf> = p.plan.rows.iter().map(|r| r.source.clone()).collect();
                 c.model.set(Arc::new(p));
+                let first = c.model.source(0);
+                {
+                    let mut st = c.st.borrow_mut();
+                    if st.mode == 1 {
+                        st.wb.prune(&|p| present.contains(p));
+                        if st.wb.focus.is_none()
+                            && let Some(f) = first
+                        {
+                            st.wb.show(f);
+                        }
+                    }
+                }
                 c.refresh_result();
                 c.refresh_tokens();
                 ui.set_note(note);
                 ui.set_busy(false);
                 c.show_counts();
+                c.refresh_workbench();
             }));
         });
     }
@@ -840,6 +1197,7 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
                 }
                 c.st.borrow_mut().trace = t.trace;
                 c.refresh_result();
+                c.refresh_workbench();
             }));
         });
     }
@@ -878,6 +1236,8 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         let l = &s.settings.layout;
         ui.set_recipe_ratio(l.recipe_ratio);
         ui.set_recipe_open(l.recipe_open_narrow);
+        ui.set_wb_ratio(l.workbench_ratio);
+        ui.set_mode(l.mode);
         if let Some((w, h)) = l.window {
             ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
         }
@@ -892,11 +1252,19 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
             .collect::<Vec<_>>(),
     )));
     ctx.reload_library();
+    {
+        let mut st = st.borrow_mut();
+        st.mode = st.settings.layout.mode;
+    }
     ctx.refresh_recipe();
     ctx.show_recent();
     ctx.show_counts();
     if missing > 0 {
         ctx.toast(ui.global::<Strings>().invoke_restored_missing(missing as i32), false);
+    } else if !st.borrow().settings.layout.workbench_hint_seen && st.borrow().dirs.is_some() {
+        st.borrow_mut().settings.layout.workbench_hint_seen = true;
+        ctx.save_settings();
+        ctx.toast(ui.global::<Strings>().invoke_workbench_hint(), false);
     }
     ctx.changed(true);
 
@@ -919,7 +1287,11 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
     }
 
     wire(ui, &ctx);
-    Ok(App { _timers: Vec::new() })
+    Ok(App {
+        _timers: Vec::new(),
+        #[cfg(test)]
+        ctx: ctx.clone(),
+    })
 }
 
 type Sink<T> = RefCell<Option<Box<dyn Fn(T)>>>;
@@ -1187,6 +1559,142 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
             None => {}
         }
     });
+    on!(on_mode_changed, |c, mode| {
+        c.set_mode(mode);
+    });
+    on!(on_open_workbench, |c, i| {
+        c.st.borrow_mut().selected_step = i;
+        c.set_mode(1);
+    });
+    on!(on_wb_ratio_committed, |c, ratio| {
+        c.st.borrow_mut().settings.layout.workbench_ratio = ratio;
+        c.save_settings();
+    });
+    on!(on_wb_random, |c| {
+        let rows = c.wb_rows();
+        let pick = c.st.borrow_mut().wb.pick_random(&rows);
+        if let Some(p) = pick {
+            c.wb_show(p);
+        }
+    });
+    on!(on_wb_pool_changed, |c, i| {
+        c.st.borrow_mut().wb.pool = crate::workbench::Pool::from_index(i);
+        let rows = c.wb_rows();
+        let pick = c.st.borrow_mut().wb.pick_random(&rows);
+        match pick {
+            Some(p) => c.wb_show(p),
+            None => c.refresh_workbench(),
+        }
+    });
+    on!(on_wb_back, |c| {
+        if c.st.borrow_mut().wb.back() {
+            c.wb_focus_changed();
+        }
+    });
+    on!(on_wb_forward, |c| {
+        if c.st.borrow_mut().wb.forward() {
+            c.wb_focus_changed();
+        }
+    });
+    on!(on_wb_pin, |c| {
+        {
+            let mut st = c.st.borrow_mut();
+            if let Some(f) = st.wb.focus.clone() {
+                st.wb.toggle_pin(&f);
+            }
+        }
+        c.refresh_workbench();
+    });
+    on!(on_wb_unpin, |c, i| {
+        {
+            let mut st = c.st.borrow_mut();
+            if (i as usize) < st.wb.pins.len() {
+                st.wb.pins.remove(i as usize);
+            }
+        }
+        c.refresh_workbench();
+    });
+    on!(on_wb_show_pin, |c, i| {
+        let p = c.st.borrow().wb.pins.get(i as usize).cloned();
+        if let Some(p) = p {
+            c.wb_show(p);
+        }
+    });
+    on!(on_wb_search, |c, query| {
+        let q = query.to_lowercase();
+        let hits: Vec<PathBuf> = c
+            .model
+            .latest()
+            .map(|p| {
+                p.plan
+                    .rows
+                    .iter()
+                    .map(|r| r.source.clone())
+                    .filter(|s| s.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains(&q)))
+                    .take(8)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(ui) = c.ui() {
+            let names: Vec<SharedString> = hits
+                .iter()
+                .map(|h| {
+                    let n = h.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let d = h
+                        .parent()
+                        .and_then(|p| p.file_name())
+                        .map(|d| d.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    SharedString::from(if d.is_empty() { n } else { format!("{n}  ·  {d}") })
+                })
+                .collect();
+            ui.set_wb_search_results(ModelRc::new(VecModel::from(names)));
+        }
+        c.st.borrow_mut().wb.hits = hits;
+    });
+    on!(on_wb_pick, |c, i| {
+        let p = c.st.borrow().wb.hits.get(i as usize).cloned();
+        if let Some(p) = p {
+            c.wb_show(p);
+        }
+    });
+    on!(on_wb_stop, |c, i| {
+        {
+            let mut st = c.st.borrow_mut();
+            let i = i as usize;
+            st.wb.stop_at = if st.wb.stop_at == Some(i) { None } else { Some(i) };
+            let n = st.recipe.steps.len();
+            st.wb.clamp_stop(n);
+        }
+        c.changed(false);
+        c.refresh_workbench();
+        c.show_counts();
+    });
+    on!(on_wb_clear_stop, |c| {
+        c.st.borrow_mut().wb.stop_at = None;
+        c.changed(false);
+        c.refresh_workbench();
+        c.show_counts();
+    });
+    on!(on_wb_text_edited, |c, text| {
+        c.st.borrow_mut().pending_text = Some(text.to_string());
+        let c2 = c.clone();
+        c.text_timer.start(TimerMode::SingleShot, Duration::from_millis(300), move || c2.apply_text());
+    });
+    on!(on_wb_next_problem, |c| {
+        use edict_engine::plan::RowStatus;
+        let Some(p) = c.model.latest() else { return };
+        let rows = &p.plan.rows;
+        let cur = c.st.borrow().wb.focus.clone();
+        let start = cur.and_then(|f| rows.iter().position(|r| r.source == f)).map_or(0, |i| i + 1);
+        let next = (0..rows.len())
+            .map(|k| (start + k) % rows.len())
+            .find(|&k| matches!(rows[k].status, RowStatus::Problems { .. }))
+            .map(|k| rows[k].source.clone());
+        if let Some(n) = next {
+            c.wb_show(n);
+        }
+    });
     on!(on_layout_changed, |c, ratio| {
         c.st.borrow_mut().settings.layout.recipe_ratio = ratio;
         c.save_settings();
@@ -1210,6 +1718,7 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
             let to = recipe_edit::move_to(&mut st.recipe.steps, from, slot);
             if let Some(to) = to {
                 st.selected_step = recipe_edit::follow_move(st.selected_step, from, to);
+                st.wb.step_moved(from, to);
             }
             to.is_some()
         };
@@ -1223,6 +1732,7 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
             let (i, j) = (i as usize, (i + d) as usize);
             if j < st.recipe.steps.len() && i < st.recipe.steps.len() {
                 st.recipe.steps.swap(i, j);
+                st.wb.step_moved(i, j);
                 if st.selected_step == i as i32 {
                     st.selected_step = j as i32;
                 }
@@ -1235,6 +1745,7 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
             let mut st = c.st.borrow_mut();
             if (i as usize) < st.recipe.steps.len() {
                 st.recipe.steps.remove(i as usize);
+                st.wb.step_removed(i as usize);
             }
             st.selected_step = -1;
         }
@@ -1245,6 +1756,7 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
             let mut st = c.st.borrow_mut();
             if let Some(s) = st.recipe.steps.get(i as usize).cloned() {
                 st.recipe.steps.insert(i as usize + 1, s);
+                st.wb.step_inserted(i as usize + 1);
                 st.selected_step = i + 1;
             }
         }
@@ -1325,7 +1837,7 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
     // Running
     on!(on_rename, |c| {
         let Some(p) = c.model.latest() else { return };
-        if !p.plan.is_clean() || p.plan.ops.is_empty() {
+        if !p.plan.is_clean() || p.plan.ops.is_empty() || p.stop_after.is_some() {
             return;
         }
         let recipe = serde_json::to_value(&c.st.borrow().recipe).ok();
@@ -1533,6 +2045,9 @@ mod tests {
         let _app = install(&ui, Vec::new(), Some(dirs)).unwrap();
         ui.show().unwrap();
         let shot = |name: &str| {
+            // Let animations (button colours, slides) finish first.
+            std::thread::sleep(Duration::from_millis(250));
+            slint::platform::update_timers_and_animations();
             let mut buf = vec![Rgb565Pixel(0); (w * h) as usize];
             window.request_redraw();
             window.draw_if_needed(|r| {
@@ -1593,6 +2108,85 @@ mod tests {
         shot("3-custom-name");
         click("Insert value…");
         shot("4-insert-picker");
+
+        // Workbench with real files, a pin and a stop.
+        ui.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
+        let files = dir.path().join("Holiday 2024");
+        std::fs::create_dir_all(&files).unwrap();
+        for n in ["IMG_0042.jpg", "IMG_0043.jpg", "beach_party [HD].jpg", "notes.txt"] {
+            std::fs::write(files.join(n), "x").unwrap();
+        }
+        _app.ctx.add_paths(vec![files.clone()]);
+        {
+            let mut st = _app.ctx.st.borrow_mut();
+            st.recipe.steps.clear();
+            for s in [
+                "type = \"clean\"",
+                "type = \"case\"\nmode = \"title\"",
+                "type = \"date\"\nsource = \"modified\"",
+                "type = \"number\"\ndigits = 3\nposition = \"end\"",
+            ] {
+                st.recipe.steps.push(toml::from_str(s).unwrap());
+            }
+            st.selected_step = 1;
+        }
+        _app.ctx.refresh_recipe();
+        ui.invoke_mode_changed(1);
+        preview_now(&_app);
+        ui.invoke_wb_search("beach".into());
+        ui.invoke_wb_pick(0);
+        ui.invoke_wb_pin();
+        ui.invoke_wb_search("0043".into());
+        ui.invoke_wb_pick(0);
+        ui.invoke_wb_pin();
+        ui.invoke_wb_search("0042".into());
+        ui.invoke_wb_pick(0);
+        preview_now(&_app);
+        shot("5-workbench");
+        ui.invoke_wb_stop(2);
+        preview_now(&_app);
+        shot("6-workbench-stop");
+        window.set_size(slint::PhysicalSize::new(760, 560));
+        let mut buf = vec![Rgb565Pixel(0); 760 * 560];
+        window.request_redraw();
+        window.draw_if_needed(|r| {
+            r.render(&mut buf, 760);
+        });
+        let mut ppm = b"P6 760 560 255\n".to_vec();
+        for p in &buf {
+            let v = p.0;
+            ppm.extend([((v >> 11) << 3) as u8, (((v >> 5) & 0x3f) << 2) as u8, ((v & 0x1f) << 3) as u8]);
+        }
+        std::fs::write(out.join("7-workbench-narrow.ppm"), ppm).unwrap();
+
+        // Long names and a step that creates folders.
+        window.set_size(slint::PhysicalSize::new(w, h));
+        ui.invoke_wb_clear_stop();
+        let long = "Summer holiday in Portugal with the whole family - beach day at Praia da Marinha (original export, full resolution).jpg";
+        std::fs::write(files.join(long), "x").unwrap();
+        {
+            let mut st = _app.ctx.st.borrow_mut();
+            st.rescan = true;
+            st.recipe.steps.clear();
+            for s in [
+                "type = \"folders\"\nby = \"year_slash_day\"\nsource = \"modified\"",
+                "type = \"template\"\npattern = \"{modified:%Y-%m-%d %H.%M.%S} {stem} - {parent} - copy of the original\"",
+                "type = \"number\"\ndigits = 4\nposition = \"end\"",
+            ] {
+                st.recipe.steps.push(toml::from_str(s).unwrap());
+            }
+            st.selected_step = 0;
+        }
+        _app.ctx.refresh_recipe();
+        preview_now(&_app);
+        ui.invoke_wb_search("Portugal".into());
+        ui.invoke_wb_pick(0);
+        ui.invoke_wb_pin();
+        preview_now(&_app);
+        shot("8-workbench-long");
+        ui.invoke_mode_changed(0);
+        ui.invoke_select_step(1);
+        shot("9-simple-long");
     }
 
     fn element(ui: &AppWindow, type_name: &str) -> i_slint_backend_testing::ElementHandle {
@@ -1703,10 +2297,116 @@ mod tests {
         }
     }
 
+    /// Runs the preview the app would request and delivers it like the
+    /// event loop would (headless tests have none).
+    fn preview_now(app: &App) {
+        let job = app.ctx.job();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let w = Worker::spawn(move |p| {
+            let _ = tx.send(p);
+        });
+        w.submit(job);
+        let p = rx.recv_timeout(Duration::from_secs(10)).expect("preview");
+        PREVIEW_SINK.with(|s| (s.borrow().as_ref().expect("sink"))(p));
+    }
+
+    fn key(ui: &AppWindow, text: &str) {
+        use slint::platform::WindowEvent;
+        ui.window().dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+        ui.window().dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+    }
+
+    #[test]
+    fn workbench_end_to_end() {
+        let (dir, ui, app) = setup();
+        ui.window().set_size(slint::LogicalSize::new(1400.0, 900.0));
+        ui.show().unwrap();
+        let files = dir.path().join("files");
+        std::fs::create_dir_all(&files).unwrap();
+        for n in ["a_1.txt", "b_2.txt", "c_3.txt"] {
+            std::fs::write(files.join(n), "x").unwrap();
+        }
+        app.ctx.add_paths(vec![files.clone()]);
+        ui.invoke_add_step("case".into());
+        ui.invoke_field_chosen("mode".into(), 3); // UPPER
+        ui.invoke_add_step("number".into());
+        app.ctx.st.borrow_mut().wb = crate::workbench::Workbench::with_seed(7);
+
+        ui.invoke_mode_changed(1);
+        assert_eq!(ui.get_mode(), 1);
+        let saved = persist::load_settings(&Dirs { config: dir.path().join("config"), data: dir.path().join("data") });
+        assert_eq!(saved.layout.mode, 1, "the mode is remembered");
+        preview_now(&app);
+        assert!(ui.get_wb_has_example());
+        assert_eq!(ui.get_wb_original(), "a_1.txt");
+        let flow = ui.get_wb_flow();
+        assert_eq!(flow.row_count(), 2);
+        let row1 = flow.row_data(1).unwrap();
+        assert_eq!(row1.state, 1, "applied");
+        let name: String = row1.name.iter().map(|p| p.text.to_string()).collect();
+        assert_eq!(name, "1 A_1.txt");
+        assert!(row1.name.iter().any(|p| p.kind == crate::workbench::INSERTED));
+
+        // Random: another file.
+        ui.invoke_wb_random();
+        assert_ne!(ui.get_wb_original(), "a_1.txt");
+        ui.invoke_wb_back();
+        assert_eq!(ui.get_wb_original(), "a_1.txt");
+
+        // Search and pick.
+        ui.invoke_wb_search("C_".into());
+        assert_eq!(ui.get_wb_search_results().row_count(), 1);
+        ui.invoke_wb_pick(0);
+        assert_eq!(ui.get_wb_original(), "c_3.txt");
+
+        // Pin by key.
+        key(&ui, "p");
+        assert_eq!(ui.get_wb_pins().row_count(), 1);
+        key(&ui, "P");
+        assert_eq!(ui.get_wb_pins().row_count(), 0);
+
+        // Stop after step 1: later steps dim, renaming is off until a full preview.
+        preview_now(&app);
+        assert!(ui.get_can_rename());
+        ui.invoke_wb_stop(0);
+        assert_eq!(ui.get_stop_at(), 0);
+        preview_now(&app);
+        assert!(!ui.get_can_rename());
+        assert_eq!(ui.get_wb_flow().row_data(1).unwrap().state, 6);
+        ui.invoke_wb_clear_stop();
+        assert!(!ui.get_can_rename(), "still the partial preview");
+        preview_now(&app);
+        assert!(ui.get_can_rename());
+
+        // The recipe item shows the recipe settings.
+        ui.invoke_select_step(-1);
+        assert!(ui.get_options().row_count() > 0);
+
+        // Text view: valid text applies after the pause, invalid text reports.
+        ui.set_wb_text_view(true);
+        assert!(ui.get_recipe_text().contains("type = \"number\""));
+        ui.invoke_wb_text_edited(
+            "schema = 1\nname = \"t\"\n# mine\n[[step]]\ntype = \"case\"\nmode = \"lower\"\n".into(),
+        );
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(400));
+        assert_eq!(ui.get_steps().row_count(), 1);
+        assert!(app.ctx.st.borrow().original.as_deref().is_some_and(|o| o.contains("# mine")));
+        ui.invoke_wb_text_edited("schema = 1\nname = [".into());
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(400));
+        assert!(!ui.get_text_error().is_empty());
+        assert_eq!(ui.get_steps().row_count(), 1, "the last valid recipe stays");
+
+        // Back to Simple: the stop is gone, the page too.
+        ui.invoke_wb_stop(0);
+        ui.invoke_mode_changed(0);
+        assert_eq!(app.ctx.st.borrow().wb.stop_at, None);
+    }
+
     #[test]
     fn result_line_follows_the_trace() {
         use edict_engine::pipeline::{StepTrace, Trace, TraceState};
         let t = Trace {
+            path: "/r/a.txt".into(),
             before: "a.txt".into(),
             steps: vec![
                 StepTrace { index: 0, state: TraceState::Done("A.txt".into()) },
@@ -1716,14 +2416,27 @@ mod tests {
             ],
             companion_of: None,
         };
-        assert_eq!(result_line(Some(&t), 0), (1, "a.txt".into(), "A.txt".into()));
-        assert_eq!(result_line(Some(&t), 1), (2, "A.txt".into(), String::new()));
+        assert_eq!(result_line(Some(&t), 0), (1, "a.txt".into(), "A.txt".into(), String::new()));
+        assert_eq!(result_line(Some(&t), 1), (2, "A.txt".into(), String::new(), String::new()));
         assert_eq!(result_line(Some(&t), 2).0, 4);
         assert_eq!(result_line(Some(&t), 3).0, 5);
         assert_eq!(result_line(Some(&t), -1).0, 0);
         assert_eq!(result_line(None, 0).0, 0);
-        let c = Trace { before: "a.xmp".into(), steps: vec![], companion_of: Some("/x/a.cr3".into()) };
-        assert_eq!(result_line(Some(&c), 0), (6, "a.xmp".into(), "a.cr3".into()));
+        let c = Trace {
+            path: "/x/a.xmp".into(),
+            before: "a.xmp".into(),
+            steps: vec![],
+            companion_of: Some("/x/a.cr3".into()),
+        };
+        assert_eq!(result_line(Some(&c), 0), (6, "a.xmp".into(), "a.cr3".into(), String::new()));
+        // A step that moves the file into folders: file name plus the folder.
+        let f = Trace {
+            path: "/r/sub/a.jpg".into(),
+            before: "sub/a.jpg".into(),
+            steps: vec![StepTrace { index: 0, state: TraceState::Done("2024/2024-07-15/a.jpg".into()) }],
+            companion_of: None,
+        };
+        assert_eq!(result_line(Some(&f), 0), (1, "a.jpg".into(), "a.jpg".into(), "2024/2024-07-15".into()));
     }
 
     #[test]

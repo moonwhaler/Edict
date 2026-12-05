@@ -3157,6 +3157,7 @@ dependencies = [
  "slint-build",
  "tempfile",
  "toml",
+ "unicode-segmentation",
 ]
 
 [[package]]

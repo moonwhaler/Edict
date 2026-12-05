@@ -82,6 +82,12 @@ pub struct Layout {
     /// Logical size of the (not maximized) window.
     pub window: Option<(u32, u32)>,
     pub maximized: bool,
+    /// 0 Simple, 1 Workbench (the mode used last).
+    pub mode: i32,
+    /// Share of the Workbench body taken by the inspector.
+    pub workbench_ratio: f32,
+    /// The one-time Workbench hint was shown.
+    pub workbench_hint_seen: bool,
 }
 
 impl Layout {
@@ -93,6 +99,11 @@ impl Layout {
             self.recipe_ratio = Self::DEFAULT_RATIO;
         }
         self.recipe_ratio = self.recipe_ratio.clamp(0.15, 0.85);
+        if !self.workbench_ratio.is_finite() {
+            self.workbench_ratio = 0.45;
+        }
+        self.workbench_ratio = self.workbench_ratio.clamp(0.15, 0.85);
+        self.mode = self.mode.clamp(0, 1);
         self.window = self.window.filter(|&(w, h)| (640..=16384).contains(&w) && (480..=16384).contains(&h));
         self
     }
@@ -100,7 +111,15 @@ impl Layout {
 
 impl Default for Layout {
     fn default() -> Self {
-        Self { recipe_ratio: Self::DEFAULT_RATIO, recipe_open_narrow: true, window: None, maximized: false }
+        Self {
+            recipe_ratio: Self::DEFAULT_RATIO,
+            recipe_open_narrow: true,
+            window: None,
+            maximized: false,
+            mode: 0,
+            workbench_ratio: 0.45,
+            workbench_hint_seen: false,
+        }
     }
 }
 
