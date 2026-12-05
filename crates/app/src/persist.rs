@@ -61,11 +61,46 @@ pub struct Settings {
     /// Folders added recently, newest first.
     #[serde(default)]
     pub recent: Vec<PathBuf>,
+    #[serde(default)]
+    pub layout: Layout,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: 0, keep_runs: fifty(), policy: 0, portable: false, recent: Vec::new() }
+        Self { theme: 0, keep_runs: fifty(), policy: 0, portable: false, recent: Vec::new(), layout: Layout::default() }
+    }
+}
+
+/// Pane sizes and the window size, remembered between starts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layout {
+    /// Share of the window width taken by the recipe panel.
+    pub recipe_ratio: f32,
+    /// Whether the recipe panel is shown in a narrow window.
+    pub recipe_open_narrow: bool,
+    /// Logical size of the (not maximized) window.
+    pub window: Option<(u32, u32)>,
+    pub maximized: bool,
+}
+
+impl Layout {
+    pub const DEFAULT_RATIO: f32 = 0.34;
+
+    /// Values from an edited or old settings file, made safe to use.
+    pub fn sanitized(mut self) -> Self {
+        if !self.recipe_ratio.is_finite() {
+            self.recipe_ratio = Self::DEFAULT_RATIO;
+        }
+        self.recipe_ratio = self.recipe_ratio.clamp(0.15, 0.85);
+        self.window = self.window.filter(|&(w, h)| (640..=16384).contains(&w) && (480..=16384).contains(&h));
+        self
+    }
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self { recipe_ratio: Self::DEFAULT_RATIO, recipe_open_narrow: true, window: None, maximized: false }
     }
 }
 
@@ -143,7 +178,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let d = Dirs { config: dir.path().join("c"), data: dir.path().join("d") };
         assert_eq!(load_settings(&d), Settings::default());
-        let mut s = Settings { theme: 2, keep_runs: 7, policy: 1, portable: true, recent: Vec::new() };
+        let mut s = Settings { theme: 2, keep_runs: 7, policy: 1, portable: true, ..Default::default() };
+        s.layout.recipe_ratio = 0.5;
+        s.layout.window = Some((1000, 700));
         for i in 0..8 {
             s.remember(Path::new(&format!("/f{i}")));
         }
@@ -165,5 +202,18 @@ mod tests {
         assert_eq!(dropped, 1);
         assert_eq!(back.inputs.paths, vec![existing]);
         assert_eq!(back.recipe_text, "schema = 1");
+    }
+
+    #[test]
+    fn layout_defaults_and_sanitizing() {
+        // An older settings file without [layout] still loads with defaults.
+        let s: Settings = toml::from_str("theme = 1\n").unwrap();
+        assert_eq!(s.layout, Layout::default());
+        assert!(s.layout.recipe_open_narrow);
+        let s: Settings = toml::from_str("[layout]\nrecipe_ratio = 7.0\nwindow = [20, 20]\n").unwrap();
+        let l = s.layout.sanitized();
+        assert!((l.recipe_ratio - 0.85).abs() < f32::EPSILON);
+        assert_eq!(l.window, None);
+        assert!(l.recipe_open_narrow, "missing keys keep their defaults");
     }
 }

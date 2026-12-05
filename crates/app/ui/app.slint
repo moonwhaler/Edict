@@ -5,7 +5,7 @@ import "fonts/Inter-700.ttf";
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
-import { Button, TextField, Toggle, Select, Modal, SectionTitle, Card } from "components.slint";
+import { Button, TextField, Toggle, Select, Modal, SectionTitle, Card, Splitter } from "components.slint";
 import { PreviewPane, PreviewRow } from "preview.slint";
 import { RecipePanel, StepCard, Field, ParamField, QuickAction, Span, MenuRow, TokenChip, LibraryItem } from "recipe.slint";
 
@@ -15,13 +15,29 @@ export struct HistoryRow { id: string, time: string, is-undo: bool, renames: int
 
 export component AppWindow inherits Window {
     title: "Edict";
-    min-width: 960px;
-    min-height: 600px;
+    min-width: 640px;
+    min-height: 480px;
     preferred-width: 1280px;
     preferred-height: 800px;
     background: Theme.bg;
     default-font-size: Theme.fs;
     default-font-family: "Inter";
+
+    // Layout: the recipe panel's share of the width (wide windows) and
+    // whether it is shown as a slide-in panel (narrow windows).
+    in-out property <float> recipe-ratio: 0.34;
+    in-out property <bool> recipe-open: true;
+    callback layout-changed(float);
+    callback recipe-open-changed(bool);
+    out property <bool> narrow: root.width < 900px;
+    // Smallest widths of the preview and the docked recipe panel.
+    property <length> min-preview: 420px;
+    property <length> min-recipe: 320px;
+    property <length> top-bar: 52px;
+    property <length> bottom-bar: 56px;
+    property <length> recipe-width: root.narrow
+        ? min(440px, root.width * 0.92)
+        : max(root.min-recipe, min(root.width * root.recipe-ratio, root.width - root.min-preview - 7px));
 
     // Preview
     in property <[PreviewRow]> rows;
@@ -143,13 +159,20 @@ export component AppWindow inherits Window {
             if e.modifiers.control && e.text == Key.Return { if root.can-rename { root.rename(); } return accept; }
             if e.modifiers.control && (e.text == "z" || e.text == "Z") { root.undo-last(); return accept; }
             if e.text == Key.Escape && root.history-open { root.close-history(); return accept; }
+            if e.text == Key.Escape && root.narrow && root.recipe-open { root.recipe-open = false; root.recipe-open-changed(false); return accept; }
             reject
         }
 
+        // Placed explicitly so the window's size doesn't depend on the
+        // content (which depends on the window's size: narrow mode).
         VerticalLayout {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
             // Top bar
             Rectangle {
-                height: 52px;
+                height: root.top-bar;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.border;
@@ -162,8 +185,8 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                     alignment: start;
                     spacing: Theme.s2;
-                    VerticalLayout { alignment: center; Button { text: @tr("Add files…"); icon: @image-url("icons/file-plus.svg"); clicked => { root.add-files(); } } }
-                    VerticalLayout { alignment: center; Button { text: @tr("Add folder…"); icon: @image-url("icons/folder-plus.svg"); clicked => { root.add-folder(); } } }
+                    VerticalLayout { alignment: center; Button { text: @tr("Add files…"); icon: @image-url("icons/file-plus.svg"); icon-only: root.narrow; clicked => { root.add-files(); } } }
+                    VerticalLayout { alignment: center; Button { text: @tr("Add folder…"); icon: @image-url("icons/folder-plus.svg"); icon-only: root.narrow; clicked => { root.add-folder(); } } }
                     HorizontalLayout {
                         spacing: Theme.s2;
                         VerticalLayout { alignment: center; Toggle { checked: root.recursive; label: @tr("Include subfolders"); toggled(v) => { root.recursive-changed(v); } } }
@@ -172,8 +195,16 @@ export component AppWindow inherits Window {
                     if root.has-items: VerticalLayout { alignment: center; Button { text: @tr("Clear"); variant: 2; clicked => { root.clear-items(); } } }
                     }
                     Rectangle { horizontal-stretch: 1; }
-                    VerticalLayout { alignment: center; Button { text: @tr("History"); icon: @image-url("icons/history.svg"); variant: 2; clicked => { root.open-history(); } } }
-                    VerticalLayout { alignment: center; Button { text: @tr("Settings"); icon: @image-url("icons/settings.svg"); variant: 2; clicked => { root.open-settings(); } } }
+                    if root.narrow: VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: @tr("Recipe ({})", root.steps.length) + (root.dirty ? " •" : "");
+                            variant: root.recipe-open ? 1 : 0;
+                            clicked => { root.recipe-open = !root.recipe-open; root.recipe-open-changed(root.recipe-open); }
+                        }
+                    }
+                    VerticalLayout { alignment: center; Button { text: @tr("History"); icon: @image-url("icons/history.svg"); variant: 2; icon-only: root.narrow; clicked => { root.open-history(); } } }
+                    VerticalLayout { alignment: center; Button { text: @tr("Settings"); icon: @image-url("icons/settings.svg"); variant: 2; icon-only: root.narrow; clicked => { root.open-settings(); } } }
                 }
             }
             HorizontalLayout {
@@ -203,56 +234,21 @@ export component AppWindow inherits Window {
                     remove-selected => { root.remove-selected(); }
                     select-all => { root.select-all(); }
                 }
-                RecipePanel {
-                    width: 400px;
-                    recipe-name: root.recipe-name;
-                    dirty: root.dirty;
-                    readonly: root.readonly;
-                    steps: root.steps;
-                    selected: root.selected-step;
-                    fields: root.fields;
-                    params: root.params;
-                    issues: root.issues;
-                    preset-names: root.preset-names;
-                    tokens: root.tokens;
-                    library: root.library;
-                    result-state: root.result-state;
-                    result-before: root.result-before;
-                    result-after: root.result-after;
-                    library-names: root.library-names;
-                    library-current: root.library-current;
-                    library-selected(i) => { root.library-selected(i); }
-                    new-recipe => { root.new-recipe(); }
-                    save-recipe => { root.save-recipe(); }
-                    save-recipe-as => { root.save-recipe-as(); }
-                    options: root.options;
-                    options-open: root.options-open;
-                    toggle-options => { root.toggle-options(); }
-                    option-edited(k, v) => { root.option-edited(k, v); }
-                    option-toggled(k, v) => { root.option-toggled(k, v); }
-                    option-chosen(k, i) => { root.option-chosen(k, i); }
-                    option-pick(k) => { root.option-pick(k); }
-                    insert-token(k, t) => { root.insert-token(k, t); }
-                    select-step(i) => { root.select-step(i); }
-                    toggle-step(i, v) => { root.toggle-step(i, v); }
-                    move-step(i, d) => { root.move-step(i, d); }
-                    move-step-to(i, s) => { root.move-step-to(i, s); }
-                    delete-step(i) => { root.delete-step(i); }
-                    duplicate-step(i) => { root.duplicate-step(i); }
-                    save-preset(i) => { root.save-preset(i); }
-                    add-step(k) => { root.add-step(k); }
-                    add-preset(i) => { root.add-preset(i); }
-                    field-edited(k, v) => { root.field-edited(k, v); }
-                    field-toggled(k, v) => { root.field-toggled(k, v); }
-                    field-chosen(k, i) => { root.field-chosen(k, i); }
-                    param-edited(k, v) => { root.param-edited(k, v); }
-                    quick-action(id) => { root.quick-action(id); }
-                    duplicate-recipe => { root.duplicate-recipe(); }
+                if !root.narrow: Splitter {
+                    total: root.width;
+                    min-left: root.min-preview;
+                    min-right: root.min-recipe;
+                    default-ratio: 0.34;
+                    ratio <=> root.recipe-ratio;
+                    committed(r) => { root.layout-changed(r); }
                 }
+                // Room for the docked recipe panel (it is placed on top, so
+                // it keeps its state when the window turns narrow).
+                Rectangle { width: root.narrow ? 0px : root.recipe-width; }
             }
             // Bottom bar
             Rectangle {
-                height: 56px;
+                height: root.bottom-bar;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.border;
@@ -267,8 +263,8 @@ export component AppWindow inherits Window {
                         horizontal-stretch: 1;
                         overflow: elide;
                     }
-                    Text { text: @tr("Conflicts"); color: Theme.text-muted; vertical-alignment: center; }
-                    VerticalLayout { alignment: center; Select { width: 210px; values: ["fail", "skip", "suffix"]; current: root.policy; selected(i) => { root.policy-changed(i); } } }
+                    if !root.narrow: Text { text: @tr("Conflicts"); color: Theme.text-muted; vertical-alignment: center; }
+                    VerticalLayout { alignment: center; Select { width: root.narrow ? 150px : 210px; values: ["fail", "skip", "suffix"]; current: root.policy; selected(i) => { root.policy-changed(i); } } }
                     HorizontalLayout {
                         spacing: Theme.s2;
                         VerticalLayout { alignment: center; Toggle { checked: root.portable; label: @tr("Names safe on every system"); toggled(v) => { root.portable-changed(v); } } }
@@ -285,6 +281,63 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+        }
+        recipe-panel := RecipePanel {
+            width: root.recipe-width;
+            height: root.height - root.top-bar - root.bottom-bar;
+            y: root.top-bar;
+            // Only opening and closing animate; resizing the window doesn't.
+            property <float> slide: root.narrow && !root.recipe-open ? 0 : 1;
+            animate slide { duration: 180ms; easing: ease-out; }
+            x: root.width - self.width * self.slide;
+            visible: self.slide > 0;
+            drop-shadow-blur: root.narrow ? 24px : 0px;
+            drop-shadow-color: Theme.shadow;
+            win-width: root.width;
+            win-height: root.height;
+            recipe-name: root.recipe-name;
+            dirty: root.dirty;
+            readonly: root.readonly;
+            steps: root.steps;
+            selected: root.selected-step;
+            fields: root.fields;
+            params: root.params;
+            issues: root.issues;
+            preset-names: root.preset-names;
+            tokens: root.tokens;
+            library: root.library;
+            result-state: root.result-state;
+            result-before: root.result-before;
+            result-after: root.result-after;
+            library-names: root.library-names;
+            library-current: root.library-current;
+            library-selected(i) => { root.library-selected(i); }
+            new-recipe => { root.new-recipe(); }
+            save-recipe => { root.save-recipe(); }
+            save-recipe-as => { root.save-recipe-as(); }
+            options: root.options;
+            options-open: root.options-open;
+            toggle-options => { root.toggle-options(); }
+            option-edited(k, v) => { root.option-edited(k, v); }
+            option-toggled(k, v) => { root.option-toggled(k, v); }
+            option-chosen(k, i) => { root.option-chosen(k, i); }
+            option-pick(k) => { root.option-pick(k); }
+            insert-token(k, t) => { root.insert-token(k, t); }
+            select-step(i) => { root.select-step(i); }
+            toggle-step(i, v) => { root.toggle-step(i, v); }
+            move-step(i, d) => { root.move-step(i, d); }
+            move-step-to(i, s) => { root.move-step-to(i, s); }
+            delete-step(i) => { root.delete-step(i); }
+            duplicate-step(i) => { root.duplicate-step(i); }
+            save-preset(i) => { root.save-preset(i); }
+            add-step(k) => { root.add-step(k); }
+            add-preset(i) => { root.add-preset(i); }
+            field-edited(k, v) => { root.field-edited(k, v); }
+            field-toggled(k, v) => { root.field-toggled(k, v); }
+            field-chosen(k, i) => { root.field-chosen(k, i); }
+            param-edited(k, v) => { root.param-edited(k, v); }
+            quick-action(id) => { root.quick-action(id); }
+            duplicate-recipe => { root.duplicate-recipe(); }
         }
     }
 
@@ -314,7 +367,7 @@ export component AppWindow inherits Window {
         TouchArea { clicked => { root.close-history(); } }
         Rectangle {
             x: parent.width - self.width;
-            width: 460px;
+            width: root.narrow ? root.width : max(320px, min(root.width * 0.38, 640px));
             background: Theme.surface;
             drop-shadow-blur: 24px;
             drop-shadow-color: Theme.shadow;

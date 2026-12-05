@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: edict-app VERSION\n"
-"POT-Creation-Date: 2026-12-05 08:57+0000\n"
+"POT-Creation-Date: 2026-12-05 10:27+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -12,193 +12,203 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-#: crates/app/ui/app.slint:165
+#: crates/app/ui/app.slint:188
 msgctxt "AppWindow"
 msgid "Add files…"
 msgstr ""
 
-#: crates/app/ui/app.slint:166
+#: crates/app/ui/app.slint:189
 msgctxt "AppWindow"
 msgid "Add folder…"
 msgstr ""
 
-#: crates/app/ui/app.slint:169
+#: crates/app/ui/app.slint:192
 msgctxt "AppWindow"
 msgid "Include subfolders"
 msgstr ""
 
-#: crates/app/ui/app.slint:170
+#: crates/app/ui/app.slint:193
 msgctxt "AppWindow"
 msgid "Subfolders"
 msgstr ""
 
-#: crates/app/ui/app.slint:172
+#: crates/app/ui/app.slint:195
 msgctxt "AppWindow"
 msgid "Clear"
 msgstr ""
 
-#: crates/app/ui/app.slint:175 crates/app/ui/app.slint:326
+#: crates/app/ui/app.slint:201
+msgctxt "AppWindow"
+msgid "Recipe ({})"
+msgstr ""
+
+#: crates/app/ui/app.slint:206 crates/app/ui/app.slint:379
 msgctxt "AppWindow"
 msgid "History"
 msgstr ""
 
-#: crates/app/ui/app.slint:176 crates/app/ui/app.slint:362
+#: crates/app/ui/app.slint:207 crates/app/ui/app.slint:415
 msgctxt "AppWindow"
 msgid "Settings"
 msgstr ""
 
-#: crates/app/ui/app.slint:270
+#: crates/app/ui/app.slint:266
 msgctxt "AppWindow"
 msgid "Conflicts"
 msgstr ""
 
-#: crates/app/ui/app.slint:274
+#: crates/app/ui/app.slint:270
 msgctxt "AppWindow"
 msgid "Names safe on every system"
 msgstr ""
 
-#: crates/app/ui/app.slint:275
+#: crates/app/ui/app.slint:271
 msgctxt "AppWindow"
 msgid "Safe on every system"
 msgstr ""
 
-#: crates/app/ui/app.slint:306 crates/app/ui/app.slint:349
+#: crates/app/ui/app.slint:359 crates/app/ui/app.slint:402
 msgctxt "AppWindow"
 msgid "Undo"
 msgstr ""
 
-#: crates/app/ui/app.slint:327
+#: crates/app/ui/app.slint:380
 msgctxt "AppWindow"
 msgid "Close"
 msgstr ""
 
-#: crates/app/ui/app.slint:329
+#: crates/app/ui/app.slint:382
 msgctxt "AppWindow"
 msgid ""
 "Every run is recorded before anything changes, so it can be undone later — "
 "also from the command line."
 msgstr ""
 
-#: crates/app/ui/app.slint:330
+#: crates/app/ui/app.slint:383
 msgctxt "AppWindow"
 msgid "No renames yet."
 msgstr ""
 
-#: crates/app/ui/app.slint:341
+#: crates/app/ui/app.slint:394
 msgctxt "AppWindow"
 msgid "Undo · "
 msgstr ""
 
-#: crates/app/ui/app.slint:341
+#: crates/app/ui/app.slint:394
 msgctxt "AppWindow"
 msgid "{n} rename"
 msgid_plural "{n} renames"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/app/ui/app.slint:345
+#: crates/app/ui/app.slint:398
 msgctxt "AppWindow"
 msgid "undone"
 msgstr ""
 
-#: crates/app/ui/app.slint:349
+#: crates/app/ui/app.slint:402
 msgctxt "AppWindow"
 msgid "Redo"
 msgstr ""
 
-#: crates/app/ui/app.slint:363
+#: crates/app/ui/app.slint:416
 msgctxt "AppWindow"
 msgid "APPEARANCE"
 msgstr ""
 
-#: crates/app/ui/app.slint:365
+#: crates/app/ui/app.slint:418
 msgctxt "AppWindow"
 msgid "HISTORY"
 msgstr ""
 
-#: crates/app/ui/app.slint:366
+#: crates/app/ui/app.slint:419
 msgctxt "AppWindow"
 msgid "Keep at least this many runs (older runs are also kept for 30 days):"
 msgstr ""
 
-#: crates/app/ui/app.slint:368
+#: crates/app/ui/app.slint:421
 msgctxt "AppWindow"
 msgid "Done"
 msgstr ""
 
-#: crates/app/ui/app.slint:381
+#: crates/app/ui/app.slint:434
 msgctxt "AppWindow"
 msgid "Cancel"
 msgstr ""
 
-#: crates/app/ui/app.slint:382
+#: crates/app/ui/app.slint:435
 msgctxt "AppWindow"
 msgid "Save"
 msgstr ""
 
-#: crates/app/ui/app.slint:392
+#: crates/app/ui/app.slint:445
 msgctxt "AppWindow"
 msgid "Keep editing"
 msgstr ""
 
-#: crates/app/ui/app.slint:393
+#: crates/app/ui/app.slint:446
 msgctxt "AppWindow"
 msgid "Discard"
 msgstr ""
 
-#: crates/app/ui/app.slint:399
+#: crates/app/ui/app.slint:452
 msgctxt "AppWindow"
 msgid "Renaming…"
 msgstr ""
 
-#: crates/app/ui/app.slint:407
+#: crates/app/ui/app.slint:460
 msgctxt "AppWindow"
 msgid "Stop and roll back"
 msgstr ""
 
-#: crates/app/ui/app.slint:412
+#: crates/app/ui/app.slint:465
 msgctxt "AppWindow"
 msgid "A rename failed"
 msgstr ""
 
-#: crates/app/ui/app.slint:414
+#: crates/app/ui/app.slint:467
 msgctxt "AppWindow"
 msgid "Nothing has been overwritten. Choose how to continue:"
 msgstr ""
 
-#: crates/app/ui/app.slint:418
+#: crates/app/ui/app.slint:471
 msgctxt "AppWindow"
 msgid "Roll back everything"
 msgstr ""
 
-#: crates/app/ui/app.slint:419
+#: crates/app/ui/app.slint:472
 msgctxt "AppWindow"
 msgid "Skip this item"
 msgstr ""
 
-#: crates/app/ui/app.slint:420
+#: crates/app/ui/app.slint:473
 msgctxt "AppWindow"
 msgid "Try again"
 msgstr ""
 
-#: crates/app/ui/app.slint:426
+#: crates/app/ui/app.slint:479
 msgctxt "AppWindow"
 msgid "A previous rename was interrupted"
 msgstr ""
 
-#: crates/app/ui/app.slint:428
+#: crates/app/ui/app.slint:481
 msgctxt "AppWindow"
 msgid "Finish it, or put every file back where it was."
 msgstr ""
 
-#: crates/app/ui/app.slint:432
+#: crates/app/ui/app.slint:485
 msgctxt "AppWindow"
 msgid "Roll back"
 msgstr ""
 
-#: crates/app/ui/app.slint:433
+#: crates/app/ui/app.slint:486
 msgctxt "AppWindow"
 msgid "Finish the rename"
+msgstr ""
+
+#: crates/app/ui/components.slint:334
+msgctxt "Splitter"
+msgid "Panel size"
 msgstr ""
 
 #: crates/app/ui/preview.slint:71
@@ -288,37 +298,37 @@ msgctxt "PreviewPane"
 msgid "Recent folders"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:56
+#: crates/app/ui/recipe.slint:58
 msgctxt "InsertPicker"
 msgid "Insert value…"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:62
+#: crates/app/ui/recipe.slint:64
 msgctxt "InsertPicker"
 msgid "Hide syntax"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:62
+#: crates/app/ui/recipe.slint:64
 msgctxt "InsertPicker"
 msgid "Syntax help"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:137
+#: crates/app/ui/recipe.slint:140
 msgctxt "InsertPicker"
 msgid "as needed"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:185
+#: crates/app/ui/recipe.slint:190
 msgctxt "FieldEditor"
 msgid "Each file's own folder"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:188
+#: crates/app/ui/recipe.slint:193
 msgctxt "FieldEditor"
 msgid "Choose…"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:197
+#: crates/app/ui/recipe.slint:204
 msgctxt "FieldEditor"
 msgid ""
 "Values: {{stem}} name, {{modified:%Y-%m-%d}} date with a format, {{n:03}} "
@@ -327,197 +337,197 @@ msgid ""
 "{{audio.artist ?? 'Unknown'}}. Text outside {{ }} is kept as typed."
 msgstr ""
 
-#: crates/app/ui/recipe.slint:356
+#: crates/app/ui/recipe.slint:363
 msgctxt "StepCardView"
 msgid "Off"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:389
+#: crates/app/ui/recipe.slint:396
 msgctxt "StepCardView"
 msgid "Turn off"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:389
+#: crates/app/ui/recipe.slint:396
 msgctxt "StepCardView"
 msgid "Turn on"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:390
+#: crates/app/ui/recipe.slint:397
 msgctxt "StepCardView"
 msgid "Move up"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:391
+#: crates/app/ui/recipe.slint:398
 msgctxt "StepCardView"
 msgid "Move down"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:392
+#: crates/app/ui/recipe.slint:399
 msgctxt "StepCardView"
 msgid "Duplicate"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:393
+#: crates/app/ui/recipe.slint:400
 msgctxt "StepCardView"
 msgid "Save as preset…"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:394
+#: crates/app/ui/recipe.slint:401
 msgctxt "StepCardView"
 msgid "Delete"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:436
+#: crates/app/ui/recipe.slint:446
 msgctxt "RecipePanel"
 msgid "Number them"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:436
+#: crates/app/ui/recipe.slint:446
 msgctxt "RecipePanel"
 msgid "01 - holiday.jpg, 02 - beach.jpg, …"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:437
+#: crates/app/ui/recipe.slint:447
 msgctxt "RecipePanel"
 msgid "Replace text"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:437
+#: crates/app/ui/recipe.slint:447
 msgctxt "RecipePanel"
 msgid "Swap underscores for spaces, or any text"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:438
+#: crates/app/ui/recipe.slint:448
 msgctxt "RecipePanel"
 msgid "Fix capitalisation"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:438
+#: crates/app/ui/recipe.slint:448
 msgctxt "RecipePanel"
 msgid "The Dark Side Of The Moon.flac"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:439
+#: crates/app/ui/recipe.slint:449
 msgctxt "RecipePanel"
 msgid "Date in front"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:439
+#: crates/app/ui/recipe.slint:449
 msgctxt "RecipePanel"
 msgid "2024-07-15 holiday.jpg"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:440
+#: crates/app/ui/recipe.slint:450
 msgctxt "RecipePanel"
 msgid "Sort photos into day folders"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:440
+#: crates/app/ui/recipe.slint:450
 msgctxt "RecipePanel"
 msgid "2024/2024-07-15/IMG_0042.jpg · RAW and sidecars follow"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:441
+#: crates/app/ui/recipe.slint:451
 msgctxt "RecipePanel"
 msgid "Organise music"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:441
+#: crates/app/ui/recipe.slint:451
 msgctxt "RecipePanel"
 msgid "Artist/Album/03 Title.flac from the tags"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:442
+#: crates/app/ui/recipe.slint:452
 msgctxt "RecipePanel"
 msgid "Clean up names"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:442
+#: crates/app/ui/recipe.slint:452
 msgctxt "RecipePanel"
 msgid "Drop (1), [HD], underscores; plain ASCII"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:443
+#: crates/app/ui/recipe.slint:453
 msgctxt "RecipePanel"
 msgid "Add a checksum"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:443
+#: crates/app/ui/recipe.slint:453
 msgctxt "RecipePanel"
 msgid "holiday [3610a686].jpg"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:500
+#: crates/app/ui/recipe.slint:510
 msgctxt "RecipePanel"
 msgid "Open a recipe…"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:503
+#: crates/app/ui/recipe.slint:513
 msgctxt "RecipePanel"
 msgid "New"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:516
+#: crates/app/ui/recipe.slint:526
 msgctxt "RecipePanel"
 msgid "Duplicate to edit"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:517
+#: crates/app/ui/recipe.slint:527
 msgctxt "RecipePanel"
 msgid "Save"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:518
+#: crates/app/ui/recipe.slint:528
 msgctxt "RecipePanel"
 msgid "Save as…"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:528
+#: crates/app/ui/recipe.slint:538
 msgctxt "RecipePanel"
 msgid "ASKS FOR"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:538
+#: crates/app/ui/recipe.slint:548
 msgctxt "RecipePanel"
 msgid "OPTIONS"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:558
+#: crates/app/ui/recipe.slint:568
 msgctxt "RecipePanel"
 msgid "STEPS"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:561
+#: crates/app/ui/recipe.slint:571
 msgctxt "RecipePanel"
 msgid "Start with a quick action — each one adds steps you can adjust:"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:631
+#: crates/app/ui/recipe.slint:641
 msgctxt "RecipePanel"
 msgid "For the selected file"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:643
+#: crates/app/ui/recipe.slint:653
 msgctxt "RecipePanel"
 msgid "unchanged (the condition doesn't match)"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:644
+#: crates/app/ui/recipe.slint:654
 msgctxt "RecipePanel"
 msgid "unchanged (step turned off)"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:645
+#: crates/app/ui/recipe.slint:655
 msgctxt "RecipePanel"
 msgid "not reached (an earlier step has a problem)"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:646
+#: crates/app/ui/recipe.slint:656
 msgctxt "RecipePanel"
 msgid "named like {}"
 msgstr ""
 
-#: crates/app/ui/recipe.slint:685
+#: crates/app/ui/recipe.slint:697
 msgctxt "RecipePanel"
 msgid "Add step"
 msgstr ""

@@ -40,6 +40,8 @@ component SmallChip inherits Rectangle {
 // file; dates and numbers offer their formats, so no syntax is needed.
 component InsertPicker inherits HorizontalLayout {
     in property <[TokenChip]> tokens;
+    in property <length> win-width: 1280px;
+    in property <length> win-height: 800px;
     in-out property <bool> help;
     callback insert(string);
     property <[FormatChoice]> date-formats: [
@@ -65,10 +67,11 @@ component InsertPicker inherits HorizontalLayout {
         clicked => { root.help = !root.help; }
     }
     popup := PopupWindow {
-        x: 0;
+        // Stays inside the window, whatever its size.
+        width: min(360px, root.win-width - 16px);
+        height: max(160px, min(440px, root.win-height - root.absolute-position.y - 48px));
+        x: min(0px, root.win-width - 8px - self.width - root.absolute-position.x);
         y: 30px;
-        width: 360px;
-        height: 440px;
         close-policy: close-on-click-outside;
         Rectangle {
             background: Theme.surface;
@@ -160,6 +163,8 @@ component TemplateLine inherits HorizontalLayout {
 
 component FieldEditor inherits VerticalLayout {
     in property <Field> field;
+    in property <length> win-width: 1280px;
+    in property <length> win-height: 800px;
     property <bool> help;
     in property <[TokenChip]> tokens;
     callback insert(string, string);
@@ -190,6 +195,8 @@ component FieldEditor inherits VerticalLayout {
     if (root.field.kind == 4 || root.field.kind == 6) && root.field.spans.length > 0: TemplateLine { spans: root.field.spans; }
     if root.field.kind == 4: InsertPicker {
         tokens: root.tokens;
+        win-width: root.win-width;
+        win-height: root.win-height;
         insert(t) => { root.insert(root.field.key, t); }
         help <=> root.help;
     }
@@ -412,6 +419,9 @@ export component RecipePanel inherits Rectangle {
     in property <[string]> preset-names;
     in property <[TokenChip]> tokens;
     in property <[LibraryItem]> library;
+    // The window's size, so popups stay inside it.
+    in property <length> win-width: 1280px;
+    in property <length> win-height: 800px;
     // What the selected step does to the selected file: 0 hidden, 1 done,
     // 2 skipped (condition), 3 turned off, 4 failed, 5 not reached,
     // 6 companion (named like another file).
@@ -656,6 +666,8 @@ export component RecipePanel inherits Rectangle {
                             for f in root.fields: FieldEditor {
                                 field: f;
                                 tokens: root.tokens;
+                                win-width: root.win-width;
+                                win-height: root.win-height;
                                 insert(k, t) => { root.insert-token(k, t); }
                                 edited(k, v) => { root.field-edited(k, v); }
                                 toggled(k, v) => { root.field-toggled(k, v); }

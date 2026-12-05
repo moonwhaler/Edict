@@ -1,3 +1,4 @@
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 
@@ -15,6 +16,8 @@ export component Button inherits Rectangle {
     in property <int> variant: 0;
     in property <bool> enabled: true;
     in property <bool> compact: false;
+    // Show only the icon (narrow windows); the text stays the accessible label.
+    in property <bool> icon-only: false;
     callback clicked;
     min-height: compact ? 26px : 32px;
     min-width: content.preferred-width + (compact ? 16px : 24px);
@@ -44,6 +47,8 @@ export component Button inherits Rectangle {
             }
         }
         label := Text {
+            visible: !(root.icon-only && root.icon.width > 0);
+            width: self.visible ? self.preferred-width : 0px;
             text: root.text;
             color: root.variant == 1 ? Theme.on-accent : root.variant == 3 ? Theme.danger : Theme.text;
             font-size: Theme.fs;
@@ -292,16 +297,74 @@ export component Modal inherits Rectangle {
     TouchArea { }
     card := Rectangle {
         width: min(root.width - 48px, root.card-width);
-        height: inner.preferred-height;
+        // Tall dialogs scroll instead of leaving the window.
+        height: min(inner.preferred-height, root.height - 48px);
+        clip: true;
         background: Theme.surface;
         border-radius: Theme.r-lg;
         drop-shadow-blur: 30px;
         drop-shadow-offset-y: 8px;
         drop-shadow-color: Theme.shadow;
-        inner := VerticalLayout {
-            padding: Theme.s6;
-            spacing: Theme.s3;
-            @children
+        sv := ScrollView {
+            content-width: self.visible-width;
+            content-height: inner.preferred-height;
+            inner := VerticalLayout {
+                width: sv.visible-width;
+                padding: Theme.s6;
+                spacing: Theme.s3;
+                @children
+            }
+        }
+    }
+}
+
+// A draggable divider between two side-by-side panes. `ratio` is the share
+// of `total` taken by the right-hand pane, kept so that the left pane has at
+// least `min-left` and the right one `min-right`. Double-click restores
+// `default-ratio`; ←/→ move it when focused.
+export component Splitter inherits Rectangle {
+    in property <length> total;
+    in property <length> min-left;
+    in property <length> min-right;
+    in property <float> default-ratio;
+    in-out property <float> ratio;
+    callback committed(float);
+    width: 7px;
+    accessible-role: slider;
+    accessible-label: @tr("Panel size");
+    accessible-value: round(root.ratio * 100) + "%";
+    property <bool> active: ta.pressed || ta.has-hover || fs.has-focus;
+    function clamped(r: float) -> float {
+        return max(root.min-right / max(root.total, 1px), min(r, 1 - root.min-left / max(root.total, 1px)));
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        width: root.active ? 2px : 1px;
+        background: root.active ? Theme.accent : Theme.border;
+        animate background { duration: Theme.quick; }
+    }
+    ta := TouchArea {
+        mouse-cursor: col-resize;
+        // The divider follows the pointer: each move applies the remaining offset.
+        moved => {
+            if self.pressed {
+                root.ratio = root.clamped(root.ratio - (self.mouse-x - self.pressed-x) / max(root.total, 1px));
+            }
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left { root.committed(root.ratio); }
+        }
+        double-clicked => {
+            root.ratio = root.clamped(root.default-ratio);
+            root.committed(root.ratio);
+        }
+    }
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.LeftArrow { root.ratio = root.clamped(root.ratio + 0.02); root.committed(root.ratio); return accept; }
+            if e.text == Key.RightArrow { root.ratio = root.clamped(root.ratio - 0.02); root.committed(root.ratio); return accept; }
+            reject
         }
     }
 }

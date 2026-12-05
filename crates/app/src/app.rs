@@ -203,6 +203,23 @@ impl Ctx {
         }
     }
 
+    /// Keeps the window's size (logical pixels) for the next start; a
+    /// maximized window keeps its last normal size.
+    fn remember_window(&self) {
+        let Some(ui) = self.ui() else { return };
+        let w = ui.window();
+        {
+            let mut st = self.st.borrow_mut();
+            let l = &mut st.settings.layout;
+            l.maximized = w.is_maximized();
+            if !l.maximized {
+                let s = w.size().to_logical(w.scale_factor());
+                l.window = Some((s.width.round() as u32, s.height.round() as u32));
+            }
+        }
+        self.save_settings();
+    }
+
     fn save_settings(&self) {
         let st = self.st.borrow();
         if let Some(d) = &st.dirs {
@@ -686,7 +703,8 @@ fn recipe_issues(r: &Recipe, base: Option<&Path>) -> Vec<String> {
 }
 
 pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result<App, Box<dyn std::error::Error>> {
-    let settings = dirs.as_ref().map(persist::load_settings).unwrap_or_default();
+    let mut settings = dirs.as_ref().map(persist::load_settings).unwrap_or_default();
+    settings.layout = settings.layout.clone().sanitized();
     let (ws, missing) = dirs.as_ref().map(persist::load_workspace).unwrap_or_default();
     let untitled = ui.global::<Strings>().invoke_untitled().to_string();
     let (recipe, source, original, dirty) =
@@ -857,6 +875,15 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         ui.set_keep_runs(i32::try_from(s.settings.keep_runs).unwrap_or(i32::MAX));
         ui.set_recursive(s.inputs.recursive);
         ui.set_drop_supported(drop_supported());
+        let l = &s.settings.layout;
+        ui.set_recipe_ratio(l.recipe_ratio);
+        ui.set_recipe_open(l.recipe_open_narrow);
+        if let Some((w, h)) = l.window {
+            ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
+        }
+        if l.maximized {
+            ui.window().set_maximized(true);
+        }
     }
     ui.set_library(ModelRc::new(VecModel::from(
         recipe_edit::LIBRARY
@@ -1160,6 +1187,14 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
             None => {}
         }
     });
+    on!(on_layout_changed, |c, ratio| {
+        c.st.borrow_mut().settings.layout.recipe_ratio = ratio;
+        c.save_settings();
+    });
+    on!(on_recipe_open_changed, |c, open| {
+        c.st.borrow_mut().settings.layout.recipe_open_narrow = open;
+        c.save_settings();
+    });
     on!(on_select_step, |c, i| {
         c.st.borrow_mut().selected_step = i;
         c.refresh_recipe();
@@ -1403,6 +1438,7 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
         let c = ctx.clone();
         ui.window().on_close_requested(move || {
             c.save_workspace();
+            c.remember_window();
             let running = c.st.borrow().run.is_some();
             if running {
                 c.st.borrow_mut().close_after_run = true;
@@ -1521,6 +1557,21 @@ mod tests {
         };
         ui.invoke_add_step("date".into());
         ui.invoke_add_step("number".into());
+        for (sw, sh) in [(1600u32, 1000u32), (1024, 700), (700, 520)] {
+            window.set_size(slint::PhysicalSize::new(sw, sh));
+            let mut buf = vec![Rgb565Pixel(0); (sw * sh) as usize];
+            window.request_redraw();
+            window.draw_if_needed(|r| {
+                r.render(&mut buf, sw as usize);
+            });
+            let mut ppm = format!("P6 {sw} {sh} 255\n").into_bytes();
+            for p in &buf {
+                let v = p.0;
+                ppm.extend([((v >> 11) << 3) as u8, (((v >> 5) & 0x3f) << 2) as u8, ((v & 0x1f) << 3) as u8]);
+            }
+            std::fs::write(out.join(format!("0-size-{sw}x{sh}.ppm")), ppm).unwrap();
+        }
+        window.set_size(slint::PhysicalSize::new(w, h));
         ui.set_result_state(1);
         ui.set_result_before("2024-07-15 IMG_0042.jpg".into());
         ui.set_result_after("001 2024-07-15 IMG_0042.jpg".into());
@@ -1542,6 +1593,114 @@ mod tests {
         shot("3-custom-name");
         click("Insert value…");
         shot("4-insert-picker");
+    }
+
+    fn element(ui: &AppWindow, type_name: &str) -> i_slint_backend_testing::ElementHandle {
+        i_slint_backend_testing::ElementHandle::find_by_element_type_name(ui, type_name)
+            .next()
+            .unwrap_or_else(|| panic!("no {type_name}"))
+    }
+
+    fn press_release(ui: &AppWindow, position: slint::LogicalPosition) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+        ui.window().dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+        ui.window().dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+    }
+
+    fn center(e: &i_slint_backend_testing::ElementHandle) -> slint::LogicalPosition {
+        let (p, s) = (e.absolute_position(), e.size());
+        slint::LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0)
+    }
+
+    #[test]
+    fn panes_resize_with_a_divider_and_remember_it() {
+        use slint::platform::PointerEventButton;
+        let (dir, ui, _app) = setup();
+        ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+        ui.show().unwrap();
+        assert!(!ui.get_narrow());
+        let width = |name: &str| element(&ui, name).size().width;
+        let before = width("RecipePanel");
+        assert!((before - 1280.0 * 0.34).abs() < 2.0, "{before}");
+
+        // Drag the divider 200 px to the left: the recipe panel grows.
+        let c = center(&element(&ui, "Splitter"));
+        element(&ui, "Splitter").mock_drag(slint::LogicalPosition::new(c.x - 200.0, c.y), PointerEventButton::Left);
+        let after = width("RecipePanel");
+        assert!((after - (before + 200.0)).abs() < 3.0, "{before} -> {after}");
+        let saved =
+            || persist::load_settings(&Dirs { config: dir.path().join("config"), data: dir.path().join("data") });
+        assert!((saved().layout.recipe_ratio - after / 1280.0).abs() < 0.01, "saved after the drag");
+
+        // Far right: the panel keeps its minimum; far left: the preview keeps its own.
+        let c = center(&element(&ui, "Splitter"));
+        element(&ui, "Splitter").mock_drag(slint::LogicalPosition::new(1279.0, c.y), PointerEventButton::Left);
+        assert!(width("RecipePanel") >= 319.0, "{}", width("RecipePanel"));
+        let c = center(&element(&ui, "Splitter"));
+        element(&ui, "Splitter").mock_drag(slint::LogicalPosition::new(1.0, c.y), PointerEventButton::Left);
+        assert!(width("PreviewPane") >= 419.0, "{}", width("PreviewPane"));
+
+        // Double-click resets the default and saves it.
+        let c = center(&element(&ui, "Splitter"));
+        press_release(&ui, c);
+        press_release(&ui, c);
+        assert!((ui.get_recipe_ratio() - 0.34).abs() < 0.001, "{}", ui.get_recipe_ratio());
+        assert!((saved().layout.recipe_ratio - 0.34).abs() < 0.001);
+    }
+
+    #[test]
+    fn narrow_windows_slide_the_recipe_in() {
+        let (_dir, ui, _app) = setup();
+        ui.window().set_size(slint::LogicalSize::new(700.0, 520.0));
+        ui.show().unwrap();
+        assert!(ui.get_narrow());
+        assert!(i_slint_backend_testing::ElementHandle::find_by_element_type_name(&ui, "Splitter").next().is_none());
+        // Open by default (remembered), toggled by the Recipe button.
+        assert!(ui.get_recipe_open());
+        let toggle = i_slint_backend_testing::ElementHandle::find_by_accessible_label(&ui, "Recipe (0)")
+            .find(|e| e.type_name().is_some_and(|t| t == "Button"))
+            .expect("recipe toggle in narrow windows");
+        press_release(&ui, center(&toggle));
+        assert!(!ui.get_recipe_open());
+        press_release(&ui, center(&toggle));
+        assert!(ui.get_recipe_open());
+        let panel = element(&ui, "RecipePanel");
+        assert!(panel.size().width <= 700.0 * 0.92 + 1.0);
+        assert!(panel.absolute_position().x + panel.size().width <= 701.0, "inside the window");
+        // Wide again: docked, the divider is back.
+        ui.window().set_size(slint::LogicalSize::new(1100.0, 700.0));
+        assert!(!ui.get_narrow());
+        assert!(i_slint_backend_testing::ElementHandle::find_by_element_type_name(&ui, "Splitter").next().is_some());
+    }
+
+    #[test]
+    fn dialogs_and_history_fit_small_windows() {
+        let (_dir, ui, _app) = setup();
+        ui.window().set_size(slint::LogicalSize::new(640.0, 480.0));
+        ui.show().unwrap();
+        assert_eq!(ui.window().size().to_logical(ui.window().scale_factor()).width as u32, 640);
+        ui.invoke_open_settings();
+        assert!(ui.get_settings_open());
+        let modals: Vec<_> = i_slint_backend_testing::ElementHandle::find_by_element_type_name(&ui, "Modal").collect();
+        assert!(!modals.is_empty(), "the settings dialog is shown");
+        for e in modals {
+            let (p, s) = (e.absolute_position(), e.size());
+            assert!(p.x >= 0.0 && p.y >= 0.0 && p.x + s.width <= 640.5 && p.y + s.height <= 480.5, "{p:?} {s:?}");
+        }
+        let done = i_slint_backend_testing::ElementHandle::find_by_accessible_label(&ui, "Done")
+            .find(|e| e.type_name().is_some_and(|t| t == "Button"));
+        if let Some(d) = done {
+            let (p, s) = (d.absolute_position(), d.size());
+            assert!(p.y + s.height <= 480.5 && p.x + s.width <= 640.5, "{p:?} {s:?}");
+        }
+        ui.invoke_close_settings();
+        ui.invoke_open_history();
+        // Long wrapped text in a dialog wraps inside the card instead of widening it.
+        ui.set_failure("x ".repeat(400).into());
+        for e in i_slint_backend_testing::ElementHandle::find_by_element_type_name(&ui, "Modal") {
+            assert!(e.size().width <= 640.5);
+        }
     }
 
     #[test]

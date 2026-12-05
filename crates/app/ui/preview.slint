@@ -120,7 +120,7 @@ export component PreviewPane inherits Rectangle {
                                 width: 42%;
                                 spacing: 6px;
                                 if row.role == 2: Text { text: "↳"; color: Theme.text-faint; font-size: Theme.fs; vertical-alignment: center; }
-                                if row.folder != "" && row.role != 2: Text { text: row.folder + "/"; color: Theme.text-faint; font-size: Theme.fs; vertical-alignment: center; overflow: elide; max-width: 160px; }
+                                if row.folder != "" && row.role != 2: Text { text: row.folder + "/"; color: Theme.text-faint; font-size: Theme.fs; vertical-alignment: center; overflow: elide; max-width: min(160px, root.width * 0.18); }
                                 Text {
                                     text: row.original;
                                     color: row.status == 3 || row.role == 2 ? Theme.text-faint : Theme.text;
