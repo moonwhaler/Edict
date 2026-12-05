@@ -193,6 +193,7 @@ export component FieldEditor inherits VerticalLayout {
     if root.field.kind != 1 && !root.bare: Text { text: Strings.field-label(root.field.key); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
     if root.field.kind == 0 || root.field.kind == 3 || root.field.kind == 4 || root.field.kind == 6: TextField {
         text: root.field.value;
+        bound: root.field.value;
         mono: root.field.kind == 4 || root.field.kind == 6;
         invalid: root.field.error != "";
         placeholder: root.field.kind == 3 ? "—" : root.field.kind == 6 ? "ext in ['jpg', 'png']" : "";
@@ -203,6 +204,7 @@ export component FieldEditor inherits VerticalLayout {
         TextField {
             horizontal-stretch: 1;
             text: root.field.value;
+        bound: root.field.value;
             invalid: root.field.error != "";
             placeholder: @tr("Each file's own folder");
             edited(t) => { root.edited(root.field.key, t); }
@@ -290,6 +292,7 @@ component SentenceItem inherits HorizontalLayout {
             inline: true;
             mono: true;
             text: root.part.field.value;
+            bound: root.part.field.value;
             invalid: root.part.field.error != "";
             placeholder: parent.hint;
             accessible-label: Strings.field-label(root.part.field.key);
@@ -434,6 +437,10 @@ component StepCardView inherits Rectangle {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                 self.was-drag = false;
             }
+            // A right-click opens the step's actions, like the "…" button.
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right && !root.readonly && !root.ghost {
+                menu.show();
+            }
             if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && self.dragging {
                 self.dragging = false;
                 root.drag-end(e.kind == PointerEventKind.up);
@@ -526,7 +533,16 @@ component StepCardView inherits Rectangle {
             }
         }
         Rectangle {
-            width: 24px;
+            width: 28px;
+            accessible-role: button;
+            accessible-label: @tr("Step actions");
+            accessible-action-default => { menu.show(); }
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: Theme.r-sm;
+                background: mta.has-hover ? Theme.surface-3 : transparent;
+            }
             Image { width: 18px; height: 18px; source: @image-url("icons/ellipsis.svg"); colorize: mta.has-hover ? Theme.text : Theme.text-muted; }
             mta := TouchArea { enabled: !root.readonly && !root.ghost; mouse-cursor: pointer; clicked => { menu.show(); } }
             menu := PopupWindow {
@@ -545,7 +561,7 @@ component StepCardView inherits Rectangle {
                         MenuRow { text: root.card.enabled ? @tr("Turn off") : @tr("Turn on"); clicked => { root.toggled(!root.card.enabled); } }
                         MenuRow { text: @tr("Move up"); enabled: !root.first; clicked => { root.move(-1); } }
                         MenuRow { text: @tr("Move down"); enabled: !root.last; clicked => { root.move(1); } }
-                        MenuRow { text: @tr("Duplicate"); clicked => { root.duplicate(); } }
+                        MenuRow { text: @tr("Duplicate") + "   Ctrl+D"; clicked => { root.duplicate(); } }
                         MenuRow { text: @tr("Save as preset…"); clicked => { root.save-preset(); } }
                         MenuRow { text: @tr("Inspect this step"); clicked => { root.open-workbench(); } }
                         MenuRow { text: @tr("Delete"); danger: true; clicked => { root.remove(); } }

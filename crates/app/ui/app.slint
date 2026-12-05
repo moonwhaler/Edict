@@ -10,12 +10,13 @@ import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 import { Button, TextField, Toggle, Select, Modal, SectionTitle, Card, Splitter, Segmented, DiffPart } from "components.slint";
 import { WorkbenchPage, FlowRow, PinRow, CompanionRow } from "workbench.slint";
-import { PreviewPane, PreviewRow, Goals, GoalCard } from "preview.slint";
-import { Problems, ProblemsPanel, ProblemGroup, FixOffer } from "problems.slint";
+import { PreviewPane, PreviewRow, Goals, GoalCard, Names } from "preview.slint";
+import { Details, DetailsPanel, FileValue } from "inspector.slint";
+import { Problems, ProblemsPanel, ProblemGroup, FixOffer, CoverageNote } from "problems.slint";
 import { RecipePanel, StepForm, SentencePart, StepCard, Field, ParamField, QuickAction, Span, MenuRow, TokenChip, LibraryItem } from "recipe.slint";
 
 import { Util } from "strings.slint";
-export { Theme, Strings, Util, Problems, ProblemGroup, FixOffer, StepForm, SentencePart, Goals, GoalCard, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
+export { Theme, Strings, Util, Details, FileValue, Names, CoverageNote, Problems, ProblemGroup, FixOffer, StepForm, SentencePart, Goals, GoalCard, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
 
 export struct HistoryRow { id: string, time: string, is-undo: bool, renames: int, status: string, undone: bool, can-undo: bool }
 
@@ -219,6 +220,7 @@ export component AppWindow inherits Window {
             if e.modifiers.control && e.text == Key.Return { if root.can-rename { root.rename(); } return accept; }
             if e.modifiers.control && (e.text == "z" || e.text == "Z") { if e.modifiers.shift { root.redo-edit(); } else { root.undo-edit(); } return accept; }
             if e.modifiers.control && (e.text == "y" || e.text == "Y") { root.redo-edit(); return accept; }
+            if e.modifiers.control && (e.text == "d" || e.text == "D") && root.selected-step >= 0 { root.duplicate-step(root.selected-step); return accept; }
             if e.modifiers.control && e.modifiers.alt && e.text == Key.UpArrow && Theme.density < 2 { root.density-changed(Theme.density + 1); return accept; }
             if e.modifiers.control && e.modifiers.alt && e.text == Key.DownArrow && Theme.density > 0 { root.density-changed(Theme.density - 1); return accept; }
             if e.text == Key.Escape && root.history-open { root.close-history(); return accept; }
@@ -343,7 +345,7 @@ export component AppWindow inherits Window {
                         // With problems, a click shows just those rows.
                         if root.count-problems > 0 && root.mode == 0: TouchArea {
                             mouse-cursor: pointer;
-                            clicked => { Problems.open = true; }
+                            clicked => { Problems.open = true; Problems.opened(); }
                         }
                     }
                     VerticalLayout {
@@ -516,6 +518,9 @@ export component AppWindow inherits Window {
             VerticalLayout { alignment: center; Button { icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { root.toast-dismiss(); } } }
         }
     }
+
+    // Everything known about the selected file
+    if Details.open: DetailsPanel { narrow: root.narrow; }
 
     // Problems and their fixes
     if Problems.open: ProblemsPanel { narrow: root.narrow; }

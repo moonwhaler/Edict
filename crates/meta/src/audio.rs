@@ -52,6 +52,35 @@ pub fn read(path: &Path) -> Option<MetaRecord> {
         put("audio.comment", tag.comment().and_then(text));
         put("audio.albumartist", tag.get_string(ItemKey::AlbumArtist).and_then(text));
         put("audio.composer", tag.get_string(ItemKey::Composer).and_then(text));
+        put("audio.label", tag.get_string(ItemKey::Label).and_then(text));
+        put("audio.catalog", tag.get_string(ItemKey::CatalogNumber).and_then(text));
+        put("audio.isrc", tag.get_string(ItemKey::Isrc).and_then(text));
+        put("audio.key", tag.get_string(ItemKey::InitialKey).and_then(text));
+        put("audio.mood", tag.get_string(ItemKey::Mood).and_then(text));
+        put("audio.language", tag.get_string(ItemKey::Language).and_then(text));
+        put("audio.conductor", tag.get_string(ItemKey::Conductor).and_then(text));
+        put("audio.work", tag.get_string(ItemKey::Work).and_then(text));
+        put("audio.subtitle", tag.get_string(ItemKey::TrackSubtitle).and_then(text));
+        put("audio.releasetype", tag.get_string(ItemKey::MusicBrainzReleaseType).and_then(text));
+        put("audio.mb.recording", tag.get_string(ItemKey::MusicBrainzRecordingId).and_then(text));
+        put("audio.mb.release", tag.get_string(ItemKey::MusicBrainzReleaseId).and_then(text));
+        // "Label" is often stored as the publisher.
+        if tag.get_string(ItemKey::Label).is_none() {
+            put("audio.label", tag.get_string(ItemKey::Publisher).and_then(text));
+        }
+        let number = |key| tag.get_string(key).and_then(|s| s.trim().split('.').next()?.parse::<i64>().ok());
+        put("audio.bpm", number(ItemKey::IntegerBpm).or_else(|| number(ItemKey::Bpm)).filter(|n| *n > 0).map(int));
+        put(
+            "audio.originalyear",
+            tag.get_string(ItemKey::OriginalReleaseDate)
+                .and_then(|s| s.trim().get(..4)?.parse::<i64>().ok())
+                .filter(|y| *y > 0)
+                .map(int),
+        );
+        put(
+            "audio.compilation",
+            tag.get_string(ItemKey::FlagCompilation).map(str::trim).filter(|s| *s == "1").map(|_| int(1i64)),
+        );
         put("audio.track", tag.track().map(int));
         put("audio.tracktotal", tag.track_total().map(int));
         put("audio.disc", tag.disk().map(int));
@@ -100,6 +129,9 @@ pub fn read(path: &Path) -> Option<MetaRecord> {
     }
     if let Some(c) = p.channels().filter(|c| *c > 0) {
         r.insert("audio.channels", int(c));
+    }
+    if let Some(b) = p.bit_depth().filter(|b| *b > 0) {
+        r.insert("audio.bitdepth", int(b));
     }
     r.insert("audio.codec", MetaValue::Value(Value::Str(codec(file.file_type()).to_owned())));
     Some(r)

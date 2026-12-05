@@ -60,6 +60,22 @@ Audio, image, video and hash tokens are read from the file's content (tags, EXIF
 | `audio.genre` | text | Genre tag. | `Jazz` |
 | `audio.composer` | text | Composer tag. | `Bill Evans` |
 | `audio.comment` | text | Comment tag. | `Remastered` |
+| `audio.label` | text | Record label. | `Blue Note` |
+| `audio.catalog` | text | Catalogue number of the release. | `BLP 1577` |
+| `audio.isrc` | text | ISRC of the recording. | `USSM15900113` |
+| `audio.key` | text | Musical key. | `Dm` |
+| `audio.mood` | text | Mood tag. | `Calm` |
+| `audio.language` | text | Language of the lyrics. | `eng` |
+| `audio.conductor` | text | Conductor. | `Herbert von Karajan` |
+| `audio.work` | text | The work a movement belongs to. | `Symphony No. 5` |
+| `audio.subtitle` | text | Track subtitle or version. | `Live` |
+| `audio.releasetype` | text | Release type: album, single, ep, compilation. | `album` |
+| `audio.mb.recording` | text | MusicBrainz recording id. | `b9ad642e-b012-41c7-b72a-42cf4911f9ff` |
+| `audio.mb.release` | text | MusicBrainz release id. | `d6e0c8f8-0f1c-4d7c-9a7e-3b0d4c1d4c5a` |
+| `audio.bpm` | number | Tempo in beats per minute. | `128` |
+| `audio.originalyear` | number | Year of the original release. | `1959` |
+| `audio.compilation` | number | 1 when the file is marked as part of a compilation; missing otherwise. | `1` |
+| `audio.bitdepth` | number | Bits per sample (lossless formats). | `24` |
 | `audio.duration` | number | Length in seconds. | `337` |
 | `audio.bitrate` | number | Audio bitrate in kbit/s. | `320` |
 | `audio.samplerate` | number | Sample rate in Hz. | `44100` |
@@ -100,6 +116,8 @@ Audio, image, video and hash tokens are read from the file's content (tags, EXIF
 | Token | Type | Meaning | Example |
 |---|---|---|---|
 | `media.date` | date/time | First of exif.date, video.date, audio.date. No file-time fallback. | `2024-07-14` |
+| `best.date` | date/time | The best date there is: media.date, else the file's modification time. Never missing. | `2024-07-14` |
+| `best.artist` | text | audio.albumartist, else audio.artist. | `Miles Davis` |
 | `media.width` | number | First of exif.width, video.width. | `6000` |
 | `media.height` | number | First of exif.height, video.height. | `4000` |
 

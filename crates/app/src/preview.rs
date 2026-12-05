@@ -245,6 +245,8 @@ impl Model for PreviewModel {
             problem_count,
             selected: self.selected.borrow().contains(&r.source),
             adjusted: p.adjusted.binary_search(&i).is_ok(),
+            manual: p.manual.get(i).copied().unwrap_or(false),
+            target_name: r.final_path.as_ref().or(r.target.as_ref()).map(|t| file_name(t)).unwrap_or_default().into(),
             role: p.roles.get(i).copied().map_or(0, i32::from),
         })
     }

@@ -1,6 +1,7 @@
 import { ScrollView, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
+import { Details } from "inspector.slint";
 import { Button, TextField, Toggle, Select, Card, SectionTitle, Splitter, DiffLine, DiffPart } from "components.slint";
 import { FieldEditor, StepEditor, MenuRow, Field, ParamField, TokenChip, LibraryItem, StepLibrary } from "recipe.slint";
 
@@ -441,6 +442,7 @@ export component WorkbenchPage inherits Rectangle {
                             selected(i) => { root.pool-changed(i); keys.focus(); }
                         }
                     }
+                    Button { text: @tr("ⓘ Details"); compact: true; enabled: root.has-example; clicked => { Details.open = true; } }
                     Button { text: root.pinned ? @tr("📌 Pinned") : @tr("📌 Pin"); compact: true; variant: root.pinned ? 1 : 0; enabled: root.has-example; clicked => { root.pin(); keys.focus(); } }
                 }
                 // The new name: what this is all about.

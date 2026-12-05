@@ -5,12 +5,19 @@ import { Button } from "components.slint";
 
 // Problems grouped by cause, each with the fixes that fit it. Rust fills
 // the groups from the current preview and applies a chosen fix.
-export struct FixOffer { id: string, arg: string }
+// solved: files of the group without a problem after the fix (-1: not
+// known yet); fresh: files that would get a new problem.
+export struct FixOffer { id: string, arg: string, solved: int, fresh: int }
 export struct ProblemGroup { cause: string, arg: string, count: int, fixes: [FixOffer] }
+// A value the recipe uses that not every file has.
+export struct CoverageNote { token: string, have: int, total: int }
 export global Problems {
     in property <[ProblemGroup]> groups;
+    in property <[CoverageNote]> notes;
     in-out property <bool> open;
     callback fix(int, int);
+    // The panel was opened: time to work out what each fix would do.
+    callback opened();
     // Show only this group's kind of rows in the list.
     callback show(int);
 }
@@ -54,11 +61,18 @@ component GroupCard inherits Rectangle {
         }
         for f[fi] in root.group.fixes: HorizontalLayout {
             alignment: start;
+            spacing: Theme.s2;
             Button {
                 text: Strings.fix-label(f.id, f.arg);
                 variant: fi == 0 ? 1 : 0;
                 compact: true;
                 clicked => { Problems.fix(root.index, fi); }
+            }
+            Text {
+                text: Strings.fix-note(f.solved, f.fresh);
+                color: f.fresh > 0 ? Theme.warning : Theme.text-muted;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
             }
         }
     }
@@ -95,6 +109,18 @@ export component ProblemsPanel inherits Rectangle {
                     spacing: Theme.s3;
                     alignment: start;
                     for g[gi] in Problems.groups: GroupCard { group: g; index: gi; }
+                    if Problems.notes.length > 0: Text {
+                        text: @tr("GOOD TO KNOW");
+                        font-size: 11px;
+                        font-weight: 700;
+                        letter-spacing: 0.4px;
+                        color: Theme.text-faint;
+                    }
+                    for n in Problems.notes: Text {
+                        text: @tr("{} of {} files have a value for “{}”.", n.have, n.total, Strings.token-label(n.token));
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
                 }
             }
         }

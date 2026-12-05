@@ -33,6 +33,7 @@ export global Strings {
         if kind == "info" { return @tr("Add file info"); }
         if kind == "folders" { return @tr("Sort into folders"); }
         if kind == "pad_numbers" { return @tr("Pad numbers"); }
+        if kind == "extract" { return @tr("Take apart the name"); }
         if kind == "swap" { return @tr("Swap parts"); }
         if kind == "shorten" { return @tr("Shorten"); }
         if kind == "set" { return @tr("Set new name"); }
@@ -54,6 +55,7 @@ export global Strings {
         if kind == "info" { return @tr("Add a tag or detail: artist, album, camera, folder…"); }
         if kind == "folders" { return @tr("Move files into folders by date, artist, type…"); }
         if kind == "pad_numbers" { return @tr("Give numbers in names leading zeros so they sort right"); }
+        if kind == "extract" { return @tr("Find a piece of the name (episode, date, number, text) and keep it as a value. Later steps use it as {{part.season}}, {{part.episode}}, {{part.date}}, {{part.number}} or {{part.text}}; “Insert value” is not needed, type it into a Custom name or Insert step."); }
         if kind == "swap" { return @tr("Swap the text around a separator"); }
         if kind == "shorten" { return @tr("Cut long names to a maximum length (the extension stays)"); }
         if kind == "set" { return @tr("Replace the name with your own text"); }
@@ -84,6 +86,7 @@ export global Strings {
         if kind == "number" { return @tr("holiday → 001 holiday"); }
         if kind == "date" { return @tr("IMG_0042 → 2024-07-15 IMG_0042"); }
         if kind == "pad_numbers" { return @tr("Track 1 → Track 01"); }
+        if kind == "extract" { return @tr("show.s1e2.mkv → season 1, episode 2"); }
         if kind == "info" { return @tr("song → song - Artist"); }
         if kind == "folders" { return @tr("IMG_0042 → 2024/2024-07-15/IMG_0042"); }
         if kind == "clean" { return @tr("My_Song [HD] → My Song"); }
@@ -115,6 +118,14 @@ export global Strings {
         if cause == "space" { return @tr("Free some space on the target drive, or rename fewer files at once."); }
         if cause == "group" { return @tr("They are renamed together with that file once its problem is solved."); }
         return "";
+    }
+    pure public function value-added(label: string) -> string {
+        return @tr("Added “{}” to the name", label);
+    }
+    pure public function fix-note(solved: int, fresh: int) -> string {
+        if solved < 0 { return ""; }
+        if fresh > 0 { return @tr("solves {}, but {} new", solved, fresh); }
+        return @tr("solves {}", solved);
     }
     pure public function fix-label(id: string, arg: string) -> string {
         if id == "suffix" { return @tr("Add (2), (3), … to the clashing names"); }
@@ -174,6 +185,7 @@ export global Strings {
         if kind == "info" { return @tr("Add the [field] [position], separated by [separator]. If a file has none: [if_missing] [missing_text]"); }
         if kind == "folders" { return @tr("Sort into folders by [by], using [source]."); }
         if kind == "pad_numbers" { return @tr("Pad [which] with zeros to [digits] digits."); }
+        if kind == "extract" { return @tr("Find [what] [separator] [pattern] in the name and keep it for later steps."); }
         if kind == "swap" { return @tr("Swap the parts around [at] [separator]"); }
         if kind == "shorten" { return @tr("Shorten names to at most [max] characters."); }
         if kind == "set" { return @tr("Replace the whole name with this text: [text]"); }
@@ -209,6 +221,14 @@ export global Strings {
         if key == "if_missing" && value == "problem" { return @tr("show a problem"); }
         if key == "if_missing" && value == "skip" { return @tr("leave the name unchanged"); }
         if key == "if_missing" && value == "text" { return @tr("use this text:"); }
+        if key == "what" && value == "episode" { return @tr("the season and episode (S01E02, 1x02)"); }
+        if key == "what" && value == "date" { return @tr("a date (2024-07-15, 20240715)"); }
+        if key == "what" && value == "first_number" { return @tr("the first number"); }
+        if key == "what" && value == "last_number" { return @tr("the last number"); }
+        if key == "what" && value == "brackets" { return @tr("the text in brackets"); }
+        if key == "what" && value == "before" { return @tr("the text before"); }
+        if key == "what" && value == "after" { return @tr("the text after"); }
+        if key == "what" && value == "pattern" { return @tr("my own pattern:"); }
         if key == "which" && value == "all" { return @tr("all numbers"); }
         if key == "which" && value == "first" { return @tr("the first number"); }
         if key == "which" && value == "last" { return @tr("the last number"); }
@@ -265,6 +285,24 @@ export global Strings {
         if name == "parent2" { return @tr("Folder above"); }
         if name == "size" { return @tr("Size in bytes"); }
         if name == "size.human" { return @tr("Size"); }
+        if name == "audio.label" { return @tr("Label"); }
+        if name == "audio.catalog" { return @tr("Catalogue number"); }
+        if name == "audio.isrc" { return @tr("ISRC"); }
+        if name == "audio.key" { return @tr("Key"); }
+        if name == "audio.mood" { return @tr("Mood"); }
+        if name == "audio.language" { return @tr("Language"); }
+        if name == "audio.conductor" { return @tr("Conductor"); }
+        if name == "audio.work" { return @tr("Work"); }
+        if name == "audio.subtitle" { return @tr("Subtitle"); }
+        if name == "audio.releasetype" { return @tr("Release type"); }
+        if name == "audio.mb.recording" { return @tr("MusicBrainz recording id"); }
+        if name == "audio.mb.release" { return @tr("MusicBrainz release id"); }
+        if name == "audio.bpm" { return @tr("Tempo (BPM)"); }
+        if name == "audio.originalyear" { return @tr("Original year"); }
+        if name == "audio.compilation" { return @tr("Compilation"); }
+        if name == "audio.bitdepth" { return @tr("Bit depth"); }
+        if name == "best.date" { return @tr("Best date (taken, else the file's date)"); }
+        if name == "best.artist" { return @tr("Best artist (album artist, else artist)"); }
         if name == "created" { return @tr("Created"); }
         if name == "modified" { return @tr("Modified"); }
         if name == "n" { return @tr("Running number"); }
@@ -385,6 +423,14 @@ export global Strings {
         if key == "separator" && value == "." { return @tr("Dot (.)"); }
         if key == "separator" && value == ", " { return @tr("Comma (, )"); }
         if key == "separator" && value == "" { return @tr("Nothing"); }
+        if key == "what" && value == "episode" { return @tr("Season and episode (S01E02, 1x02)"); }
+        if key == "what" && value == "date" { return @tr("A date (2024-07-15, 20240715)"); }
+        if key == "what" && value == "first_number" { return @tr("The first number"); }
+        if key == "what" && value == "last_number" { return @tr("The last number"); }
+        if key == "what" && value == "brackets" { return @tr("Text in brackets"); }
+        if key == "what" && value == "before" { return @tr("Text before a separator"); }
+        if key == "what" && value == "after" { return @tr("Text after a separator"); }
+        if key == "what" && value == "pattern" { return @tr("My own pattern"); }
         if key == "which" && value == "all" { return @tr("All numbers"); }
         if key == "which" && value == "first" { return @tr("The first number"); }
         if key == "which" && value == "last" { return @tr("The last number"); }
@@ -410,6 +456,8 @@ export global Strings {
         if key == "by" { return @tr("Sort by"); }
         if key == "missing_folder" { return @tr("Folder for files without a value (empty: show a problem)"); }
         if key == "which" { return @tr("Which numbers"); }
+        if key == "what" { return @tr("What to find"); }
+        if key == "remove" { return @tr("Also cut it out of the name"); }
         if key == "at" { return @tr("Swap around"); }
         if key == "max" { return @tr("Maximum characters"); }
         if key == "at_word" { return @tr("Cut between words"); }

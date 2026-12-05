@@ -44,6 +44,9 @@ pub struct Job {
     pub excluded: Arc<HashSet<PathBuf>>,
     /// Items taken out of the batch (they get no counter number).
     pub removed: Arc<HashSet<PathBuf>>,
+    /// New names typed by hand, by source path. They replace the recipe's
+    /// file name and are checked like any other name.
+    pub manual: Arc<HashMap<PathBuf, String>>,
     /// Scan again even if inputs and filter did not change (e.g. after a run).
     pub rescan: bool,
     /// The file the step editor's result line follows (the first row if none).
@@ -82,6 +85,11 @@ pub struct Preview {
     pub generation: u64,
     pub plan: Plan,
     pub excluded: Vec<bool>,
+    /// Per row: the new name was typed by hand.
+    pub manual: Vec<bool>,
+    /// Values the recipe uses that some files lack: (token, files that
+    /// have it, files in all).
+    pub coverage: Vec<(String, usize, usize)>,
     /// Rows changed by the conflict policy (sorted).
     pub adjusted: Vec<usize>,
     pub not_matching: usize,
@@ -332,6 +340,13 @@ fn run(
             continue;
         };
         let mut eval = eval;
+        let used = edict_engine::pipeline::used_meta_tokens(&job.recipe);
+        let coverage: Vec<(String, usize, usize)> = edict_engine::pipeline::coverage(&items, &batch, &used)
+            .into_iter()
+            .zip(&used)
+            .filter(|(have, _)| *have < items.len())
+            .map(|(have, name)| ((*name).to_owned(), have, items.len()))
+            .collect();
         let focus = job.focus.clone().or_else(|| eval.order.first().map(|&i| items[i].path.clone()));
         let trace = focus.and_then(|f| trace_item(&items, &eval, &job.recipe, &batch, &f));
         let mut cands = std::mem::take(&mut eval.candidates);
@@ -359,6 +374,17 @@ fn run(
                 c.action = Action::Rename;
             }
         }
+        // Names typed by hand: in the folder the recipe chose (the file's own
+        // when the recipe failed for it), checked like any other name.
+        let mut manual = vec![false; cands.len()];
+        for (i, c) in cands.iter_mut().enumerate() {
+            let Some(name) = job.manual.get(&c.source).filter(|_| !excluded[i]) else { continue };
+            manual[i] = true;
+            let dir =
+                c.target.as_ref().ok().and_then(|t| t.parent()).or(c.source.parent()).map(std::path::Path::to_path_buf);
+            let problems = edict_engine::names::check_name(name, job.rules);
+            c.target = if problems.is_empty() { Ok(dir.unwrap_or_default().join(name)) } else { Err(problems) };
+        }
         let Some((plan, adjusted)) = build_with_policy_cancellable(&*fs, &cands, job.policy, &cancel) else {
             continue;
         };
@@ -380,6 +406,8 @@ fn run(
             generation: job.generation,
             plan,
             excluded,
+            manual,
+            coverage,
             adjusted,
             not_matching: prep.not_matching,
             hidden_skipped: cache.hidden_skipped,
@@ -412,6 +440,7 @@ mod tests {
             policy: ConflictPolicy::Fail,
             rules: NameRules::CurrentOs,
             excluded: Arc::new(HashSet::new()),
+            manual: Arc::new(HashMap::new()),
             removed: Arc::new(HashSet::new()),
             rescan: false,
             focus: None,

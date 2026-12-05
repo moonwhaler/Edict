@@ -278,6 +278,19 @@ fn screenshots() {
     ui.global::<Problems>().set_open(true);
     shot("12-problems");
     ui.global::<Problems>().set_open(false);
+    // Taking a name apart.
+    ui.invoke_new_recipe();
+    ui.invoke_confirm_done(true);
+    ui.invoke_add_step("extract".into());
+    ui.invoke_add_step("set".into());
+    ui.invoke_field_edited("text".into(), "Show - S{part.season:02}E{part.episode:03}".into());
+    ui.invoke_select_step(0);
+    preview_now(&_app);
+    shot("13-extract");
+    ui.invoke_row_pressed(0, false, false);
+    ui.global::<crate::Details>().set_open(true);
+    shot("14-details");
+    ui.global::<crate::Details>().set_open(false);
 }
 
 fn element(ui: &AppWindow, type_name: &str) -> i_slint_backend_testing::ElementHandle {
@@ -663,13 +676,13 @@ fn editing_steps_through_the_ui() {
 }
 
 #[test]
-fn starters_are_readonly_until_saved_as() {
+fn starters_open_as_editable_copies() {
     let (dir, ui, _app) = setup();
     assert!(ui.get_library_names().row_count() >= 7);
     ui.invoke_library_selected(0);
-    assert!(ui.get_readonly());
+    assert!(!ui.get_readonly(), "a starter can be changed at once");
     assert!(!ui.get_dirty());
-    assert_eq!(ui.get_library_current(), 0);
+    assert_eq!(ui.get_library_current(), -1, "it is a copy, not the starter itself");
 
     ui.invoke_save_recipe_as();
     assert!(!ui.get_prompt_title().is_empty());
@@ -718,7 +731,7 @@ fn unsaved_edits_need_confirmation() {
     ui.invoke_library_selected(0);
     ui.invoke_confirm_done(true);
     assert!(!ui.get_dirty());
-    assert!(ui.get_readonly(), "starter loaded");
+    assert!(ui.get_steps().row_count() >= 1 && ui.get_recipe_name() != "Untitled recipe", "starter loaded");
 }
 
 #[test]
@@ -783,7 +796,20 @@ fn speed_baseline() {
         let t_ui = t.elapsed();
         eprintln!("{label}: job {t_job:?}, worker {t_worker:?}, UI thread {t_ui:?}");
     };
+    // Resident memory in MB (Linux only; 0 elsewhere).
+    let rss = || {
+        std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|s| {
+                s.lines()
+                    .find(|l| l.starts_with("VmRSS:"))
+                    .and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
+            })
+            .map_or(0, |kb| kb / 1024)
+    };
+    let before = rss();
     round("cold (scan)");
+    eprintln!("memory: {before} MB before, {} MB with {n} files loaded", rss());
     round("warm, Rename mode");
     let t = Instant::now();
     ui.invoke_filter_changed(1);
@@ -847,6 +873,14 @@ fn sentence_controls_edit_the_step() {
     }
     let text = recipe::save("", &app.ctx.st.borrow().recipe).unwrap();
     assert!(text.contains("start = 125"), "every key reaches the field: {text}");
+
+    // Undo reaches the field that was typed in: it shows the old value again.
+    assert_eq!(field(&ui, "Start at", "TextField").accessible_value().as_deref(), Some("125"));
+    ui.invoke_undo_edit();
+    // The field catches up when the UI next processes its changes.
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(20));
+    assert_eq!(field(&ui, "Start at", "TextField").accessible_value().as_deref(), Some("1"));
+    ui.invoke_redo_edit();
 
     // The rest is one click away.
     assert!(ElementHandle::find_by_accessible_label(&ui, "Count up by").next().is_none());
@@ -964,8 +998,24 @@ fn problems_offer_fixes_that_work_and_undo() {
     assert_eq!(fixes, ["suffix", "exclude"]);
     assert!(!ui.get_can_rename());
 
-    // The panel opens from the list and its first fix solves the group.
+    // The panel opens from the list. Leaving files out needs no trial; the
+    // other fix is tried on a copy and solves all three without new problems.
     problems.set_open(true);
+    problems.invoke_opened();
+    let offer = |i: usize| groups()[0].fixes.row_data(i).unwrap();
+    assert_eq!((offer(1).solved, offer(1).fresh), (3, 0));
+    {
+        let job = app.ctx.trial_job(&crate::fixes::Fix::Suffix, 1).expect("a trial job");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let w = Worker::spawn(move |p| {
+            let _ = tx.send(p);
+        });
+        w.submit(job);
+        let trial = rx.recv_timeout(Duration::from_secs(10)).expect("trial preview");
+        let now = app.ctx.model.latest().unwrap();
+        let files: Vec<PathBuf> = now.plan.rows.iter().map(|r| r.source.clone()).collect();
+        assert_eq!(trials::tally(&files, &now, &trial), (3, 0));
+    }
     let button =
         i_slint_backend_testing::ElementHandle::find_by_accessible_label(&ui, "Add (2), (3), … to the clashing names")
             .next()
@@ -987,4 +1037,185 @@ fn problems_offer_fixes_that_work_and_undo() {
     preview_now(&app);
     assert!(groups().is_empty());
     assert_eq!(app.ctx.st.borrow().excluded.len(), 3);
+}
+
+/// A new name can be typed by hand: it wins over the recipe, is checked like
+/// any name, survives recipe changes, and can be reset or undone.
+#[test]
+fn names_can_be_typed_by_hand() {
+    let (dir, ui, app) = setup();
+    let root = dir.path().join("in");
+    std::fs::create_dir_all(&root).unwrap();
+    for n in ["a.txt", "b.txt"] {
+        std::fs::write(root.join(n), b"x").unwrap();
+    }
+    {
+        let mut st = app.ctx.st.borrow_mut();
+        st.inputs.paths = vec![root];
+        st.rescan = true;
+    }
+    ui.invoke_add_step("case".into());
+    ui.invoke_field_chosen("mode".into(), 3); // UPPER
+    preview_now(&app);
+    let rows =
+        |ui: &AppWindow| ui.get_rows().iter().map(|r| (r.target.to_string(), r.manual, r.status)).collect::<Vec<_>>();
+    assert_eq!(rows(&ui)[0].0, "A.txt");
+
+    let names = ui.global::<Names>();
+    names.invoke_typed(0, "  special one.txt ".into());
+    preview_now(&app);
+    assert_eq!(rows(&ui)[0], ("special one.txt".to_owned(), true, 1));
+    assert_eq!(rows(&ui)[1], ("B.txt".to_owned(), false, 1), "other files follow the recipe");
+
+    // It stays when the recipe changes, and is still checked.
+    ui.invoke_field_chosen("mode".into(), 2);
+    preview_now(&app);
+    assert_eq!(rows(&ui)[0].0, "special one.txt");
+    names.invoke_typed(0, "b.txt".into());
+    preview_now(&app);
+    assert_eq!(rows(&ui)[0].2, 2, "a hand-made name that clashes is a problem");
+
+    ui.invoke_undo_edit();
+    preview_now(&app);
+    assert_eq!(rows(&ui)[0].0, "special one.txt");
+    names.invoke_reset(0);
+    preview_now(&app);
+    // Back to the recipe (lower case now), which leaves this name as it is.
+    assert_eq!(rows(&ui)[0], ("a.txt".to_owned(), false, 0));
+    assert!(app.ctx.st.borrow().workspace().manual.is_empty());
+}
+
+/// Double-clicking a row opens a field in place; Enter applies what was typed.
+#[test]
+fn a_double_click_edits_a_name_in_place() {
+    use i_slint_backend_testing::ElementHandle;
+    let (dir, ui, app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    ui.show().unwrap();
+    let root = dir.path().join("in");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a.txt"), b"x").unwrap();
+    {
+        let mut st = app.ctx.st.borrow_mut();
+        st.inputs.paths = vec![root];
+        st.rescan = true;
+    }
+    ui.invoke_add_step("case".into());
+    ui.invoke_field_chosen("mode".into(), 3);
+    preview_now(&app);
+    let label = "New name, typed by hand";
+    assert!(ElementHandle::find_by_accessible_label(&ui, label).next().is_none());
+    let name = ElementHandle::find_by_accessible_label(&ui, "a.txt").next().expect("the row shows the file");
+    press_release(&ui, center(&name));
+    // Selecting rebuilds the row, so the second press finds it anew.
+    let name = ElementHandle::find_by_accessible_label(&ui, "a.txt").next().expect("row again");
+    press_release(&ui, center(&name));
+    assert!(ElementHandle::find_by_accessible_label(&ui, label).next().is_some(), "the field opens in the row");
+    // The name is selected, so typing replaces it.
+    for ch in "new.txt".chars() {
+        key(&ui, &ch.to_string());
+    }
+    key(&ui, &SharedString::from(slint::platform::Key::Return));
+    assert_eq!(app.ctx.st.borrow().manual.values().next().map(String::as_str), Some("new.txt"));
+    assert!(ElementHandle::find_by_accessible_label(&ui, label).next().is_none(), "Enter closes the field");
+}
+
+/// The "…" on a step card opens its actions, also for a recipe that came
+/// from a built-in starter; Duplicate clones the step, and so does Ctrl+D.
+#[test]
+fn step_actions_open_from_the_card_and_clone_steps() {
+    use i_slint_backend_testing::ElementHandle;
+    let (_dir, ui, _app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    ui.show().unwrap();
+    ui.invoke_library_selected(0);
+    let before = ui.get_steps().row_count();
+    assert!(before >= 1);
+    let actions = ElementHandle::find_by_accessible_label(&ui, "Step actions").next().expect("the … button");
+    press_release(&ui, center(&actions));
+    let duplicate =
+        ElementHandle::find_by_accessible_label(&ui, "Duplicate   Ctrl+D").next().expect("the menu is open");
+    duplicate.mock_single_click(slint::platform::PointerEventButton::Left);
+    assert_eq!(ui.get_steps().row_count(), before + 1);
+    let kinds: Vec<String> = ui.get_steps().iter().map(|s| s.kind.to_string()).collect();
+    assert_eq!(kinds[0], kinds[1], "the clone sits next to its original");
+
+    ui.invoke_select_step(0);
+    ui.invoke_duplicate_step(ui.get_selected_step());
+    assert_eq!(ui.get_steps().row_count(), before + 2);
+}
+
+/// The switch on a step card turns the step off and on by mouse, and
+/// follows changes made elsewhere (the menu, undo).
+#[test]
+fn step_switches_work_by_mouse_and_follow_the_recipe() {
+    use i_slint_backend_testing::ElementHandle;
+    let (_dir, ui, _app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    ui.show().unwrap();
+    ui.invoke_library_selected(0);
+    let enabled = |ui: &AppWindow| ui.get_steps().row_data(0).unwrap().enabled;
+    let switch = |ui: &AppWindow| {
+        ElementHandle::find_by_element_type_name(ui, "Toggle")
+            .find(|t| t.absolute_position().x > 900.0 && t.absolute_position().y > 150.0)
+            .expect("the step's switch")
+    };
+    let shown = |ui: &AppWindow| switch(ui).accessible_checked();
+    assert!(enabled(&ui));
+    press_release(&ui, center(&switch(&ui)));
+    assert!(!enabled(&ui), "one click turns the step off");
+    assert_eq!(shown(&ui), Some(false));
+    press_release(&ui, center(&switch(&ui)));
+    assert!(enabled(&ui), "and one more turns it on");
+    // Changed from elsewhere: the switch shows it.
+    ui.invoke_toggle_step(0, false);
+    assert_eq!(shown(&ui), Some(false), "the switch follows the recipe");
+    ui.invoke_undo_edit();
+    assert!(enabled(&ui));
+    assert_eq!(shown(&ui), Some(true));
+}
+
+/// The details panel lists what a file really has; a click on a value puts
+/// it into the name: into the selected template, or as a new step.
+#[test]
+fn file_details_list_values_and_add_them_to_the_name() {
+    use i_slint_backend_testing::ElementHandle;
+    let (dir, ui, app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    ui.show().unwrap();
+    let root = dir.path().join("Trip");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a.txt"), b"hello").unwrap();
+    {
+        let mut st = app.ctx.st.borrow_mut();
+        st.inputs.paths = vec![root];
+        st.rescan = true;
+    }
+    preview_now(&app);
+    ui.invoke_row_pressed(0, false, false);
+    let details = ui.global::<crate::Details>();
+    assert_eq!(details.get_file(), "a.txt");
+    let values: Vec<(String, String)> =
+        details.get_values().iter().map(|v| (v.name.to_string(), v.value.to_string())).collect();
+    assert!(values.contains(&("parent".to_owned(), "Trip".to_owned())), "{values:?}");
+    assert!(values.iter().all(|(_, v)| !v.is_empty()), "only values the file has");
+    assert!(!values.iter().any(|(n, _)| n.starts_with("audio.")), "a text file has no tags");
+
+    // No step yet: the value becomes a new step.
+    details.set_open(true);
+    let parent = ElementHandle::find_by_accessible_label(&ui, "Folder")
+        .find(|e| e.accessible_value().as_deref() == Some("Trip"))
+        .expect("the value is listed");
+    parent.mock_single_click(slint::platform::PointerEventButton::Left);
+    assert!(!details.get_open());
+    let text = recipe::save("", &app.ctx.st.borrow().recipe).unwrap();
+    assert!(text.contains("type = \"insert\"") && text.contains("text = \" {parent}\""), "{text}");
+    preview_now(&app);
+    assert_eq!(ui.get_rows().row_data(0).unwrap().target, "a Trip.txt");
+
+    // A template is selected: the value goes into it; dates get a format.
+    details.invoke_use("modified".into());
+    let text = recipe::save("", &app.ctx.st.borrow().recipe).unwrap();
+    assert!(text.contains("text = \" {parent}{modified:%Y-%m-%d}\""), "{text}");
+    assert_eq!(ui.get_steps().row_count(), 1);
 }

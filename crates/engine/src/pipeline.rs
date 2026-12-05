@@ -167,6 +167,48 @@ fn step_problem(e: StepError, step: usize) -> Vec<Problem> {
     }]
 }
 
+/// The metadata values (tags, camera data, dates from the content) the
+/// recipe's steps mention, in the order of the token table.
+pub fn used_meta_tokens(recipe: &Recipe) -> Vec<&'static str> {
+    let mut text = crate::recipe::save("", recipe).unwrap_or_default();
+    for step in &recipe.steps {
+        // "Add file info" names a field; the table says which values it reads.
+        if let StepConfig::Info(info) = step
+            && let Some((_, source)) = crate::steps::INFO_FIELDS.iter().find(|(k, _)| *k == info.field)
+        {
+            text.push('\n');
+            text.push_str(source);
+        }
+    }
+    let part_of_name = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '.';
+    crate::tokens::TOKENS
+        .iter()
+        .filter(|t| t.family != crate::metadata::Family::File)
+        .map(|t| t.name)
+        .filter(|name| {
+            text.match_indices(name).any(|(at, _)| {
+                !text[..at].chars().next_back().is_some_and(part_of_name)
+                    && !text[at + name.len()..].chars().next().is_some_and(part_of_name)
+            })
+        })
+        .collect()
+}
+
+/// For each of `tokens`: how many of `items` have a value. Reads only what
+/// the metadata source already holds or can provide.
+pub fn coverage(items: &[Item], batch: &Batch, tokens: &[&str]) -> Vec<usize> {
+    let mut have = vec![0; tokens.len()];
+    for item in items {
+        let t = batch.tokens(item);
+        for (n, name) in tokens.iter().enumerate() {
+            if !t.resolve(name, None, &batch.tz).is_missing() {
+                have[n] += 1;
+            }
+        }
+    }
+    have
+}
+
 /// What happened to one step, for the trace.
 enum Seen<'a> {
     Done(&'a NameParts),
@@ -714,6 +756,39 @@ mod tests {
             targets_at(&r, &["a.mkv", "b.mkv", "c.mkv"]),
             ["One Piece (0929) - S21E038.mkv", "One Piece (0930) - S21E039.mkv", "One Piece (0931) - S21E040.mkv"]
         );
+    }
+
+    /// Pieces taken out of a name are values for the steps after it.
+    #[test]
+    fn extracted_parts_feed_later_steps() {
+        let r = format!(
+            "{HEAD}[[step]]\ntype = \"extract\"\nwhat = \"episode\"\n\
+             [[step]]\ntype = \"set\"\ntext = \"Show - S{{part.season:02}}E{{part.episode:03}}\"\n"
+        );
+        assert_eq!(
+            targets_at(&r, &["show.s1e2.720p.mkv", "Show 2x15 final.mkv"]),
+            ["Show - S01E002.mkv", "Show - S02E015.mkv"]
+        );
+        // A name without the piece: the step that needs it says so.
+        assert!(targets_at(&r, &["trailer.mkv"])[0].contains("MissingValue { token: \"part.season\""));
+        // Unknown tokens are still caught; part names are free.
+        let bad = format!("{HEAD}[[step]]\ntype = \"set\"\ntext = \"{{prat.x}}\"\n");
+        assert!(!parse(&bad).unwrap().runnable());
+    }
+
+    #[test]
+    fn used_tokens_and_their_coverage() {
+        let r = format!(
+            "{HEAD}[[step]]\ntype = \"info\"\nfield = \"albumartist\"\n\
+             [[step]]\ntype = \"template\"\npattern = \"{{best.date:%Y}} {{stem}} {{audio.title ?? 'x'}}\"\n"
+        );
+        let recipe = parse(&r).unwrap().recipe;
+        let used = used_meta_tokens(&recipe);
+        assert_eq!(used, ["audio.title", "audio.artist", "audio.albumartist", "best.date"]);
+        // No metadata source: no file has a tag.
+        let batch = Batch { tz: jiff::tz::TimeZone::UTC, ..Default::default() };
+        let have = coverage(&items_at(&["a.mp3", "b.mp3"]), &batch, &used);
+        assert_eq!(have[..3], [0, 0, 0]);
     }
 
     #[test]

@@ -5,6 +5,7 @@ mod clean;
 mod clear;
 mod date;
 mod extension;
+mod extract;
 mod folders;
 mod guided;
 mod info;
@@ -30,6 +31,7 @@ pub use clean::Clean;
 pub use clear::Clear;
 pub use date::AddDate;
 pub use extension::{ExtCase, Extension};
+pub use extract::{Extract, What};
 pub use folders::{FolderBy, Folders};
 pub use guided::{DateSource, Place, check_date_format, date_expr};
 pub use info::{INFO_FIELDS, IfMissing, Info};
@@ -154,6 +156,10 @@ struct StepLookup<'a> {
 
 impl Lookup for StepLookup<'_> {
     fn token(&self, name: &str) -> Value {
+        // Pieces an earlier "extract" step found in the name.
+        if let Some(part) = name.strip_prefix("part.") {
+            return self.parts.vars.iter().rev().find(|(k, _)| k == part).map_or(Value::Missing, |(_, v)| v.clone());
+        }
         self.ctx.tokens.resolve(name, Some(self.parts), &self.ctx.batch.tz)
     }
     fn param(&self, name: &str) -> Option<Value> {
@@ -283,6 +289,8 @@ fn check_refs(field: &str, refs: &[Reference], ctx: &CheckCtx<'_>, counters: boo
         }
         let at = r.span.start + 1;
         match &r.primary {
+            // {part.NAME} comes from an "extract" step; its names are free.
+            Primary::Token(name) if name.starts_with("part.") && name.len() > 5 => {}
             Primary::Token(name) if tokens::find(name).is_none() => {
                 let hint = suggest(name, tokens::TOKENS.iter().map(|t| t.name))
                     .map(|s| format!("; did you mean \"{s}\"?"))
@@ -359,6 +367,7 @@ pub enum StepConfig {
     Info(Info),
     Folders(Folders),
     PadNumbers(PadNumbers),
+    Extract(Extract),
     Swap(Swap),
     Shorten(Shorten),
     Set(SetName),
@@ -385,6 +394,7 @@ macro_rules! each_step {
             StepConfig::Info($s) => $e,
             StepConfig::Folders($s) => $e,
             StepConfig::PadNumbers($s) => $e,
+            StepConfig::Extract($s) => $e,
             StepConfig::Swap($s) => $e,
             StepConfig::Shorten($s) => $e,
             StepConfig::Set($s) => $e,

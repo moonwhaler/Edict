@@ -56,6 +56,13 @@ fn tag_file(path: &Path, tag_type: TagType) {
     tag.insert_text(ItemKey::AlbumArtist, "Miles Davis Sextet".into());
     tag.set_date(lofty::tag::items::Timestamp { year: 1959, month: Some(8), day: Some(17), ..Default::default() });
     tag.set_genre("Jazz".into());
+    tag.insert_text(ItemKey::Publisher, "Columbia".into());
+    tag.insert_text(ItemKey::CatalogNumber, "CL 1355".into());
+    tag.insert_text(ItemKey::IntegerBpm, "56".into());
+    tag.insert_text(ItemKey::InitialKey, "Dm".into());
+    tag.insert_text(ItemKey::OriginalReleaseDate, "1959-08-17".into());
+    tag.insert_text(ItemKey::FlagCompilation, "1".into());
+    tag.insert_text(ItemKey::MusicBrainzReleaseType, "album".into());
     f.insert_tag(tag);
     f.save_to_path(path, WriteOptions::default()).unwrap();
 }
@@ -237,6 +244,16 @@ fn audio_tags_from_wav() {
     assert_eq!(get(&r, "audio.samplerate"), Value::Int(44100));
     assert_eq!(get(&r, "audio.channels"), Value::Int(2));
     assert_eq!(get(&r, "audio.codec"), Value::Str("WAV".into()));
+    // The fuller set: label (stored as publisher), catalogue number, tempo, key.
+    assert_eq!(get(&r, "audio.label"), Value::Str("Columbia".into()));
+    assert_eq!(get(&r, "audio.catalog"), Value::Str("CL 1355".into()));
+    assert_eq!(get(&r, "audio.bpm"), Value::Int(56));
+    assert_eq!(get(&r, "audio.key"), Value::Str("Dm".into()));
+    assert_eq!(get(&r, "audio.originalyear"), Value::Int(1959));
+    assert_eq!(get(&r, "audio.compilation"), Value::Int(1));
+    assert_eq!(get(&r, "audio.releasetype"), Value::Str("album".into()));
+    assert_eq!(get(&r, "audio.bitdepth"), Value::Int(16));
+    assert!(get(&r, "audio.mood").is_missing(), "tags the file lacks stay missing");
     // Not an image: the image reader doesn't even open it.
     assert!(read_family(&p, Family::Image).is_none());
 }

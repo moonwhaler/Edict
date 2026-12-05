@@ -147,6 +147,13 @@ const FOLDERS: &[Spec] = &[
     f("missing_folder", Kind::Text),
     WHEN,
 ];
+const EXTRACT: &[Spec] = &[
+    c("what", &["episode", "date", "first_number", "last_number", "brackets", "before", "after", "pattern"]),
+    f("separator", Kind::Text),
+    f("pattern", Kind::Text),
+    f("remove", Kind::Switch),
+    WHEN,
+];
 const PAD_NUMBERS: &[Spec] = &[f("digits", Kind::Number), c("which", &["all", "first", "last"]), WHEN];
 const SWAP: &[Spec] = &[f("separator", Kind::Text), c("at", &["first", "last"]), WHEN];
 const SHORTEN: &[Spec] = &[f("max", Kind::Number), f("at_word", Kind::Switch), f("ellipsis", Kind::Switch), WHEN];
@@ -161,6 +168,7 @@ pub const LIBRARY: &[(&str, &str)] = &[
     ("text", "swap"),
     ("text", "shorten"),
     ("text", "set"),
+    ("text", "extract"),
     ("numbers", "number"),
     ("numbers", "date"),
     ("numbers", "pad_numbers"),
@@ -189,6 +197,7 @@ pub fn specs(kind: &str) -> &'static [Spec] {
         "info" => INFO,
         "folders" => FOLDERS,
         "pad_numbers" => PAD_NUMBERS,
+        "extract" => EXTRACT,
         "swap" => SWAP,
         "shorten" => SHORTEN,
         "set" => SET,
@@ -209,6 +218,7 @@ const LIBRARY_KEYWORDS: &[(&str, &str)] = &[
     ("number", "counter count sequence index serial numbering enumerate"),
     ("date", "time day month year timestamp exif taken modified created"),
     ("pad_numbers", "zero leading zeros sort digits padding"),
+    ("extract", "take apart split parse season episode s01e02 date number brackets pattern regex part"),
     ("info", "tag tags metadata artist album title track camera lens exif"),
     ("folders", "folder directory move sort organise organize subfolder year month"),
     ("clean", "tidy brackets underscores dots"),
@@ -258,6 +268,7 @@ pub fn kind_of(step: &StepConfig) -> &'static str {
         StepConfig::Info(_) => "info",
         StepConfig::Folders(_) => "folders",
         StepConfig::PadNumbers(_) => "pad_numbers",
+        StepConfig::Extract(_) => "extract",
         StepConfig::Swap(_) => "swap",
         StepConfig::Shorten(_) => "shorten",
         StepConfig::Set(_) => "set",
@@ -536,6 +547,8 @@ fn hidden_field(kind: &str, key: &str, t: &toml::Table) -> bool {
         ("date", "custom_format") => DATE_FORMATS.contains(&s("format", "%Y-%m-%d").as_str()),
         ("date", "fallback") => s("source", "taken") == "modified",
         ("info", "missing_text") => s("if_missing", "problem") != "text",
+        ("extract", "separator") => !matches!(s("what", "episode").as_str(), "before" | "after"),
+        ("extract", "pattern") => s("what", "episode") != "pattern",
         ("folders", "source" | "fallback") => {
             !matches!(
                 s("by", "year_slash_day").as_str(),
@@ -677,6 +690,7 @@ pub fn new_step(kind: &str) -> Option<StepConfig> {
         "info" => "field = \"artist\"\nposition = \"end\"",
         "folders" => "by = \"year_slash_day\"",
         "pad_numbers" => "digits = 2",
+        "extract" => "what = \"episode\"",
         "swap" => "separator = \" - \"",
         "shorten" => "max = 64",
         "set" => "text = \"\"",
@@ -823,6 +837,20 @@ fn summary_with(step: &StepConfig, label: &dyn Fn(&str) -> String, keyed: &dyn F
         StepConfig::Info(s) => format!("+ {}", keyed("field", &s.field)),
         StepConfig::Folders(s) => keyed("by", &toml_name(&s.by)),
         StepConfig::PadNumbers(s) => format!("1 → {:0w$}", 1, w = s.digits.min(12)),
+        StepConfig::Extract(s) => {
+            use edict_engine::steps::What;
+            let (id, parts) = match s.what {
+                What::Episode => ("episode", "{part.season} {part.episode}"),
+                What::Date => ("date", "{part.date} {part.year}"),
+                What::FirstNumber => ("first_number", "{part.number}"),
+                What::LastNumber => ("last_number", "{part.number}"),
+                What::Brackets => ("brackets", "{part.text}"),
+                What::Before => ("before", "{part.text}"),
+                What::After => ("after", "{part.text}"),
+                What::Pattern => ("pattern", "{part.…}"),
+            };
+            format!("{} → {parts}", keyed("what", id))
+        }
         StepConfig::Swap(s) => format!("A{0}B → B{0}A", s.separator),
         StepConfig::Shorten(s) => format!("≤ {}", s.max),
         StepConfig::Set(s) => format!("“{}”", s.text),

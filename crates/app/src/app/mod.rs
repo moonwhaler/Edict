@@ -1,5 +1,6 @@
 //! Wires the UI to state, the preview worker and the rename thread.
 
+mod trials;
 mod undo;
 mod view;
 mod wire_files;
@@ -31,8 +32,9 @@ use crate::recipe_edit::{self, Edit};
 use crate::runner::{self, Choice, Event, Work};
 use crate::worker::{Inputs, Job, Worker};
 use crate::{
-    AppWindow, CompanionRow, DiffPart, Field, FixOffer, FlowRow, GoalCard, Goals, HistoryRow, LibraryItem, ParamField,
-    PinRow, ProblemGroup, Problems, SentencePart, Span, StepCard, StepForm, Strings, Theme, TokenChip, Util,
+    AppWindow, CompanionRow, DiffPart, Field, FixOffer, FlowRow, GoalCard, Goals, HistoryRow, LibraryItem, Names,
+    ParamField, PinRow, ProblemGroup, Problems, SentencePart, Span, StepCard, StepForm, Strings, Theme, TokenChip,
+    Util,
 };
 #[cfg(test)]
 use view::*;
@@ -62,6 +64,8 @@ struct State {
     inputs: Inputs,
     excluded: HashSet<PathBuf>,
     removed: HashSet<PathBuf>,
+    /// New names typed by hand, by file. Kept with the session, not the recipe.
+    manual: HashMap<PathBuf, String>,
     /// The "starters that fit these files" strip was closed.
     goals_dismissed: bool,
     recipe: Recipe,
@@ -94,6 +98,7 @@ struct State {
     from_text: bool,
     /// Undo and redo for edits.
     history: undo::History,
+    trials: trials::Trials,
     /// The groups the Problems panel shows: their files and their fixes.
     problem_groups: Vec<(Vec<PathBuf>, Vec<crate::fixes::Fix>)>,
 }
@@ -107,6 +112,7 @@ impl State {
         Workspace {
             inputs: self.inputs.clone(),
             excluded: self.excluded.iter().cloned().collect(),
+            manual: self.manual.iter().map(|(p, n)| (p.clone(), n.clone())).collect(),
             recipe_text: recipe::save("", &self.recipe).unwrap_or_default(),
             recipe_source: self.source.clone(),
             recipe_original: self.original.clone(),
@@ -163,6 +169,8 @@ struct Ctx {
     st: Shared,
     model: Rc<PreviewModel>,
     worker: Rc<Worker>,
+    /// A second worker that only tries fixes ("solves N").
+    trials: Rc<Worker>,
     debounce: Rc<Timer>,
     save_timer: Rc<Timer>,
     toast_timer: Rc<Timer>,
@@ -176,6 +184,7 @@ impl Clone for Ctx {
             st: self.st.clone(),
             model: self.model.clone(),
             worker: self.worker.clone(),
+            trials: self.trials.clone(),
             debounce: self.debounce.clone(),
             save_timer: self.save_timer.clone(),
             toast_timer: self.toast_timer.clone(),
@@ -218,6 +227,7 @@ impl Ctx {
             policy: policy(st.settings.policy),
             rules: if st.settings.portable { NameRules::Portable } else { NameRules::CurrentOs },
             excluded: Arc::new(st.excluded.clone()),
+            manual: Arc::new(st.manual.clone()),
             removed: Arc::new(st.removed.clone()),
             rescan: st.rescan,
             focus,
@@ -417,7 +427,11 @@ impl Ctx {
             let Ok(loaded) = e.loaded else { return };
             st.recipe = loaded.recipe;
             st.wb.stop_at = None;
-            st.source = Some(e.id.clone());
+            // A built-in starter opens as an unsaved copy that can be edited at
+            // once; a recipe file stays tied to its file.
+            let starter = e.id.starts_with("starter:");
+            st.source = (!starter).then(|| e.id.clone());
+            // The text is kept so the starter's comments survive a save.
             st.original = Some(e.text.clone());
             st.dirty = false;
             st.selected_step = -1;
@@ -497,6 +511,8 @@ impl Ctx {
                     // Paths the app holds follow the renames.
                     st.inputs.paths = st.inputs.paths.iter().map(|p| follow(p, &o.moves)).collect();
                     st.excluded = st.excluded.iter().map(|p| follow(p, &o.moves)).collect();
+                    // A hand-made name has done its job once its file is renamed.
+                    st.manual.retain(|p, _| !o.moves.iter().any(|(from, _)| from == p));
                     st.removed = st.removed.iter().map(|p| follow(p, &o.moves)).collect();
                     if o.kind == RunKind::Run && o.done > 0 && o.status != EndStatus::RolledBack {
                         st.last_run = Some(o.run_id.clone());
@@ -621,6 +637,7 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         settings,
         inputs,
         excluded: ws.excluded.into_iter().collect(),
+        manual: ws.manual.into_iter().collect(),
         removed: HashSet::new(),
         goals_dismissed: false,
         recipe,
@@ -647,6 +664,7 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         from_text: false,
         history: undo::History::default(),
         problem_groups: Vec::new(),
+        trials: trials::Trials::default(),
     }));
 
     let model = Rc::new(PreviewModel::default());
@@ -686,6 +704,19 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         st: st.clone(),
         model: model.clone(),
         worker,
+        trials: Rc::new(Worker::spawn_with_progress(
+            move |p| {
+                let _ = slint::invoke_from_event_loop(move || {
+                    TRIAL_SINK.with(|sink| {
+                        if let Some(f) = sink.borrow().as_ref() {
+                            f(p);
+                        }
+                    });
+                });
+            },
+            |_| {},
+            |_| {},
+        )),
         debounce: Rc::new(Timer::default()),
         save_timer: Rc::new(Timer::default()),
         toast_timer: Rc::new(Timer::default()),
@@ -868,6 +899,10 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         });
     }
     wire(ui, &ctx);
+    {
+        let c = ctx.clone();
+        TRIAL_SINK.with(|sink| *sink.borrow_mut() = Some(Box::new(move |p: crate::worker::Preview| c.on_trial(p))));
+    }
     ctx.reset_history();
     Ok(App {
         _timers: Vec::new(),
@@ -881,6 +916,7 @@ type Sink<T> = RefCell<Option<Box<dyn Fn(T)>>>;
 thread_local! {
     // UI-thread receivers for results posted from worker threads (Rc state is not Send).
     static PREVIEW_SINK: Sink<crate::worker::Preview> = const { RefCell::new(None) };
+    static TRIAL_SINK: Sink<crate::worker::Preview> = const { RefCell::new(None) };
     static RUN_SINK: Sink<Event> = const { RefCell::new(None) };
     static PROGRESS_SINK: Sink<crate::worker::Progress> = const { RefCell::new(None) };
     static TRACE_SINK: Sink<crate::worker::TraceResult> = const { RefCell::new(None) };
@@ -915,6 +951,33 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
     wire_recipe::wire_recipe(ui, ctx);
     wire_inspect::wire_inspect(ui, ctx);
     wire_problems::wire_problems(ui, ctx);
+    {
+        // Names typed by hand in the list.
+        let names = ui.global::<Names>();
+        let c = ctx.clone();
+        names.on_typed(move |row, text| {
+            let Some(path) = c.model.source(row.max(0) as usize) else { return };
+            let name = text.trim().to_owned();
+            {
+                let mut st = c.st.borrow_mut();
+                if name.is_empty() {
+                    st.manual.remove(&path);
+                } else {
+                    st.manual.insert(path, name);
+                }
+            }
+            c.checkpoint();
+            c.changed(false);
+        });
+        let c = ctx.clone();
+        names.on_reset(move |row| {
+            let Some(path) = c.model.source(row.max(0) as usize) else { return };
+            if c.st.borrow_mut().manual.remove(&path).is_some() {
+                c.checkpoint();
+                c.changed(false);
+            }
+        });
+    }
     wire_run::wire_run(ui, ctx);
 }
 

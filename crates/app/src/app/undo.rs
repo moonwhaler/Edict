@@ -22,6 +22,7 @@ pub(super) struct Snapshot {
     // Shared between snapshots: these sets can hold every loaded file.
     excluded: Arc<HashSet<PathBuf>>,
     removed: Arc<HashSet<PathBuf>>,
+    manual: HashMap<PathBuf, String>,
     policy: i32,
     portable: bool,
 }
@@ -65,6 +66,7 @@ impl Ctx {
             selected_step: st.selected_step,
             excluded: shared(&st.excluded, base.map(|b| &b.excluded)),
             removed: shared(&st.removed, base.map(|b| &b.removed)),
+            manual: st.manual.clone(),
             policy: st.settings.policy,
             portable: st.settings.portable,
         }
@@ -128,6 +130,7 @@ impl Ctx {
             st.selected_step = if s.selected_step < steps { s.selected_step } else { -1 };
             st.excluded = (*s.excluded).clone();
             st.removed = (*s.removed).clone();
+            st.manual = s.manual;
             st.settings.policy = s.policy;
             st.settings.portable = s.portable;
             // A partial preview or half-typed recipe text must not survive.

@@ -61,6 +61,22 @@ pub const TOKENS: &[TokenInfo] = &[
     m(Audio, "audio.genre", Str, "Genre tag.", "Jazz"),
     m(Audio, "audio.composer", Str, "Composer tag.", "Bill Evans"),
     m(Audio, "audio.comment", Str, "Comment tag.", "Remastered"),
+    m(Audio, "audio.label", Str, "Record label.", "Blue Note"),
+    m(Audio, "audio.catalog", Str, "Catalogue number of the release.", "BLP 1577"),
+    m(Audio, "audio.isrc", Str, "ISRC of the recording.", "USSM15900113"),
+    m(Audio, "audio.key", Str, "Musical key.", "Dm"),
+    m(Audio, "audio.mood", Str, "Mood tag.", "Calm"),
+    m(Audio, "audio.language", Str, "Language of the lyrics.", "eng"),
+    m(Audio, "audio.conductor", Str, "Conductor.", "Herbert von Karajan"),
+    m(Audio, "audio.work", Str, "The work a movement belongs to.", "Symphony No. 5"),
+    m(Audio, "audio.subtitle", Str, "Track subtitle or version.", "Live"),
+    m(Audio, "audio.releasetype", Str, "Release type: album, single, ep, compilation.", "album"),
+    m(Audio, "audio.mb.recording", Str, "MusicBrainz recording id.", "b9ad642e-b012-41c7-b72a-42cf4911f9ff"),
+    m(Audio, "audio.mb.release", Str, "MusicBrainz release id.", "d6e0c8f8-0f1c-4d7c-9a7e-3b0d4c1d4c5a"),
+    m(Audio, "audio.bpm", Int, "Tempo in beats per minute.", "128"),
+    m(Audio, "audio.originalyear", Int, "Year of the original release.", "1959"),
+    m(Audio, "audio.compilation", Int, "1 when the file is marked as part of a compilation; missing otherwise.", "1"),
+    m(Audio, "audio.bitdepth", Int, "Bits per sample (lossless formats).", "24"),
     m(Audio, "audio.duration", Int, "Length in seconds.", "337"),
     m(Audio, "audio.bitrate", Int, "Audio bitrate in kbit/s.", "320"),
     m(Audio, "audio.samplerate", Int, "Sample rate in Hz.", "44100"),
@@ -92,6 +108,14 @@ pub const TOKENS: &[TokenInfo] = &[
         "First of exif.date, video.date, audio.date. No file-time fallback.",
         "2024-07-14",
     ),
+    m(
+        Media,
+        "best.date",
+        DateTime,
+        "The best date there is: media.date, else the file's modification time. Never missing.",
+        "2024-07-14",
+    ),
+    m(Media, "best.artist", Str, "audio.albumartist, else audio.artist.", "Miles Davis"),
     m(Media, "media.width", Int, "First of exif.width, video.width.", "6000"),
     m(Media, "media.height", Int, "First of exif.height, video.height.", "4000"),
     m(Hash(HashAlg::Crc32), "hash.crc32", Str, "CRC-32 of the content, 8 hex digits.", "3610a686"),
@@ -182,18 +206,22 @@ impl<'a> ItemTokens<'a> {
             match info.family {
                 Family::File => {}
                 Media => {
-                    let field = name.trim_start_matches("media.");
-                    let sources: &[(Family, &str)] = match field {
-                        "date" => &[(Image, "exif.date"), (Video, "video.date"), (Audio, "audio.date")],
-                        "width" => &[(Image, "exif.width"), (Video, "video.width")],
-                        "height" => &[(Image, "exif.height"), (Video, "video.height")],
+                    let sources: &[(Family, &str)] = match name {
+                        "media.date" | "best.date" => {
+                            &[(Image, "exif.date"), (Video, "video.date"), (Audio, "audio.date")]
+                        }
+                        "media.width" => &[(Image, "exif.width"), (Video, "video.width")],
+                        "media.height" => &[(Image, "exif.height"), (Video, "video.height")],
+                        "best.artist" => &[(Audio, "audio.albumartist"), (Audio, "audio.artist")],
                         _ => &[],
                     };
-                    return sources
-                        .iter()
-                        .map(|(f, n)| self.meta_value(*f, n, tz))
-                        .find(|v| !v.is_missing())
-                        .unwrap_or(Value::Missing);
+                    let found = sources.iter().map(|(f, n)| self.meta_value(*f, n, tz)).find(|v| !v.is_missing());
+                    return match found {
+                        Some(v) => v,
+                        // The one value every file has.
+                        None if name == "best.date" => self.resolve("modified", current, tz),
+                        None => Value::Missing,
+                    };
                 }
                 f => return self.meta_value(f, name, tz),
             }

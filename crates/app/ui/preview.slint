@@ -2,7 +2,8 @@ import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 import { Problems } from "problems.slint";
-import { Button, Chip } from "components.slint";
+import { Details } from "inspector.slint";
+import { Button, Chip, TextField } from "components.slint";
 
 // status: 0 unchanged, 1 ok, 2 problem, 3 excluded
 export struct PreviewRow {
@@ -15,12 +16,21 @@ export struct PreviewRow {
     problem-count: int,
     selected: bool,
     adjusted: bool,
+    // The new name was typed by hand; target-name is its file name alone.
+    manual: bool,
+    target-name: string,
     // 0 alone, 1 primary of a companion group, 2 companion
     role: int,
 }
 
 // Changed, unchanged and excluded rows get a dot; a problem gets a filled
 // badge with "!", so it never depends on colour alone.
+// New names typed by hand: double-click a new name in the list.
+export global Names {
+    callback typed(int, string);
+    callback reset(int);
+}
+
 // Goals: built-in starters offered as cards in the empty window, and the
 // few that fit the files once some are loaded.
 export struct GoalCard { id: string, kind: string }
@@ -80,6 +90,12 @@ component StatusDot inherits Rectangle {
 
 export component PreviewPane inherits Rectangle {
     in property <[PreviewRow]> rows;
+    // The visible row whose new name is being typed, or -1.
+    property <int> editing: -1;
+    // A second press on the same row soon after the first is a double-click
+    // (the row itself is rebuilt when it gets selected, so it can't tell).
+    property <int> pressed-row: -1;
+    property <duration> pressed-at;
     in property <int> filter;
     in property <int> count-all;
     in property <int> count-changes;
@@ -124,7 +140,7 @@ export component PreviewPane inherits Rectangle {
             Chip { text: @tr("Changes"); count: root.count-changes; tone: Theme.ok; selected: root.filter == 1; clicked => { root.filter-changed(1); } }
             Chip { text: @tr("Problems"); count: root.count-problems; tone: Theme.danger; selected: root.filter == 2; clicked => { root.filter-changed(2); } }
             Chip { text: @tr("Unchanged"); count: root.count-unchanged; selected: root.filter == 3; clicked => { root.filter-changed(3); } }
-            if root.count-problems > 0: Button { text: @tr("Fix…"); compact: true; variant: 1; clicked => { Problems.open = true; } }
+            if root.count-problems > 0: Button { text: @tr("Fix…"); compact: true; variant: 1; clicked => { Problems.open = true; Problems.opened(); } }
             Rectangle { horizontal-stretch: 1; }
             if root.busy && root.progress-text == "": Text { text: @tr("Updating…"); color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
             if root.progress-text != "": Text { text: root.progress-text; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
@@ -185,6 +201,14 @@ export component PreviewPane inherits Rectangle {
                         rta := TouchArea {
                             pointer-event(e) => {
                                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                    if root.pressed-row == i && animation-tick() - root.pressed-at < 450ms && row.status != 3 && row.role != 2 && !e.modifiers.shift && !e.modifiers.control {
+                                        root.editing = i;
+                                        root.pressed-row = -1;
+                                        return;
+                                    }
+                                    root.pressed-row = i;
+                                    root.pressed-at = animation-tick();
+                                    if root.editing != i { root.editing = -1; }
                                     keys.focus();
                                     root.row-pressed(i, e.modifiers.shift, e.modifiers.control || e.modifiers.meta);
                                 }
@@ -211,7 +235,20 @@ export component PreviewPane inherits Rectangle {
                                 }
                             }
                             Text { text: row.status == 1 ? "→" : ""; width: 14px; color: Theme.text-faint; vertical-alignment: center; }
-                            Text {
+                            if root.editing == i: VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                TextField {
+                                    mono: true;
+                                    inline: true;
+                                    text: row.target-name != "" ? row.target-name : row.original;
+                                    accessible-label: @tr("New name, typed by hand");
+                                    init => { self.focus(); self.select-all(); }
+                                    accepted(t) => { root.editing = -1; Names.typed(i, t); }
+                                    cancelled => { root.editing = -1; }
+                                }
+                            }
+                            if root.editing != i: Text {
                                 horizontal-stretch: 1;
                                 text: row.status == 2
                                     ? Strings.problem(row.problem, row.problem-arg) + (row.problem-count > 1 ? "  (+" + (row.problem-count - 1) + ")" : "")
@@ -223,6 +260,35 @@ export component PreviewPane inherits Rectangle {
                                 font-weight: row.status == 1 ? 500 : 400;
                                 vertical-alignment: center;
                                 overflow: elide;
+                            }
+                            if row.manual && root.editing != i: Rectangle {
+                                width: mark.preferred-width + 10px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        height: 18px;
+                                        border-radius: 9px;
+                                        background: Theme.surface-3;
+                                        mark := Text { text: @tr("by hand"); font-size: 11px; color: Theme.text-muted; }
+                                    }
+                                }
+                            }
+                            if row.manual && root.editing != i: Rectangle {
+                                width: 22px;
+                                accessible-role: button;
+                                accessible-label: @tr("Use the recipe's name again");
+                                accessible-action-default => { Names.reset(i); }
+                                Image { width: 15px; height: 15px; source: @image-url("icons/rotate-ccw.svg"); colorize: mta.has-hover ? Theme.text : Theme.text-faint; }
+                                mta := TouchArea { mouse-cursor: pointer; clicked => { Names.reset(i); } }
+                            }
+                            Rectangle {
+                                width: 22px;
+                                opacity: rta.has-hover || dta.has-hover ? 1 : 0;
+                                accessible-role: button;
+                                accessible-label: @tr("File details");
+                                accessible-action-default => { root.row-pressed(i, false, false); Details.open = true; }
+                                Text { text: "ⓘ"; font-size: Theme.fs-md; color: dta.has-hover ? Theme.text : Theme.text-faint; }
+                                dta := TouchArea { mouse-cursor: pointer; clicked => { root.row-pressed(i, false, false); Details.open = true; } }
                             }
                             Rectangle {
                                 width: 22px;

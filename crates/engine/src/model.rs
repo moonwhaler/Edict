@@ -29,12 +29,25 @@ impl Item {
 }
 
 /// The editable form of a name: directories below the item root, stem, extension.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct NameParts {
     pub dir: Vec<String>,
     pub stem: String,
     pub ext: Option<String>,
+    /// Pieces an "extract" step took out of the name, for later steps to
+    /// use as `{part.NAME}`. Not part of the name itself.
+    pub vars: Vec<(String, crate::value::Value)>,
 }
+
+/// Two names are the same when they spell the same path, whatever was
+/// extracted along the way.
+impl PartialEq for NameParts {
+    fn eq(&self, other: &Self) -> bool {
+        self.dir == other.dir && self.stem == other.stem && self.ext == other.ext
+    }
+}
+
+impl Eq for NameParts {}
 
 /// Extensions made of two dot segments that are treated as one.
 const COMPOUND_EXTENSIONS: &[&str] = &["tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tar.lz", "tar.lzma"];
@@ -57,7 +70,7 @@ impl NameParts {
             }
         }
         let (stem, ext) = split_name(name, item.kind);
-        Ok(Self { dir, stem, ext })
+        Ok(Self { dir, stem, ext, vars: Vec::new() })
     }
 
     pub fn file_name(&self) -> String {

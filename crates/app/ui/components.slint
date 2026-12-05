@@ -83,6 +83,13 @@ export component TextField inherits Rectangle {
     out property <bool> focused: input.has-focus;
     callback edited(string);
     callback accepted(string);
+    // Esc was pressed in the field.
+    callback cancelled();
+    // The value this field edits. Typing detaches `text` from its binding,
+    // so a change made elsewhere (undo, a fix) arrives through this.
+    in property <string> bound;
+    changed bound => { if root.text != root.bound { root.text = root.bound; } }
+    public function select-all() { input.select-all(); }
     // Inside a sentence: lower, and sized by its user.
     in property <bool> inline;
     min-height: root.inline ? 26px : 32px;
@@ -93,6 +100,7 @@ export component TextField inherits Rectangle {
     clip: true;
     forward-focus: input;
     accessible-role: text-input;
+    accessible-value: root.text;
     accessible-placeholder-text: root.placeholder;
     animate border-color { duration: Theme.quick; }
     input := TextInput {
@@ -110,6 +118,10 @@ export component TextField inherits Rectangle {
         text <=> root.text;
         edited => { root.edited(self.text); }
         accepted => { root.accepted(self.text); }
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.cancelled(); return accept; }
+            return reject;
+        }
     }
     Text {
         visible: root.text == "";
@@ -122,8 +134,10 @@ export component TextField inherits Rectangle {
     }
 }
 
+// A switch. It keeps no state of its own: it shows `checked` and asks for
+// the opposite through `toggled`, so it can never disagree with its source.
 export component Toggle inherits Rectangle {
-    in-out property <bool> checked;
+    in property <bool> checked;
     in property <bool> enabled: true;
     in property <string> label;
     callback toggled(bool);
@@ -152,7 +166,7 @@ export component Toggle inherits Rectangle {
     TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => { root.checked = !root.checked; root.toggled(root.checked); }
+        clicked => { root.toggled(!root.checked); }
     }
     // Without this a FocusScope that doesn't have focus yet swallows the
     // first press (it takes focus instead), so clicks needed doing twice.
@@ -160,7 +174,7 @@ export component Toggle inherits Rectangle {
         enabled: root.enabled;
         focus-on-click: false;
         key-pressed(e) => {
-            if e.text == " " || e.text == Key.Return { root.checked = !root.checked; root.toggled(root.checked); return accept; }
+            if e.text == " " || e.text == Key.Return { root.toggled(!root.checked); return accept; }
             reject
         }
     }

@@ -157,6 +157,9 @@ pub struct Workspace {
     pub inputs: Inputs,
     #[serde(default)]
     pub excluded: Vec<PathBuf>,
+    /// New names typed by hand: (file, name).
+    #[serde(default)]
+    pub manual: Vec<(PathBuf, String)>,
     /// The recipe as edited (TOML), even if unsaved.
     #[serde(default)]
     pub recipe_text: String,

@@ -2,11 +2,16 @@
 
 use super::*;
 use crate::fixes::{self, Fix};
+use crate::recipe_edit::Edit;
 
 pub(super) fn wire_problems(ui: &AppWindow, ctx: &Ctx) {
     let problems = ui.global::<Problems>();
     let c = ctx.clone();
     problems.on_fix(move |group, fix| apply(&c, group.max(0) as usize, fix.max(0) as usize));
+    let c = ctx.clone();
+    ui.global::<crate::Details>().on_use(move |token| use_value(&c, &token));
+    let c = ctx.clone();
+    problems.on_opened(move || c.start_trials());
     let c = ctx.clone();
     problems.on_show(move |_| {
         c.model.set_filter(2);
@@ -14,6 +19,42 @@ pub(super) fn wire_problems(ui: &AppWindow, ctx: &Ctx) {
             ui.set_filter(2);
         }
     });
+}
+
+/// Puts a value picked in the details panel into the name: into the
+/// selected step's template when it has one, otherwise as a new step that
+/// appends it.
+pub(super) fn use_value(c: &Ctx, token: &str) {
+    let Some(ui) = c.ui() else { return };
+    let date = edict_engine::tokens::find(token).is_some_and(|t| t.kind == edict_engine::value::ValueKind::DateTime);
+    let written = if date { format!("{token}:%Y-%m-%d") } else { token.to_owned() };
+    {
+        let mut st = c.st.borrow_mut();
+        let selected = st.selected_step;
+        let template_key =
+            (selected >= 0).then(|| recipe_edit::fields(&st.recipe, selected as usize)).and_then(|fields| {
+                fields.into_iter().find(|f| f.kind == recipe_edit::Kind::Template && !f.hidden).map(|f| f.key)
+            });
+        let done = match template_key {
+            Some(key) => recipe_edit::insert_token(&mut st.recipe, selected as usize, key, &written).is_ok(),
+            None => match recipe_edit::new_step("insert") {
+                Some(step) => {
+                    st.recipe.steps.push(step);
+                    let i = st.recipe.steps.len() - 1;
+                    st.selected_step = i as i32;
+                    recipe_edit::apply(&mut st.recipe, i, "text", Edit::Text(format!(" {{{written}}}"))).is_ok()
+                }
+                None => false,
+            },
+        };
+        if !done {
+            return;
+        }
+    }
+    ui.global::<crate::Details>().set_open(false);
+    c.recipe_changed();
+    let label = ui.global::<Strings>().invoke_token_label(token.into());
+    c.toast_edit(ui.global::<Strings>().invoke_value_added(label));
 }
 
 fn apply(c: &Ctx, group: usize, fix: usize) {

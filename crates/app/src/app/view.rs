@@ -39,6 +39,7 @@ impl Ctx {
         let preview = self.model.latest();
         let mut shown = Vec::new();
         let mut kept = Vec::new();
+        let mut offers = Vec::new();
         for g in preview.as_ref().map(|p| resolve::groups(&p.plan)).unwrap_or_default() {
             let Some(p) = preview.as_ref() else { break };
             // Files left out of the rename have nothing to fix.
@@ -75,18 +76,47 @@ impl Ctx {
                 cause: cause.into(),
                 arg: arg.into(),
                 count: rows.len() as i32,
-                fixes: ModelRc::new(VecModel::from(
-                    fixes.iter().map(|f| FixOffer { id: f.id().into(), arg: SharedString::new() }).collect::<Vec<_>>(),
-                )),
+                fixes: {
+                    // Counts start unknown (-1); trials fill them in.
+                    let model = Rc::new(VecModel::from(
+                        fixes
+                            .iter()
+                            .map(|f| FixOffer { id: f.id().into(), arg: SharedString::new(), solved: -1, fresh: 0 })
+                            .collect::<Vec<_>>(),
+                    ));
+                    offers.push(model.clone());
+                    ModelRc::from(model)
+                },
             });
             kept.push((rows.iter().map(|&i| p.plan.rows[i].source.clone()).collect(), fixes));
         }
         st.problem_groups = kept;
+        st.trials.offers = offers;
+        drop(st);
         let problems = ui.global::<Problems>();
+        let notes: Vec<crate::CoverageNote> = preview
+            .as_ref()
+            .map(|p| {
+                p.coverage
+                    .iter()
+                    .map(|(token, have, total)| crate::CoverageNote {
+                        token: token.as_str().into(),
+                        have: *have as i32,
+                        total: *total as i32,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !notes.is_empty() || problems.get_notes().row_count() > 0 {
+            problems.set_notes(ModelRc::new(VecModel::from(notes)));
+        }
         if shown.is_empty() && problems.get_groups().row_count() == 0 {
             return;
         }
         problems.set_groups(ModelRc::new(VecModel::from(shown)));
+        if problems.get_open() {
+            self.start_trials();
+        }
     }
 
     /// Offers the starters that fit the loaded files while the recipe is
@@ -581,7 +611,24 @@ impl Ctx {
     /// Token chips from the selected row (or the first one).
     pub(super) fn refresh_tokens(&self) {
         let Some(ui) = self.ui() else { return };
-        let chips = self.focus_path().map(|p| token_chips(&p, &*self.worker.meta)).unwrap_or_default();
+        let focus = self.focus_path();
+        let chips = focus.as_ref().map(|p| token_chips(p, &*self.worker.meta)).unwrap_or_default();
+        // The details panel: the values this file really has.
+        let details = ui.global::<crate::Details>();
+        details.set_file(
+            focus
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+                .into(),
+        );
+        let values: Vec<crate::FileValue> = chips
+            .iter()
+            .filter(|c| !c.value.is_empty() && c.name != "n")
+            .map(|c| crate::FileValue { name: c.name.clone(), value: c.value.clone(), group: c.group.clone() })
+            .collect();
+        details.set_values(ModelRc::new(VecModel::from(values)));
         ui.set_tokens(ModelRc::new(VecModel::from(chips)));
     }
 }
