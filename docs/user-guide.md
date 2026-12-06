@@ -4,6 +4,8 @@ Edict renames many files at once. You describe *how* names should change, see ev
 
 Nothing on disk changes until you press **Rename**.
 
+To install Edict, see [Install](../README.md#install) in the README.
+
 ## The window
 
 - **Left: your files.** Each row shows the current name and the new name.
@@ -138,7 +140,7 @@ The **ⓘ** on a row opens *File details*: everything Edict knows about that fil
 
 City, region and country come from the picture if written there; otherwise from the nearest city to its GPS position. This works offline.
 
-**Best date** is the date taken when there is one, otherwise the file's own date. **Best artist** is the album artist, otherwise the artist.
+**Best date** is the date a photo was taken, a video recorded or a song released, whichever the file has; otherwise the date the file was last changed. **Best artist** is the album artist, otherwise the artist.
 
 ## Problems and fixes
 
@@ -176,23 +178,29 @@ The line under the recipe's name sums them up; click it to open them.
 | Key | Does |
 |---|---|
 | Ctrl+K | Command palette: every command, step, goal and saved recipe by name |
-| Ctrl+Z, Ctrl+Shift+Z | Undo and redo an edit (with none left: undo the last rename) |
+| Ctrl+Z, Ctrl+Shift+Z (or Ctrl+Y) | Undo and redo an edit (with none left: undo the last rename) |
 | Ctrl+Enter | Rename |
 | Ctrl+O | Add files |
+| Ctrl+V | Add the files whose paths are on the clipboard |
+| Ctrl+A | Select all files |
 | Ctrl+S, Ctrl+Shift+S | Save the recipe, save as |
 | Ctrl+D | Duplicate the selected step |
+| Alt+↑ / ↓ | Move the selected step up or down |
 | Ctrl+Alt+↑ / ↓ | More or less space in lists |
 | F2 | Type a name by hand for the selected file |
 | Enter, Shift+Enter | Open the selected file; show it in its folder |
 | X | Leave the selected files out, or put them back |
+| Del | Take the selected files off the list |
 | Esc | Clear the selection |
 | Double-click a file | Open it in Inspect |
 
 In Inspect: R random file, P pin, / search, S stop here, T recipe as text, ? all shortcuts.
 
+On macOS, use Cmd where this table says Ctrl.
+
 ## Settings
 
-Light or dark, how dense the lists are, the language (the system's, English or German), and how many past runs the history keeps.
+Light or dark, how dense the lists are, the language (the system's, English or German), and how many past runs the history keeps. **About** at the bottom shows the version.
 
 ## Safety
 

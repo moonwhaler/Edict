@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `tools/package-macos.sh` builds a universal macOS app and disk image on
+  a Mac, signed ad hoc or with a Developer ID.
+- README: logo, screenshots and install instructions per system.
+- User guide: missing keyboard shortcuts, the macOS Cmd key, a clearer
+  "best date".
+
 ## 1.0.0 (2026-12-06)
 
 First release.

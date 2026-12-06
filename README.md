@@ -18,10 +18,11 @@
 
 A batch rename utility for files and folders, with a desktop app and a
 command line: templates, numbering, live preview, saved recipes, and
-undo for every run. Music and photo libraries are first-class: tokens from
-audio tags, EXIF and video headers, content hashes, companion groups (RAW +
-JPG + XMP stay together), conditions, lookup tables, and moving or copying
-into a folder structure.
+undo for every run. Music and photo libraries are first-class: values from
+audio tags, photo data (EXIF, IPTC, XMP, offline place names), video and
+document properties, content hashes, companion groups (RAW + JPG + XMP stay
+together), conditions, lookup tables, and moving or copying into a folder
+structure.
 
 New here? Read the [user guide](docs/user-guide.md). Changes are listed in
 the [changelog](CHANGELOG.md).
@@ -29,9 +30,6 @@ the [changelog](CHANGELOG.md).
 | Inspect: one file, step by step | Problems, grouped by cause, with fixes |
 |---|---|
 | <img src="docs/screenshots/inspect.png" alt="Inspect mode: one photo traced through each step, with what every step changes"> | <img src="docs/screenshots/problems.png" alt="The Problems panel: two photos would get the same name, with three fixes offered"> |
-
-The screenshots come from `crates/app/src/app/shots.rs`
-(`EDICT_SHOTS=folder cargo test -p edict-app readme_shots -- --ignored`).
 
 ## Install
 
@@ -43,6 +41,10 @@ The screenshots come from `crates/app/src/app/shots.rs`
 | Windows 10 and 11 | `edict-VERSION-windows-x86_64.zip`: unpack anywhere and start `edict-app.exe` (unsigned, so SmartScreen asks once) |
 | macOS 10.15 or newer (Apple Silicon and Intel) | `Edict-VERSION-macos-universal.dmg`: drag Edict to Applications. Without a Developer ID signature macOS blocks the first start: open System Settings → Privacy & Security and click "Open Anyway" (or run `xattr -dr com.apple.quarantine /Applications/Edict.app`). The command-line tool is at `/Applications/Edict.app/Contents/MacOS/edict` |
 
+The [1.0.0 release](https://github.com/moonwhaler/Edict/releases/tag/v1.0.0)
+has the Linux tar.gz and the Windows zip; the AppImage and the macOS disk
+image are not built yet.
+
 Linux needs fontconfig, freetype, xkbcommon and wayland (or the X11
 libraries), which desktop systems have.
 
@@ -51,7 +53,7 @@ libraries), which desktop systems have.
 | Path | What |
 |---|---|
 | `crates/engine` | UI-free rename engine: templates, conditions, steps, recipes, companions, planner, journal, undo, recovery |
-| `crates/meta` | Metadata readers (audio tags, EXIF, video, hashes) with a cache and a parallel prefetch |
+| `crates/meta` | Metadata readers (audio tags, EXIF, IPTC, XMP, places, video, documents, hashes) with a cache and a parallel prefetch |
 | `crates/cli` | `edict` command-line tool |
 | `crates/app` | `edict-app` desktop app (Slint) |
 | `docs/` | user guide, recipe format and the generated template reference |
@@ -76,6 +78,9 @@ mingw-w64-gcc for Windows). They land in `dist/` with a `SHA256SUMS` file.
 The macOS disk image is built on a Mac with `tools/package-macos.sh`
 (rustup and the Xcode command line tools; its header explains signing and
 notarization).
+
+The README screenshots come from `crates/app/src/app/shots.rs`
+(`EDICT_SHOTS=folder cargo test -p edict-app readme_shots -- --ignored`).
 
 ## Safety model
 
