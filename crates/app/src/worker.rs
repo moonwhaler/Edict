@@ -531,7 +531,7 @@ mod tests {
         assert_eq!(p.plan.change_count(), 2);
 
         let mut j = job(dir.path(), r, 2);
-        let a = std::fs::canonicalize(dir.path()).unwrap().join("a_1.txt");
+        let a = edict_engine::scan::canonicalize(dir.path()).unwrap().join("a_1.txt");
         j.excluded = Arc::new(HashSet::from([a]));
         w.submit(j);
         let p = loop {

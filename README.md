@@ -7,9 +7,21 @@ audio tags, EXIF and video headers, content hashes, companion groups (RAW +
 JPG + XMP stay together), conditions, lookup tables, and moving or copying
 into a folder structure.
 
-> Status: in development. Not released yet.
+New here? Read the [user guide](docs/user-guide.md). Changes are listed in
+the [changelog](CHANGELOG.md).
 
-New here? Read the [user guide](docs/user-guide.md).
+## Install
+
+| System | Package |
+|---|---|
+| Linux (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 and later) | `edict-VERSION-linux-x86_64.tar.gz`: unpack, run `./install.sh` (installs to `~/.local`; `sudo ./install.sh /usr/local` for all users) |
+| Linux, one file | `Edict-VERSION-x86_64.AppImage`: make it executable and start it; `--install-desktop` adds it to the menu |
+| Arch Linux | `packaging/arch/PKGBUILD`: `makepkg -si` in that folder |
+| Windows 10 and 11 | `edict-VERSION-windows-x86_64.zip`: unpack anywhere and start `edict-app.exe` (unsigned, so SmartScreen asks once) |
+| macOS | build from source (below) |
+
+Linux needs fontconfig, freetype, xkbcommon and wayland (or the X11
+libraries), which desktop systems have.
 
 ## Layout
 
@@ -20,7 +32,8 @@ New here? Read the [user guide](docs/user-guide.md).
 | `crates/cli` | `edict` command-line tool |
 | `crates/app` | `edict-app` desktop app (Slint) |
 | `docs/` | user guide, recipe format and the generated template reference |
-| `spikes/` | throwaway M0 experiments and their results |
+| `packaging/` | Linux build container, install script, Arch PKGBUILD |
+| `tools/` | icon rendering, translation check, `package.sh` for the release packages |
 
 ## Building
 
@@ -33,6 +46,10 @@ cargo test --workspace
 cargo run -p edict-cli -- --help
 cargo run -p edict-app
 ```
+
+The release packages come from `tools/package.sh` (see its header for what
+each needs: podman for Linux, appimagetool, rustup's Windows target and
+mingw-w64-gcc for Windows). They land in `dist/` with a `SHA256SUMS` file.
 
 ## Safety model
 
@@ -62,6 +79,7 @@ GPL-3.0-or-later for the engine and the CLI. The desktop app links the
 Slint toolkit, which is available under GPL-3.0-only (or a proprietary
 licence), so the combined app binary is distributed under **GPL-3.0-only**.
 
-Bundled assets: Inter font (SIL Open Font License 1.1,
-`crates/app/ui/fonts/OFL.txt`) and Lucide icons (ISC,
-`crates/app/ui/icons/LICENSE.txt`).
+Bundled assets: IBM Plex Sans and IBM Plex Mono fonts (SIL Open Font License 1.1,
+`crates/app/ui/fonts/OFL.txt`), Lucide icons (ISC,
+`crates/app/ui/icons/LICENSE.txt`) and place names from GeoNames (CC BY 4.0,
+`crates/meta/data/places.tsv`).

@@ -1,0 +1,13 @@
+# Build environment for the Linux release binaries. Ubuntu 22.04 has glibc
+# 2.35, so what is built here also runs on older distributions than the
+# build host.
+FROM docker.io/library/ubuntu:22.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends ca-certificates curl gcc libc6-dev pkg-config \
+      libfontconfig1-dev libxkbcommon-dev libwayland-dev libudev-dev \
+ && rm -rf /var/lib/apt/lists/*
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+ARG RUST_VERSION
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+  | sh -s -- -y --no-modify-path --profile minimal --default-toolchain "$RUST_VERSION"

@@ -64,9 +64,31 @@ fn is_hidden(path: &Path, meta: Option<&std::fs::Metadata>) -> bool {
 fn resolve_input(input: &Path) -> std::io::Result<PathBuf> {
     let abs = std::path::absolute(input)?;
     match (abs.parent(), abs.components().next_back()) {
-        (Some(parent), Some(Component::Normal(name))) => Ok(std::fs::canonicalize(parent)?.join(name)),
-        _ => std::fs::canonicalize(&abs),
+        (Some(parent), Some(Component::Normal(name))) => Ok(canonicalize(parent)?.join(name)),
+        _ => canonicalize(&abs),
     }
+}
+
+/// `std::fs::canonicalize`, but on Windows without the `\\?\` prefix it adds:
+/// other programs (Explorer among them) and people don't expect it, and the
+/// standard library adds it back where a long path needs it. A path whose
+/// meaning depends on the prefix (a name ending in a dot or space) keeps it.
+pub fn canonicalize(path: &Path) -> std::io::Result<PathBuf> {
+    let path = std::fs::canonicalize(path)?;
+    #[cfg(windows)]
+    if let Some(s) = path.to_str() {
+        let plain = if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            Some(format!(r"\\{rest}"))
+        } else {
+            s.strip_prefix(r"\\?\").filter(|rest| rest.as_bytes().get(1) == Some(&b':')).map(str::to_owned)
+        };
+        if let Some(plain) = plain
+            && !plain.split('\\').any(|c| c.ends_with('.') || c.ends_with(' '))
+        {
+            return Ok(PathBuf::from(plain));
+        }
+    }
+    Ok(path)
 }
 
 fn kind_matches(kind: ItemKind, filter: KindFilter) -> bool {

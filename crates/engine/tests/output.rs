@@ -138,19 +138,23 @@ fn recipe_output_targets() {
     let params = l.recipe.param_values(&Default::default()).unwrap();
     let out = l.recipe.output_target(&params, None).unwrap();
     assert_eq!(out.action, Action::Copy);
-    assert_eq!(out.dest.as_deref(), Some(Path::new("/backup/photos")));
+    let dest = std::path::absolute("/backup/photos").unwrap();
+    assert_eq!(out.dest.as_ref(), Some(&dest));
     let batch = Batch { output: out, tz: jiff::tz::TimeZone::UTC, ..Default::default() };
     let items = vec![
         Item::new("/r/a.jpg".into(), "/r".into(), ItemKind::File),
         Item::new("/r/d".into(), "/r".into(), ItemKind::Dir),
     ];
     let c = edict_engine::evaluate(&items, &l.recipe, &batch).candidates;
-    assert_eq!(c[0].target.as_ref().unwrap(), Path::new("/backup/photos/jpg/a.jpg"));
+    assert_eq!(c[0].target.as_ref().unwrap(), &dest.join("jpg").join("a.jpg"));
     assert_eq!(c[0].action, Action::Copy);
     assert!(matches!(&c[1].target, Err(p) if p.contains(&Problem::CopyFolder)));
     // The CLI override wins; rename mode ignores a destination.
     let o = l.recipe.output_target(&params, Some((OutputMode::Move, "/elsewhere".into()))).unwrap();
-    assert_eq!((o.action, o.dest.as_deref()), (Action::MoveTo, Some(Path::new("/elsewhere"))));
+    assert_eq!(
+        (o.action, o.dest.as_deref()),
+        (Action::MoveTo, Some(std::path::absolute("/elsewhere").unwrap().as_path()))
+    );
     let bad = recipe::parse("schema = 1\nname = \"x\"\n[output]\nmode = \"copy\"\nto = \"/x/{stem}\"\n").unwrap();
     assert!(bad.issues.iter().any(|i| i.path == "output.to"), "{:?}", bad.issues);
 }

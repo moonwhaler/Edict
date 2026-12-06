@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 /// The application id of the window, and so the name of the desktop entry.
 pub const APP_ID: &str = "edict";
 
+const ENTRY: &str = include_str!("../assets/edict.desktop");
 const ICON_SVG: &str = include_str!("../assets/logo.svg");
 const ICON_PNG: &[u8] = include_bytes!("../assets/icons/edict-256.png");
 
@@ -27,24 +28,15 @@ fn exec_path(exe: &Path) -> String {
     out
 }
 
-/// The desktop entry for the program at `exe`.
+/// The packages' desktop entry, pointed at the program at `exe`.
 pub fn entry(exe: &Path) -> String {
-    format!(
-        "[Desktop Entry]\n\
-         Type=Application\n\
-         Name=Edict\n\
-         GenericName=Batch Rename\n\
-         GenericName[de]=Dateien umbenennen\n\
-         Comment=Rename many files at once, with a preview and undo\n\
-         Comment[de]=Viele Dateien auf einmal umbenennen, mit Vorschau und Rückgängig\n\
-         Exec={} %F\n\
-         Icon={APP_ID}\n\
-         Terminal=false\n\
-         Categories=Utility;FileTools;\n\
-         Keywords=rename;files;batch;umbenennen;\n\
-         StartupWMClass={APP_ID}\n",
-        exec_path(exe)
-    )
+    ENTRY.replace("\nExec=edict-app ", &format!("\nExec={} ", exec_path(exe)))
+}
+
+/// The program the entry starts: this one, or, inside an AppImage (which
+/// runs from a temporary mount), the AppImage file.
+pub fn program() -> io::Result<PathBuf> {
+    std::env::var_os("APPIMAGE").map_or_else(std::env::current_exe, |p| Ok(PathBuf::from(p)))
 }
 
 /// Where the user's own desktop entries and icons live.

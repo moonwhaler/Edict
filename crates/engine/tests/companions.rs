@@ -109,7 +109,8 @@ fn groups_fail_and_get_fixed_as_a_whole() {
 
     // Suffix: the primary takes it and the companion follows.
     let (p, _) = plan::build_with_policy(&*fs, &c, ConflictPolicy::Suffix);
-    let t: Vec<String> = p.rows.iter().map(|r| r.target.as_ref().unwrap().to_string_lossy().into_owned()).collect();
+    let t: Vec<String> =
+        p.rows.iter().map(|r| r.target.as_ref().unwrap().to_string_lossy().replace('\\', "/")).collect();
     assert_eq!(t, vec!["/r/Trip 01 (2).CR3", "/r/Trip 01 (2).JPG"]);
     assert!(p.rows.iter().all(|r| r.status == RowStatus::Ok));
 }

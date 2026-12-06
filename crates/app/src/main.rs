@@ -1,6 +1,8 @@
 //! Desktop app. The UI is Slint (ui/), the logic is the engine; this crate
 //! only wires them together.
 
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod cond_edit;
 mod dates;
@@ -33,7 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if matches!(flag.as_str(), "--install-desktop" | "--uninstall-desktop") {
         let data = desktop::data_home().ok_or("no home folder to install into")?;
         let done = if flag == "--install-desktop" {
-            desktop::install(&data, &std::env::current_exe()?)?
+            desktop::install(&data, &desktop::program()?)?
         } else {
             desktop::uninstall(&data)?
         };
@@ -42,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    // Pin the winit backend (S2: drop events come through its window hook).
+    // Pin the winit backend: drop events come through its window hook.
     if std::env::var_os("SLINT_BACKEND").is_none() {
         slint::BackendSelector::new().backend_name("winit".into()).select()?;
     }
@@ -51,6 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Paths given on the command line ("Open with") replace the restored ones.
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).filter(|p| p.exists()).collect();
     let ui = AppWindow::new()?;
+    ui.set_version(env!("CARGO_PKG_VERSION").into());
     let _app = app::install(&ui, args, persist::Dirs::locate())?;
     ui.run()?;
     Ok(())

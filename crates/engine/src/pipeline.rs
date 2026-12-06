@@ -696,7 +696,7 @@ mod tests {
             .candidates
             .into_iter()
             .map(|c| match c.target {
-                Ok(p) => p.strip_prefix("/r").unwrap().to_string_lossy().into_owned(),
+                Ok(p) => p.strip_prefix("/r").unwrap().to_string_lossy().replace('\\', "/"),
                 Err(e) => format!("ERR {e:?}"),
             })
             .collect()
@@ -723,7 +723,7 @@ mod tests {
             .candidates
             .into_iter()
             .map(|c| match c.target {
-                Ok(p) => p.strip_prefix("/r").unwrap().to_string_lossy().into_owned(),
+                Ok(p) => p.strip_prefix("/r").unwrap().to_string_lossy().replace('\\', "/"),
                 Err(e) => format!("ERR {e:?}"),
             })
             .collect()
@@ -1072,7 +1072,7 @@ when = "n >= 3"
         let t: Vec<String> = evaluate(&items(&["1.mp3", "2.mp3"]), &r, &batch)
             .candidates
             .into_iter()
-            .map(|c| c.target.unwrap().strip_prefix("/r").unwrap().to_string_lossy().into_owned())
+            .map(|c| c.target.unwrap().strip_prefix("/r").unwrap().to_string_lossy().replace('\\', "/"))
             .collect();
         assert_eq!(t, vec!["AC_DC/Back in Black/01 Song 1.mp3", "AC_DC/Back in Black/2-02 Song 2.mp3"]);
     }

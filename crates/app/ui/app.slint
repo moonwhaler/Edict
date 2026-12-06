@@ -90,6 +90,7 @@ export component AppWindow inherits Window {
 
     // Mode: 0 Rename (all files), 1 Inspect (one file, step by step)
     in-out property <int> mode;
+    in property <string> version;
     callback mode-changed(int);
     callback open-workbench(int);
     // Workbench
@@ -696,7 +697,7 @@ export component AppWindow inherits Window {
                 }
                 VerticalLayout {
                     spacing: 4px;
-                    Text { text: "Edict"; font-size: Theme.fs-lg; font-weight: 600; color: Theme.text; }
+                    Text { text: "Edict " + root.version; font-size: Theme.fs-lg; font-weight: 600; color: Theme.text; }
                     Text {
                         text: @tr("Edict renames files and folders in batches. Nothing leaves this computer.");
                         color: Theme.text;

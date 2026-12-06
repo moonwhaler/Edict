@@ -172,7 +172,7 @@ fn drop_supported() -> bool {
     if cfg!(any(windows, target_os = "macos")) {
         return true;
     }
-    // winit 0.30 delivers drops on X11 only (spikes/RESULTS.md, S2).
+    // winit 0.30's Wayland backend emits no drop events; X11 does.
     let backend = std::env::var("SLINT_BACKEND").unwrap_or_default();
     std::env::var_os("WAYLAND_DISPLAY").is_none() || backend.contains("x11")
 }
