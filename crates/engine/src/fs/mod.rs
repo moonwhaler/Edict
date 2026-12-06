@@ -26,7 +26,7 @@ pub struct FileId {
     pub ino: u64,
 }
 
-/// What we know about a file at one moment.
+/// What is known about a file at one moment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Identity {
     pub id: Option<FileId>,
