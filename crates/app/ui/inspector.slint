@@ -16,6 +16,8 @@ export global Details {
     callback use(string);
     // The panel was opened: count which files have which values.
     callback opened();
+    // Open this file with its application, or (true) show it in its folder.
+    callback launch(bool);
 }
 
 export component DetailsPanel inherits Rectangle {
@@ -38,6 +40,12 @@ export component DetailsPanel inherits Rectangle {
                 Button { text: @tr("Close"); variant: 2; clicked => { Details.open = false; } }
             }
             Text { text: Details.file; font-family: Theme.mono; color: Theme.text; overflow: elide; }
+            if Details.file != "": HorizontalLayout {
+                spacing: Theme.s2;
+                alignment: start;
+                Button { text: @tr("Open"); compact: true; clicked => { Details.launch(false); } }
+                Button { text: @tr("Show in folder"); compact: true; variant: 2; clicked => { Details.launch(true); } }
+            }
             Text {
                 text: Details.values.length == 0
                     ? @tr("Select a file in the list to see what is known about it.")

@@ -58,6 +58,12 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
             change_condition(&c, &key, false, |s| s.rows.push(Row { token: "ext".into(), op: "is", value: ext }));
         });
         let c = ctx.clone();
+        conditions.on_use_like(move |key, index| {
+            if let Some(row) = c.like_row(index) {
+                change_condition(&c, &key, false, |s| s.rows.push(row));
+            }
+        });
+        let c = ctx.clone();
         conditions.on_remove(move |key, row| {
             change_condition(&c, &key, false, |s| {
                 if (row as usize) < s.rows.len() {
@@ -169,8 +175,14 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
         ui.on_option_chosen(move |k, i| option(&c, &k, Edit::Choice(i.max(0) as usize)));
         let c = ctx.clone();
         ui.on_option_pick(move |k| {
-            if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                option(&c, &k, Edit::Text(dir.display().to_string()));
+            // The lookup table is a file; everything else picked here a folder.
+            let picked = if k == "lookup.file" {
+                rfd::FileDialog::new().add_filter("CSV", &["csv", "tsv", "txt"]).pick_file()
+            } else {
+                rfd::FileDialog::new().pick_folder()
+            };
+            if let Some(path) = picked {
+                option(&c, &k, Edit::Text(path.display().to_string()));
             }
         });
     }
@@ -236,6 +248,11 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
         if !ok || value.trim().is_empty() {
             return;
         }
+        if let Some(p) = &prompt
+            && c.group_named(p, &value)
+        {
+            return;
+        }
         let Some(dirs) = c.st.borrow().dirs.as_ref().map(|d| (d.recipes(), d.presets())) else { return };
         match prompt {
             Some(Prompt::SaveAs) => {
@@ -253,7 +270,8 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
                     c.refresh_recipe();
                 }
             }
-            None => {}
+            // Group names were handled above.
+            Some(Prompt::NewGroup(_) | Prompt::RenameGroup(_)) | None => {}
         }
     });
     on!(on_library_search, |c, query| {
@@ -298,6 +316,9 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
             let (Ok(from), Ok(slot)) = (usize::try_from(from), usize::try_from(slot)) else { return };
             let to = recipe_edit::move_to(&mut st.recipe.steps, from, slot);
             if let Some(to) = to {
+                // Dropped between two steps of a group it joins; moved away
+                // from its own group it leaves.
+                recipe_edit::settle_group(&mut st.recipe, to);
                 st.selected_step = recipe_edit::follow_move(st.selected_step, from, to);
                 st.wb.step_moved(from, to);
             }
@@ -313,6 +334,7 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
             let (i, j) = (i as usize, (i + d) as usize);
             if j < st.recipe.steps.len() && i < st.recipe.steps.len() {
                 st.recipe.steps.swap(i, j);
+                recipe_edit::settle_group(&mut st.recipe, j);
                 st.wb.step_moved(i, j);
                 if st.selected_step == i as i32 {
                     st.selected_step = j as i32;

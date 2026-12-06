@@ -87,7 +87,18 @@ pub fn read_image(path: &Path) -> Option<MetaRecord> {
     if let Ok(f) = File::open(path) {
         let _ = f.take(XMP_CAP).read_to_end(&mut bytes);
     }
-    let xmp = crate::xmp::packet(&bytes).map(crate::xmp::parse).unwrap_or_default();
+    let mut xmp = crate::xmp::packet(&bytes).map(crate::xmp::parse).unwrap_or_default();
+    // Older IPTC records fill in what XMP doesn't say.
+    let iptc = crate::iptc::parse(&bytes);
+    xmp.title = xmp.title.or(iptc.title);
+    xmp.description = xmp.description.or(iptc.description);
+    xmp.creator = xmp.creator.or(iptc.creator);
+    xmp.city = xmp.city.or(iptc.city);
+    xmp.region = xmp.region.or(iptc.region);
+    xmp.country = xmp.country.or(iptc.country);
+    if xmp.keywords.is_empty() {
+        xmp.keywords = iptc.keywords;
+    }
     let mut put = |k: &'static str, v: Option<String>| {
         if let Some(v) = v.filter(|v| !v.trim().is_empty()) {
             r.insert(k, MetaValue::Value(Value::Str(v)));

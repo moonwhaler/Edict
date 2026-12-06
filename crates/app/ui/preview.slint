@@ -3,7 +3,7 @@ import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 import { Problems } from "problems.slint";
 import { Details } from "inspector.slint";
-import { Button, Chip, TextField } from "components.slint";
+import { Button, Chip, TextField, Tip } from "components.slint";
 
 // status: 0 unchanged, 1 ok, 2 problem, 3 excluded
 export struct PreviewRow {
@@ -29,17 +29,53 @@ export struct PreviewRow {
 export global Names {
     callback typed(int, string);
     callback reset(int);
+    // The visible row whose new name is being typed, or -1.
+    in-out property <int> editing: -1;
+    // F2: type a name for the selected row.
+    callback edit-selected();
+    // A double-click: follow this file through the steps (Inspect).
+    callback inspect(int);
+}
+
+// The selected rows as a whole: how many, whether all of them are left
+// out already, and the actions on them (exclude, include, only, drop,
+// inspect, clear).
+export global Selection {
+    in property <int> count;
+    in property <bool> all-out;
+    callback act(string);
+    // Open a row's file with its application, or (true) show it in its
+    // folder. Row -1: the selected file.
+    callback open(int, bool);
 }
 
 // Goals: built-in starters offered as cards in the empty window, and the
 // few that fit the files once some are loaded.
 export struct GoalCard { id: string, kind: string }
+// A pattern spotted in the loaded names, and how many names show it.
+export struct NameHint { id: string, count: int }
 export global Goals {
     in property <[GoalCard]> cards;
     in property <[GoalCard]> fitting;
     in property <string> fitting-title;
     callback picked(string);
     callback dismissed();
+    in property <[NameHint]> hints;
+    // Add the steps that deal with a spotted pattern.
+    callback hint(string);
+}
+
+component MenuRow inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    height: 30px;
+    border-radius: 5px;
+    background: mrta.has-hover ? Theme.surface-2 : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    Text { x: 10px; width: parent.width - 20px; text: root.text; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; overflow: elide; accessible-role: none; }
+    mrta := TouchArea { clicked => { root.clicked(); } }
 }
 
 component GoalTile inherits Rectangle {
@@ -90,10 +126,11 @@ component StatusDot inherits Rectangle {
 
 export component PreviewPane inherits Rectangle {
     in property <[PreviewRow]> rows;
-    // The visible row whose new name is being typed, or -1.
-    property <int> editing: -1;
     // A second press on the same row soon after the first is a double-click
     // (the row itself is rebuilt when it gets selected, so it can't tell).
+    property <length> menu-x;
+    property <length> menu-y;
+    property <int> menu-row: -1;
     property <int> pressed-row: -1;
     property <duration> pressed-at;
     in property <int> filter;
@@ -120,11 +157,43 @@ export component PreviewPane inherits Rectangle {
     background: Theme.bg;
     forward-focus: keys;
 
+    rowmenu := PopupWindow {
+        x: min(root.menu-x, root.width - 230px);
+        y: min(root.menu-y, root.height - 262px);
+        width: 220px;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.r-md;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: Theme.shadow;
+            VerticalLayout {
+                padding: 4px;
+                MenuRow { text: Selection.all-out ? @tr("Put back") + "   X" : @tr("Leave out") + "   X"; clicked => { Selection.act(Selection.all-out ? "include" : "exclude"); } }
+                MenuRow { text: @tr("Only these"); clicked => { Selection.act("only"); } }
+                MenuRow { text: @tr("Take off the list") + "   Del"; clicked => { Selection.act("drop"); } }
+                MenuRow { text: @tr("Inspect"); clicked => { Selection.act("inspect"); } }
+                if Selection.count == 1: MenuRow { text: @tr("Type this name by hand (F2)"); clicked => { Names.editing = root.menu-row; } }
+                if Selection.count == 1: MenuRow { text: @tr("File details"); clicked => { Details.open = true; Details.opened(); } }
+                if Selection.count == 1: Rectangle { height: 9px; Rectangle { height: 1px; background: Theme.border; } }
+                if Selection.count == 1: MenuRow { text: @tr("Open") + "   Enter"; clicked => { Selection.open(root.menu-row, false); } }
+                if Selection.count == 1: MenuRow { text: @tr("Show in folder"); clicked => { Selection.open(root.menu-row, true); } }
+            }
+        }
+    }
     keys := FocusScope {
         key-pressed(e) => {
             if e.text == Key.Delete || e.text == Key.Backspace { root.remove-selected(); return accept; }
             if e.modifiers.control && (e.text == "a" || e.text == "A") { root.select-all(); return accept; }
             if e.modifiers.control && (e.text == "v" || e.text == "V") { root.paste-paths(); return accept; }
+            if e.text == Key.F2 { Names.edit-selected(); return accept; }
+            if e.text == Key.Return && !e.modifiers.control && Selection.count == 1 { Selection.open(-1, e.modifiers.shift); return accept; }
+            if (e.text == "x" || e.text == "X") && !e.modifiers.control && Selection.count > 0 {
+                Selection.act(Selection.all-out ? "include" : "exclude");
+                return accept;
+            }
+            if e.text == Key.Escape && Selection.count > 0 { Selection.act("clear"); return accept; }
             reject
         }
     }
@@ -147,6 +216,42 @@ export component PreviewPane inherits Rectangle {
             if root.progress-text != "": Button { text: @tr("Cancel"); compact: true; variant: 2; clicked => { root.cancel-preview(); } }
         }
         if root.note != "": Text { text: root.note; color: Theme.text-muted; font-size: Theme.fs-sm; }
+        // Several rows are selected: what can be done with them together.
+        if Selection.count > 1: Rectangle {
+            height: 40px;
+            border-radius: Theme.r-md;
+            background: Theme.accent-soft;
+            HorizontalLayout {
+                padding-left: Theme.s3;
+                padding-right: 6px;
+                spacing: Theme.s2;
+                Text { text: @tr("{} selected", Selection.count); color: Theme.text; font-weight: 600; vertical-alignment: center; }
+                VerticalLayout { alignment: center; Button { text: Selection.all-out ? @tr("Put back") : @tr("Leave out"); compact: true; variant: 1; clicked => { Selection.act(Selection.all-out ? "include" : "exclude"); } } }
+                VerticalLayout { alignment: center; Button { text: @tr("Only these"); compact: true; clicked => { Selection.act("only"); } } }
+                VerticalLayout { alignment: center; Button { text: @tr("Take off the list"); compact: true; clicked => { Selection.act("drop"); } } }
+                VerticalLayout { alignment: center; Button { text: @tr("Inspect"); compact: true; clicked => { Selection.act("inspect"); } } }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; Button { icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { Selection.act("clear"); } } }
+            }
+        }
+        // Patterns spotted in the names, each with a one-click remedy.
+        if !root.empty && Goals.hints.length > 0 && Goals.fitting.length == 0: Rectangle {
+            height: 40px;
+            border-radius: Theme.r-md;
+            background: Theme.surface-2;
+            HorizontalLayout {
+                padding-left: Theme.s3;
+                padding-right: 6px;
+                spacing: Theme.s2;
+                Text { text: @tr("Spotted:"); color: Theme.text-muted; font-size: Theme.fs; vertical-alignment: center; }
+                for h in Goals.hints: VerticalLayout {
+                    alignment: center;
+                    Button { text: Strings.hint-label(h.id, h.count); compact: true; clicked => { Goals.hint(h.id); } }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; Button { icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { Goals.dismissed(); } } }
+            }
+        }
         // The list is narrowed to one problem group's files.
         if Problems.showing != "": Rectangle {
             height: 36px;
@@ -200,9 +305,18 @@ export component PreviewPane inherits Rectangle {
                     }
                 }
                 ListView {
-                    for row[i] in root.rows: Rectangle {
+                    for row[i] in root.rows: line := Rectangle {
+                        // The pointer is on the row or on one of its small
+                        // buttons (each button reports its own hover here, or
+                        // moving onto one would hide the others).
+                        property <bool> on-edit;
+                        property <bool> on-fix;
+                        property <bool> on-details;
+                        property <bool> on-exclude;
+                        property <bool> on-reset;
+                        property <bool> hot: rta.has-hover || self.on-edit || self.on-fix || self.on-details || self.on-exclude || self.on-reset;
                         height: Theme.row-h;
-                        background: row.selected ? Theme.accent-soft : rta.has-hover ? Theme.surface-2 : transparent;
+                        background: row.selected ? Theme.accent-soft : self.hot ? Theme.surface-2 : transparent;
                         // A faint line between rows helps the eye along wider rows.
                         if Theme.density > 0: Rectangle {
                             y: parent.height - 1px;
@@ -214,15 +328,23 @@ export component PreviewPane inherits Rectangle {
                         // Below the row's content so the exclude button on top gets its clicks.
                         rta := TouchArea {
                             pointer-event(e) => {
+                                if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                                    // A right-click on an unselected row selects it first.
+                                    if !row.selected { root.row-pressed(i, false, false); }
+                                    root.menu-x = self.absolute-position.x - root.absolute-position.x + self.mouse-x;
+                                    root.menu-y = self.absolute-position.y - root.absolute-position.y + self.mouse-y;
+                                    root.menu-row = i;
+                                    rowmenu.show();
+                                }
                                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                                     if root.pressed-row == i && animation-tick() - root.pressed-at < 450ms && row.status != 3 && row.role != 2 && !e.modifiers.shift && !e.modifiers.control {
-                                        root.editing = i;
                                         root.pressed-row = -1;
+                                        Names.inspect(i);
                                         return;
                                     }
                                     root.pressed-row = i;
                                     root.pressed-at = animation-tick();
-                                    if root.editing != i { root.editing = -1; }
+                                    if Names.editing != i { Names.editing = -1; }
                                     keys.focus();
                                     root.row-pressed(i, e.modifiers.shift, e.modifiers.control || e.modifiers.meta);
                                 }
@@ -249,7 +371,7 @@ export component PreviewPane inherits Rectangle {
                                 }
                             }
                             Text { text: row.status == 1 ? "→" : ""; width: 14px; color: Theme.text-faint; vertical-alignment: center; }
-                            if root.editing == i: VerticalLayout {
+                            if Names.editing == i: VerticalLayout {
                                 horizontal-stretch: 1;
                                 alignment: center;
                                 TextField {
@@ -258,11 +380,11 @@ export component PreviewPane inherits Rectangle {
                                     text: row.target-name != "" ? row.target-name : row.original;
                                     accessible-label: @tr("New name, typed by hand");
                                     init => { self.focus(); self.select-all(); }
-                                    accepted(t) => { root.editing = -1; Names.typed(i, t); }
-                                    cancelled => { root.editing = -1; }
+                                    accepted(t) => { Names.editing = -1; Names.typed(i, t); }
+                                    cancelled => { Names.editing = -1; }
                                 }
                             }
-                            if root.editing != i: Text {
+                            if Names.editing != i: Text {
                                 horizontal-stretch: 1;
                                 text: row.status == 2
                                     ? Strings.problem(row.problem, row.problem-arg) + (row.problem-count > 1 ? "  (+" + (row.problem-count - 1) + ")" : "")
@@ -275,7 +397,7 @@ export component PreviewPane inherits Rectangle {
                                 vertical-alignment: center;
                                 overflow: elide;
                             }
-                            if row.manual && root.editing != i: Rectangle {
+                            if row.manual && Names.editing != i: Rectangle {
                                 width: mark.preferred-width + 10px;
                                 VerticalLayout {
                                     alignment: center;
@@ -287,38 +409,107 @@ export component PreviewPane inherits Rectangle {
                                     }
                                 }
                             }
-                            if row.manual && root.editing != i: Rectangle {
+                            if row.manual && Names.editing != i: Rectangle {
                                 width: 22px;
                                 accessible-role: button;
                                 accessible-label: @tr("Use the recipe's name again");
                                 accessible-action-default => { Names.reset(i); }
                                 Image { width: 15px; height: 15px; source: @image-url("icons/rotate-ccw.svg"); colorize: mta.has-hover ? Theme.text : Theme.text-faint; }
-                                mta := TouchArea { mouse-cursor: pointer; clicked => { Names.reset(i); } }
+                                mta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    changed has-hover => {
+                                        line.on-reset = self.has-hover;
+                                        if self.has-hover {
+                                            Tip.show(@tr("Use the recipe's name again"), self.absolute-position.x + self.width / 2, self.absolute-position.y);
+                                        } else {
+                                            Tip.hide(@tr("Use the recipe's name again"));
+                                        }
+                                    }
+                                    clicked => { Names.reset(i); }
+                                }
                             }
-                            if row.status == 2 && root.editing != i: VerticalLayout {
+                            if row.status != 3 && row.role != 2 && Names.editing != i: Rectangle {
+                                width: 22px;
+                                opacity: line.hot ? 1 : 0;
+                                animate opacity { duration: Theme.quick; }
+                                accessible-role: button;
+                                accessible-label: @tr("Type this name by hand (F2)");
+                                accessible-action-default => { Names.editing = i; }
+                                Image { width: 15px; height: 15px; source: @image-url("icons/pencil.svg"); colorize: eta.has-hover ? Theme.text : Theme.text-faint; }
+                                eta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    changed has-hover => {
+                                        line.on-edit = self.has-hover;
+                                        if self.has-hover {
+                                            Tip.show(@tr("Type this name by hand (F2)"), self.absolute-position.x + self.width / 2, self.absolute-position.y);
+                                        } else {
+                                            Tip.hide(@tr("Type this name by hand (F2)"));
+                                        }
+                                    }
+                                    clicked => { Names.editing = i; }
+                                }
+                            }
+                            if row.status == 2 && Names.editing != i: VerticalLayout {
                                 alignment: center;
-                                opacity: rta.has-hover || fxb.has-hover ? 1 : 0;
-                                fxb := Button { text: @tr("Fix"); compact: true; clicked => { Problems.open = true; Problems.opened(); } }
+                                opacity: line.hot ? 1 : 0;
+                                animate opacity { duration: Theme.quick; }
+                                fxb := Button {
+                                    text: @tr("Fix");
+                                    compact: true;
+                                    changed has-hover => {
+                                        line.on-fix = self.has-hover;
+                                        if self.has-hover {
+                                            Tip.show(@tr("Show the fixes for this problem"), self.absolute-position.x + self.width / 2, self.absolute-position.y);
+                                        } else {
+                                            Tip.hide(@tr("Show the fixes for this problem"));
+                                        }
+                                    }
+                                    clicked => { Problems.open = true; Problems.opened(); }
+                                }
                             }
                             Rectangle {
                                 width: 22px;
-                                opacity: rta.has-hover || dta.has-hover ? 1 : 0;
+                                opacity: line.hot ? 1 : 0;
+                                animate opacity { duration: Theme.quick; }
                                 accessible-role: button;
                                 accessible-label: @tr("File details");
                                 accessible-action-default => { root.row-pressed(i, false, false); Details.open = true; Details.opened(); }
                                 Text { text: "ⓘ"; font-size: Theme.fs-md; color: dta.has-hover ? Theme.text : Theme.text-faint; }
-                                dta := TouchArea { mouse-cursor: pointer; clicked => { root.row-pressed(i, false, false); Details.open = true; Details.opened(); } }
+                                dta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    changed has-hover => {
+                                        line.on-details = self.has-hover;
+                                        if self.has-hover {
+                                            Tip.show(@tr("File details"), self.absolute-position.x + self.width / 2, self.absolute-position.y);
+                                        } else {
+                                            Tip.hide(@tr("File details"));
+                                        }
+                                    }
+                                    clicked => { root.row-pressed(i, false, false); Details.open = true; Details.opened(); }
+                                }
                             }
                             Rectangle {
                                 width: 22px;
-                                opacity: rta.has-hover || row.status == 3 ? 1 : 0;
+                                opacity: line.hot || row.status == 3 ? 1 : 0;
+                                animate opacity { duration: Theme.quick; }
                                 Image {
                                     width: 15px;
                                     height: 15px;
                                     source: row.status == 3 ? @image-url("icons/rotate-ccw.svg") : @image-url("icons/ban.svg");
                                     colorize: xta.has-hover ? Theme.text : Theme.text-faint;
                                 }
-                                xta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-exclude(i); } }
+                                xta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    changed has-hover => {
+                                        line.on-exclude = self.has-hover;
+                                        if self.has-hover {
+                                            Tip.show(row.status == 3 ? @tr("Put this file back") : @tr("Leave this file out"), self.absolute-position.x + self.width / 2, self.absolute-position.y);
+                                        } else {
+                                            Tip.hide(row.status == 3 ? @tr("Put this file back") : @tr("Leave this file out"));
+                                        }
+                                    }
+                                    clicked => { root.toggle-exclude(i); }
+                                }
                             }
                         }
                     }

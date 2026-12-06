@@ -69,6 +69,7 @@ sidecar passes the name filter; `when` is checked on the group's primary.
 ## Steps
 
 Every step has `type`, and optionally `enabled` (default `true`) and
+`group`: the name of the block of steps this one belongs to in the editor (neighbouring steps with the same name form a group; it does not change what the steps do).
 `when`: a condition; the step only runs for files where it holds
 (`when = "ext in ['jpg', 'jpeg']"`). Most steps take `scope`: `"stem"`
 (default; the name without extension), `"ext"`, `"name"` (both, split again

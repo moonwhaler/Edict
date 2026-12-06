@@ -25,6 +25,10 @@ pub struct Replace {
     pub enabled: bool,
     #[serde(default)]
     pub when: Option<String>,
+    /// The named block of steps this one belongs to; steps next to each
+    /// other with the same name form a group in the editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     #[serde(skip)]
     compiled: OnceLock<Result<Regex, String>>,
 }
@@ -40,6 +44,7 @@ impl Replace {
             scope: Scope::Stem,
             enabled: true,
             when: None,
+            group: None,
             compiled: OnceLock::new(),
         }
     }

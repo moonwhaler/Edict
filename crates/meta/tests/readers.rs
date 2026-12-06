@@ -58,7 +58,9 @@ fn tag_file(path: &Path, tag_type: TagType) {
     tag.set_genre("Jazz".into());
     tag.insert_text(ItemKey::Publisher, "Columbia".into());
     tag.insert_text(ItemKey::CatalogNumber, "CL 1355".into());
+    // ID3 stores the tempo as a whole number, Vorbis comments as "BPM".
     tag.insert_text(ItemKey::IntegerBpm, "56".into());
+    tag.insert_text(ItemKey::Bpm, "56".into());
     tag.insert_text(ItemKey::InitialKey, "Dm".into());
     tag.insert_text(ItemKey::OriginalReleaseDate, "1959-08-17".into());
     tag.insert_text(ItemKey::FlagCompilation, "1".into());
@@ -223,6 +225,49 @@ fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     let p = dir.join(name);
     std::fs::write(&p, bytes).unwrap();
     p
+}
+
+/// The smallest FLAC file: the marker and one STREAMINFO block (44.1 kHz,
+/// stereo, 16 bit, one second), no audio frames.
+fn flac() -> Vec<u8> {
+    let mut v = b"fLaC".to_vec();
+    v.extend([0x80, 0, 0, 34]); // last block, STREAMINFO, 34 bytes
+    v.extend([0x10, 0x00, 0x10, 0x00]); // block size 4096
+    v.extend([0; 6]); // frame sizes unknown
+    let packed: u64 = (44_100u64 << 44) | (1 << 41) | (15 << 36) | 44_100;
+    v.extend(packed.to_be_bytes());
+    v.extend([0; 16]); // MD5 not set
+    v
+}
+
+/// Ten silent MPEG-1 Layer III frames (128 kbit/s, 44.1 kHz).
+fn mp3() -> Vec<u8> {
+    let mut v = Vec::new();
+    for _ in 0..10 {
+        v.extend([0xFF, 0xFB, 0x90, 0x64]);
+        v.extend([0u8; 413]);
+    }
+    v
+}
+
+#[test]
+fn audio_tags_from_mp3_and_flac() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, bytes, tag, codec) in
+        [("a.mp3", mp3(), TagType::Id3v2, "MP3"), ("b.flac", flac(), TagType::VorbisComments, "FLAC")]
+    {
+        let p = write(dir.path(), name, &bytes);
+        tag_file(&p, tag);
+        let r = read_family(&p, Family::Audio).unwrap_or_else(|| panic!("{name}: nothing read"));
+        assert_eq!(get(&r, "audio.title"), Value::Str("Blue in Green".into()), "{name}");
+        assert_eq!(get(&r, "audio.albumartist"), Value::Str("Miles Davis Sextet".into()), "{name}");
+        assert_eq!(get(&r, "audio.track"), Value::Int(3), "{name}");
+        assert_eq!(get(&r, "audio.year"), Value::Int(1959), "{name}");
+        assert_eq!(get(&r, "audio.label"), Value::Str("Columbia".into()), "{name}");
+        assert_eq!(get(&r, "audio.bpm"), Value::Int(56), "{name}");
+        assert_eq!(get(&r, "audio.codec"), Value::Str(codec.into()), "{name}");
+        assert_eq!(get(&r, "audio.samplerate"), Value::Int(44100), "{name}");
+    }
 }
 
 #[test]

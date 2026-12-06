@@ -16,13 +16,17 @@ pub struct TemplateStep {
     pub enabled: bool,
     #[serde(default)]
     pub when: Option<String>,
+    /// The named block of steps this one belongs to; steps next to each
+    /// other with the same name form a group in the editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     #[serde(skip)]
     compiled: OnceLock<Result<Template, String>>,
 }
 
 impl TemplateStep {
     pub fn new(pattern: impl Into<String>, scope: Scope) -> Self {
-        Self { pattern: pattern.into(), scope, enabled: true, when: None, compiled: OnceLock::new() }
+        Self { pattern: pattern.into(), scope, enabled: true, when: None, group: None, compiled: OnceLock::new() }
     }
 
     fn template(&self) -> Result<&Template, StepError> {

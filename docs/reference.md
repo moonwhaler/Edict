@@ -185,7 +185,7 @@ Audio, image, video and hash tokens are read from the file's content (tags, EXIF
 | Form | Meaning |
 |---|---|
 | `a == b`, `a != b` | Equal / not equal. Text ignores case, numbers compare as numbers |
-| `<`, `<=`, `>`, `>=` | Order: numbers, dates (`exif.date >= '2024-01-01'`), else text |
+| `<`, `<=`, `>`, `>=` | Order: numbers, dates (`exif.date >= '2024-01-01'`), else text. A date without a time stands for the whole day: `== '2024-07-14'` is true all that day and `<= '2024-07-14'` includes it. With a time (`'2024-07-14 10:30'`) it is exact to the minute, or to the second when seconds are written. A year (`'2024'`) or a month (`'2024-07'`) alone stands for all of it. |
 | `a ~ 'regex'` | Regular expression search (`(?i)` for case-insensitive) |
 | `ext in ['jpg', 'png']` | One of a list |
 | `exists(audio.album)` | The token has a value |

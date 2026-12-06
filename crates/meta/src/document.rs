@@ -164,15 +164,52 @@ fn pdf_pages(b: &[u8]) -> Option<i64> {
     best.filter(|n| *n > 0)
 }
 
+/// Newer PDFs pack their dictionaries (the Info dictionary and the page
+/// tree among them) into compressed "object streams". This unpacks the ones
+/// in `b`, up to a fixed total, so they can be searched like plain text.
+fn object_streams(b: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(at) = xmp::find(&b[from..], b"stream") {
+        let start = from + at;
+        from = start + 6;
+        // Not "endstream", and the dictionary before it must say ObjStm.
+        if b[..start].ends_with(b"end") {
+            continue;
+        }
+        let dict = &b[start.saturating_sub(400)..start];
+        let dict = &dict[xmp::find(dict, b"<<").unwrap_or(0)..];
+        if xmp::find(dict, b"/ObjStm").is_none() || xmp::find(dict, b"/FlateDecode").is_none() {
+            continue;
+        }
+        let data = match b.get(from..) {
+            Some(d) if d.starts_with(b"\r\n") => &d[2..],
+            Some(d) if d.starts_with(b"\n") => &d[1..],
+            _ => continue,
+        };
+        let data = &data[..xmp::find(data, b"endstream").unwrap_or(data.len())];
+        let room = (CAP as usize).saturating_sub(out.len()) as u64;
+        if room == 0 {
+            break;
+        }
+        // A stream that doesn't unpack is skipped; what came out so far stays.
+        let _ = flate2::read::ZlibDecoder::new(data).take(room).read_to_end(&mut out);
+        out.push(b'\n');
+    }
+    out
+}
+
 /// Reads a PDF from its first and last bytes.
 pub fn parse_pdf(head: &[u8], tail: &[u8]) -> Doc {
     let x = xmp::packet(head).or_else(|| xmp::packet(tail));
     let from_xmp = |name: &str| x.and_then(|x| xmp::property(x, name));
-    let from_info = |key: &[u8]| info(tail, key).or_else(|| info(head, key));
+    let mut packed = object_streams(head);
+    packed.extend(object_streams(tail));
+    let from_info = |key: &[u8]| info(tail, key).or_else(|| info(head, key)).or_else(|| info(&packed, key));
     Doc {
         title: clean(from_xmp("dc:title").or_else(|| from_info(b"/Title"))),
         author: clean(from_xmp("dc:creator").or_else(|| from_info(b"/Author"))),
-        pages: pdf_pages(head).max(pdf_pages(tail)),
+        pages: pdf_pages(head).max(pdf_pages(tail)).max(pdf_pages(&packed)),
         date: from_xmp("xmp:CreateDate")
             .map(|d| d.chars().take(19).collect())
             .or_else(|| from_info(b"/CreationDate").and_then(|d| pdf_date(&d))),
@@ -338,6 +375,24 @@ mod tests {
         assert_eq!(d.date.as_deref(), Some("2023-01-02T03:04:05"));
         assert_eq!(parse_pdf(b"%PDF /Title (unclosed", &[]), Doc::default());
         assert_eq!(parse_pdf(b"/Title <<", b"/Count /Pages /Type"), Doc::default());
+    }
+
+    #[test]
+    fn pdf_values_inside_compressed_object_streams() {
+        let inner = b"5 0 7 60 << /Title (Packed title) /Author (Rui) >> << /Type /Pages /Count 42 /Kids [] >>";
+        let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(inner).unwrap();
+        let data = enc.finish().unwrap();
+        let mut pdf = b"%PDF-1.5\n9 0 obj << /Type /ObjStm /N 2 /First 10 /Filter /FlateDecode /Length ".to_vec();
+        pdf.extend(data.len().to_string().bytes());
+        pdf.extend(b" >>\nstream\n");
+        pdf.extend(&data);
+        pdf.extend(b"\nendstream endobj\n10 0 obj << /Filter /FlateDecode >> stream\nnot an object stream\nendstream");
+        let d = parse_pdf(&pdf, &[]);
+        assert_eq!((d.title.as_deref(), d.author.as_deref(), d.pages), (Some("Packed title"), Some("Rui"), Some(42)));
+        // A stream that claims to be packed but isn't: nothing, no panic.
+        let d = parse_pdf(b"%PDF << /Type /ObjStm /Filter /FlateDecode >> stream\ngarbage endstream", &[]);
+        assert_eq!(d, Doc::default());
     }
 
     /// A ZIP archive with deflated entries, written by hand.

@@ -224,19 +224,55 @@ fn number(v: &Value) -> Option<f64> {
     }
 }
 
-/// A date written as text: `2024-07-14` or `2024-07-14T10:30`.
-fn civil(s: &str) -> Option<jiff::civil::DateTime> {
+/// A date written as text, as exact as it was written: `2024-07-14` is
+/// the whole day, `2024-07-14 10:30` that minute, `…10:30:05` that second;
+/// `2024` is the whole year and `2024-07` the whole month.
+enum DateText {
+    Year(i16),
+    Month(i16, i8),
+    Day(jiff::civil::Date),
+    Minute(jiff::civil::DateTime),
+    Second(jiff::civil::DateTime),
+}
+
+fn date_text(s: &str) -> Option<DateText> {
     let s = s.trim();
-    s.parse::<jiff::civil::DateTime>()
-        .ok()
-        .or_else(|| s.parse::<jiff::civil::Date>().ok().map(|d| d.to_datetime(jiff::civil::Time::midnight())))
+    let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+    if s.len() == 4 && digits(s) {
+        return s.parse().ok().map(DateText::Year);
+    }
+    if let Some((y, m)) = s.split_once('-').filter(|(y, m)| y.len() == 4 && m.len() == 2 && digits(y) && digits(m)) {
+        let month: i8 = m.parse().ok().filter(|m| (1..=12).contains(m))?;
+        return Some(DateText::Month(y.parse().ok()?, month));
+    }
+    match s.matches(':').count() {
+        0 => s.parse().ok().map(DateText::Day),
+        1 => s.parse().ok().map(DateText::Minute),
+        _ => s.parse().ok().map(DateText::Second),
+    }
+}
+
+/// Where a file's date stands against a written one. A day compares by
+/// day, so `== '2024-07-14'` is true all that day and `<=` includes it.
+fn date_cmp(x: &jiff::ZonedDateTime, s: &str) -> Option<Ordering> {
+    let at = x.datetime();
+    Some(match date_text(s)? {
+        DateText::Year(y) => at.year().cmp(&y),
+        DateText::Month(y, m) => (at.year(), at.month()).cmp(&(y, m)),
+        DateText::Day(d) => at.date().cmp(&d),
+        DateText::Minute(m) => at.with().second(0).subsec_nanosecond(0).build().ok()?.cmp(&m),
+        DateText::Second(m) => at.with().subsec_nanosecond(0).build().ok()?.cmp(&m),
+    })
 }
 
 fn compare(a: &Value, b: &Value) -> Ordering {
     match (a, b) {
         (Value::DateTime(x), Value::DateTime(y)) => x.timestamp().cmp(&y.timestamp()),
-        (Value::DateTime(x), Value::Str(s)) => civil(s).map_or(Ordering::Equal, |d| x.datetime().cmp(&d)),
-        (Value::Str(s), Value::DateTime(y)) => civil(s).map_or(Ordering::Equal, |d| d.cmp(&y.datetime())),
+        (Value::DateTime(x), Value::Str(s)) => date_cmp(x, s).unwrap_or(Ordering::Equal),
+        (Value::Str(s), Value::DateTime(y)) => date_cmp(y, s).map_or(Ordering::Equal, Ordering::reverse),
+        // A bare number beside a date is a year: `modified >= 2024`.
+        (Value::DateTime(x), Value::Int(y)) => i64::from(x.year()).cmp(y),
+        (Value::Int(y), Value::DateTime(x)) => y.cmp(&i64::from(x.year())),
         _ => {
             let numeric = matches!(a, Value::Int(_) | Value::Float(_)) || matches!(b, Value::Int(_) | Value::Float(_));
             match (numeric, number(a), number(b)) {
@@ -255,7 +291,7 @@ fn equal(a: &Value, b: &Value) -> bool {
             compare(a, b) == Ordering::Equal && {
                 // A date text that doesn't parse never equals a date.
                 match (a, b) {
-                    (Value::DateTime(_), Value::Str(s)) | (Value::Str(s), Value::DateTime(_)) => civil(s).is_some(),
+                    (Value::DateTime(_), Value::Str(s)) | (Value::Str(s), Value::DateTime(_)) => date_text(s).is_some(),
                     _ => true,
                 }
             }

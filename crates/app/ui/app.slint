@@ -8,19 +8,60 @@ import "fonts/IBMPlexMono-SemiBold.ttf";
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
-import { Button, TextField, Toggle, Select, Modal, SectionTitle, Card, Splitter, Segmented, DiffPart } from "components.slint";
+import { Button, TextField, Toggle, Select, Modal, SectionTitle, Card, Splitter, Segmented, DiffPart, Tip } from "components.slint";
 import { WorkbenchPage, FlowRow, PinRow, CompanionRow } from "workbench.slint";
-import { PreviewPane, PreviewRow, Goals, GoalCard, Names } from "preview.slint";
+import { PreviewPane, PreviewRow, Goals, GoalCard, NameHint, Names, Selection } from "preview.slint";
 import { Details, DetailsPanel, FileValue } from "inspector.slint";
+import { Palette, PalettePanel, PaletteItem } from "palette.slint";
+import { Example, ExamplePanel, ExampleProposal } from "example.slint";
 import { Problems, ProblemsPanel, ProblemGroup, FixOffer, CoverageNote } from "problems.slint";
-import { RecipePanel, StepForm, SentencePart, Conditions, CondRow, StepCard, Field, ParamField, QuickAction, Span, MenuRow, TokenChip, LibraryItem } from "recipe.slint";
+import { RecipePanel, Groups, StepForm, SentencePart, OptionsForm, OptionSection, Conditions, CondRow, StepCard, Field, ParamField, QuickAction, Span, MenuRow, TokenChip, TokenSearch, LibraryItem } from "recipe.slint";
 
 import { Util } from "strings.slint";
-export { Theme, Strings, Util, Conditions, CondRow, Details, FileValue, Names, CoverageNote, Problems, ProblemGroup, FixOffer, StepForm, SentencePart, Goals, GoalCard, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
+import { Dates, DateParts, MonthGrid } from "datepick.slint";
+export { Theme, Strings, Util, Dates, DateParts, MonthGrid, TokenSearch, Selection, Tip, Groups, Example, ExampleProposal, Palette, PaletteItem, NameHint, OptionsForm, OptionSection, Conditions, CondRow, Details, FileValue, Names, CoverageNote, Problems, ProblemGroup, FixOffer, StepForm, SentencePart, Goals, GoalCard, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
 
 export struct HistoryRow { id: string, time: string, is-undo: bool, renames: int, status: string, undone: bool, can-undo: bool }
 
+// A block of settings: one framed card, its rows divided by hairlines.
+component SettingGroup inherits Rectangle {
+    border-radius: Theme.r-md;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.bg;
+    VerticalLayout {
+        @children
+    }
+}
+
+// One setting: what it is (and a line of help) on the left, its control on
+// the right.
+component SettingRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> divider;
+    if root.divider: Rectangle { x: Theme.s3; y: 0; width: parent.width - 2 * Theme.s3; height: 1px; background: Theme.border; }
+    HorizontalLayout {
+        padding: Theme.s3;
+        spacing: Theme.s3;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.label; color: Theme.text; font-weight: 500; }
+            if root.hint != "": Text { text: root.hint; color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            @children
+        }
+    }
+}
+
 export component AppWindow inherits Window {
+    init => { Dates.win-height = self.height; }
+    changed height => { Dates.win-height = self.height; }
     title: "Edict";
     min-width: 640px;
     min-height: 480px;
@@ -223,6 +264,7 @@ export component AppWindow inherits Window {
             if e.modifiers.control && e.text == Key.Return { if root.can-rename { root.rename(); } return accept; }
             if e.modifiers.control && (e.text == "z" || e.text == "Z") { if e.modifiers.shift { root.redo-edit(); } else { root.undo-edit(); } return accept; }
             if e.modifiers.control && (e.text == "y" || e.text == "Y") { root.redo-edit(); return accept; }
+            if e.modifiers.control && (e.text == "k" || e.text == "K") { Palette.open = true; Palette.selected = 0; Palette.search(""); return accept; }
             if e.modifiers.control && (e.text == "d" || e.text == "D") && root.selected-step >= 0 { root.duplicate-step(root.selected-step); return accept; }
             if e.modifiers.control && e.modifiers.alt && e.text == Key.UpArrow && Theme.density < 2 { root.density-changed(Theme.density + 1); return accept; }
             if e.modifiers.control && e.modifiers.alt && e.text == Key.DownArrow && Theme.density > 0 { root.density-changed(Theme.density - 1); return accept; }
@@ -281,6 +323,7 @@ export component AppWindow inherits Window {
                             clicked => { root.recipe-open = !root.recipe-open; root.recipe-open-changed(root.recipe-open); }
                         }
                     }
+                    if !root.narrow: VerticalLayout { alignment: center; Button { text: @tr("Commands  Ctrl+K"); variant: 2; clicked => { Palette.open = true; Palette.selected = 0; Palette.search(""); } } }
                     VerticalLayout { alignment: center; Button { text: @tr("History"); icon: @image-url("icons/history.svg"); variant: 2; icon-only: root.narrow; clicked => { root.open-history(); } } }
                     VerticalLayout { alignment: center; Button { text: @tr("Settings"); icon: @image-url("icons/settings.svg"); variant: 2; icon-only: root.narrow; clicked => { root.open-settings(); } } }
                 }
@@ -440,6 +483,14 @@ export component AppWindow inherits Window {
                 text-edited(t) => { root.wb-text-edited(t); }
             }
         }
+        // Narrow windows: the list dims behind the slide-in panel; a click on
+        // it closes the panel.
+        if root.narrow && root.recipe-open && root.mode == 0: Rectangle {
+            y: root.top-bar;
+            height: root.height - root.top-bar - root.bottom-bar;
+            background: #0005;
+            TouchArea { clicked => { root.recipe-open = false; root.recipe-open-changed(false); } }
+        }
         recipe-panel := RecipePanel {
             width: root.recipe-width;
             height: root.height - root.top-bar - root.bottom-bar;
@@ -522,6 +573,12 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Rename by example
+    if Example.open: ExamplePanel { }
+
+    // Ctrl+K: every command by name
+    if Palette.open: PalettePanel { }
+
     // Everything known about the selected file
     if Details.open: DetailsPanel { narrow: root.narrow; }
 
@@ -578,27 +635,82 @@ export component AppWindow inherits Window {
 
     // Settings
     if root.settings-open: Modal {
-        card-width: 480px;
-        Text { text: @tr("Settings"); font-size: Theme.fs-xl; font-weight: 600; color: Theme.text; }
+        card-width: 560px;
+        HorizontalLayout {
+            Text { text: @tr("Settings"); font-size: Theme.fs-xl; font-weight: 600; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+            Button { text: @tr("Done"); variant: 1; clicked => { root.close-settings(); } }
+        }
         SectionTitle { text: @tr("APPEARANCE"); }
-        Select { values: ["system", "light", "dark"]; current: root.theme-mode; selected(i) => { root.theme-changed(i); } }
-        Text { text: @tr("Density of lists and cards (Ctrl+Alt+↑/↓):"); color: Theme.text-muted; wrap: word-wrap; }
-        Segmented {
-            labels: [@tr("Compact"), @tr("Comfortable"), @tr("Spacious")];
-            current: Theme.density;
-            selected(i) => { root.density-changed(i); }
+        SettingGroup {
+            SettingRow {
+                label: @tr("Theme");
+                hint: @tr("“System” follows your desktop.");
+                Segmented {
+                    labels: [@tr("System"), @tr("Light"), @tr("Dark")];
+                    current: root.theme-mode;
+                    selected(i) => { root.theme-changed(i); }
+                }
+            }
+            SettingRow {
+                label: @tr("Density");
+                hint: @tr("How much room lists and cards take. Ctrl+Alt+↑/↓ changes it anywhere.");
+                divider: true;
+                Segmented {
+                    labels: [@tr("Compact"), @tr("Comfortable"), @tr("Spacious")];
+                    current: Theme.density;
+                    selected(i) => { root.density-changed(i); }
+                }
+            }
+            SettingRow {
+                label: @tr("Language");
+                hint: root.language == 0 ? @tr("The system's language is used from the next start.") : "";
+                divider: true;
+                Segmented {
+                    labels: [@tr("System"), "English", "Deutsch"];
+                    current: root.language;
+                    selected(i) => { root.language-changed(i); }
+                }
+            }
         }
-        SectionTitle { text: @tr("LANGUAGE"); }
-        Segmented {
-            labels: [@tr("System"), "English", "Deutsch"];
-            current: root.language;
-            selected(i) => { root.language-changed(i); }
-        }
-        if root.language == 0: Text { text: @tr("The system's language is used from the next start."); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
         SectionTitle { text: @tr("HISTORY"); }
-        Text { text: @tr("Keep at least this many runs (older runs are also kept for 30 days):"); color: Theme.text-muted; wrap: word-wrap; }
-        TextField { text: root.keep-runs; edited(t) => { root.keep-runs-changed(t); } }
-        HorizontalLayout { alignment: end; Button { text: @tr("Done"); variant: 1; clicked => { root.close-settings(); } } }
+        SettingGroup {
+            SettingRow {
+                label: @tr("Runs to keep");
+                hint: @tr("At least this many past renames can be undone. Older ones are also kept for 30 days.");
+                TextField {
+                    width: 84px;
+                    text: root.keep-runs;
+                    accessible-label: @tr("Runs to keep");
+                    edited(t) => { root.keep-runs-changed(t); }
+                }
+            }
+        }
+        SectionTitle { text: @tr("ABOUT"); }
+        SettingGroup {
+            HorizontalLayout {
+                padding: Theme.s3;
+                spacing: Theme.s3;
+                VerticalLayout {
+                    alignment: start;
+                    Image { width: 36px; height: 36px; source: @image-url("../assets/logo.svg"); accessible-role: none; }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    Text { text: "Edict"; font-size: Theme.fs-lg; font-weight: 600; color: Theme.text; }
+                    Text {
+                        text: @tr("Edict renames files and folders in batches. Nothing leaves this computer.");
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: @tr("Place names: GeoNames (geonames.org), CC BY 4.0. Typeface: IBM Plex, SIL Open Font License. Icons: Lucide, ISC License.");
+                        color: Theme.text-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
     }
 
     // Name prompt (save as, preset name)
@@ -665,5 +777,24 @@ export component AppWindow inherits Window {
             Button { text: @tr("Roll back"); clicked => { root.recovery-choice(1); } }
             Button { text: @tr("Finish the rename"); variant: 1; clicked => { root.recovery-choice(0); } }
         }
+    }
+
+    // The hint for whatever the pointer rests on, above everything else.
+    Rectangle {
+        // The last hint stays while the bubble fades out.
+        property <string> shown;
+        changed text => { if Tip.text != "" { self.shown = Tip.text; } }
+        property <string> text: Tip.text;
+        width: tip-text.preferred-width + 16px;
+        height: 26px;
+        x: max(4px, min(root.width - self.width - 4px, Tip.x - self.width / 2));
+        y: Tip.y - self.height - 6px < 4px ? Tip.y + 30px : Tip.y - self.height - 6px;
+        border-radius: Theme.r-sm;
+        background: Theme.inverse-bg;
+        opacity: Tip.text != "" ? 1 : 0;
+        // A short rest before it shows, so it doesn't flash while passing.
+        animate opacity { delay: 250ms; duration: Theme.quick; }
+        accessible-role: none;
+        tip-text := Text { text: parent.shown; color: Theme.inverse-text; font-size: Theme.fs-sm; accessible-role: none; }
     }
 }

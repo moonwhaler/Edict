@@ -61,6 +61,10 @@ pub struct Extract {
     pub enabled: bool,
     #[serde(default)]
     pub when: Option<String>,
+    /// The named block of steps this one belongs to; steps next to each
+    /// other with the same name form a group in the editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     #[serde(skip)]
     compiled: OnceLock<Result<Regex, String>>,
 }
@@ -74,6 +78,7 @@ impl Default for Extract {
             remove: false,
             enabled: true,
             when: None,
+            group: None,
             compiled: OnceLock::new(),
         }
     }
@@ -93,6 +98,24 @@ impl Extract {
             .get_or_init(|| Regex::new(&self.pattern).map_err(|e| e.to_string()))
             .as_ref()
             .map_err(|e| StepError::Other(e.clone()))
+    }
+
+    /// The names this step can produce, for later steps to use as
+    /// `{part.NAME}`.
+    pub fn parts(&self) -> Vec<String> {
+        let names: &[&str] = match self.what {
+            What::Episode => &["season", "episode"],
+            What::Date => &["date", "year", "month", "day"],
+            What::FirstNumber | What::LastNumber => &["number"],
+            What::Brackets | What::Before | What::After => &["text"],
+            What::Pattern => {
+                return self
+                    .own()
+                    .map(|re| re.capture_names().flatten().map(str::to_owned).collect())
+                    .unwrap_or_default();
+            }
+        };
+        names.iter().map(|n| (*n).to_owned()).collect()
     }
 
     /// What this step finds in `s`, if anything.

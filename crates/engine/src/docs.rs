@@ -56,7 +56,7 @@ pub fn reference_markdown() -> String {
          those files. Values are written like template expressions, without braces.\n\n\
 | Form | Meaning |\n|---|---|\n\
 | `a == b`, `a != b` | Equal / not equal. Text ignores case, numbers compare as numbers |\n\
-| `<`, `<=`, `>`, `>=` | Order: numbers, dates (`exif.date >= '2024-01-01'`), else text |\n\
+| `<`, `<=`, `>`, `>=` | Order: numbers, dates (`exif.date >= '2024-01-01'`), else text. A date without a time stands for the whole day: `== '2024-07-14'` is true all that day and `<= '2024-07-14'` includes it. With a time (`'2024-07-14 10:30'`) it is exact to the minute, or to the second when seconds are written. A year (`'2024'`) or a month (`'2024-07'`) alone stands for all of it. |\n\
 | `a ~ 'regex'` | Regular expression search (`(?i)` for case-insensitive) |\n\
 | `ext in ['jpg', 'png']` | One of a list |\n\
 | `exists(audio.album)` | The token has a value |\n\

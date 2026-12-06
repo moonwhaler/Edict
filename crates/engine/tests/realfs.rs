@@ -346,3 +346,57 @@ fn transfer_between_volumes() {
     assert_eq!(std::fs::read(&a).unwrap(), b"payload");
     assert!(!b.exists());
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(common::cases(48)))]
+
+    /// A power cut: the run stops at some operation and the journal loses
+    /// its last bytes (written but never reached the disk), anywhere from
+    /// nothing to everything logged since the run began. Recovery works from
+    /// what is on disk, so rolling back still restores every file.
+    #[test]
+    fn power_cut_with_a_torn_journal_rolls_back_cleanly(
+        files in proptest::sample::subsequence(&POOL[..5], 1..=5),
+        targets in proptest::collection::vec(proptest::sample::select(POOL), 5),
+        crash in 0.0f64..1.0,
+        lost in 0.0f64..1.0,
+    ) {
+        let d = tempdir();
+        let r = d.path();
+        let mut files: Vec<&str> = files;
+        let mut seen = std::collections::BTreeSet::new();
+        files.retain(|f| seen.insert(f.to_lowercase()));
+        for f in &files {
+            write(r, f);
+        }
+        let cands: Vec<Candidate> = files.iter().zip(&targets).map(|(f, t)| common::file(r.join(f), r.join(t))).collect();
+        let before = tree(r);
+        let plan = common::plan(&RealFs, &cands);
+        if plan.ops.is_empty() {
+            return Ok(());
+        }
+        let crash = ((crash * plan.ops.len() as f64) as usize).min(plan.ops.len() - 1);
+        let (_t, store) = common::store();
+        let faulty = Faulty { left: Mutex::new(Some(crash)) };
+        let header = exec::header(&store, RunKind::Run, None, None, &plan.ops);
+        let path = store.journal_path(&header.run_id);
+        let logged_at_start = {
+            let mut ex = Executor::begin(&faulty, &store, header, plan.ops.clone()).unwrap();
+            let at_start = std::fs::metadata(&path).unwrap().len();
+            let stop = ex.run(&AtomicBool::new(false), &mut |_, _| {});
+            prop_assert!(matches!(stop, Stop::Failed { .. }), "{:?}", stop);
+            at_start
+        };
+        // Cut the journal somewhere between "run began" and its end.
+        let full = std::fs::metadata(&path).unwrap().len();
+        let keep = logged_at_start + ((full - logged_at_start) as f64 * (1.0 - lost)) as u64;
+        std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(keep).unwrap();
+
+        let journal = Journal::read(&path).unwrap();
+        let status = recover::analyse(&RealFs, &journal).unwrap();
+        let mut ex = Executor::resume(&RealFs, &journal, status).unwrap();
+        prop_assert!(ex.rollback().is_empty());
+        ex.finish(EndStatus::RolledBack).unwrap();
+        prop_assert_eq!(tree(r), before);
+    }
+}

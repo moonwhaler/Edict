@@ -24,11 +24,15 @@ pub struct Swap {
     pub enabled: bool,
     #[serde(default)]
     pub when: Option<String>,
+    /// The named block of steps this one belongs to; steps next to each
+    /// other with the same name form a group in the editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 impl Default for Swap {
     fn default() -> Self {
-        Self { separator: dash(), at: At::First, enabled: true, when: None }
+        Self { separator: dash(), at: At::First, enabled: true, when: None, group: None }
     }
 }
 

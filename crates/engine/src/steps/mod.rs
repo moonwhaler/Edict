@@ -412,6 +412,11 @@ impl StepConfig {
         each_step!(self, s => s.when.as_deref(), unknown => None)
     }
 
+    /// The named block this step belongs to, if any.
+    pub fn group(&self) -> Option<&str> {
+        each_step!(self, s => s.group.as_deref(), unknown => None)
+    }
+
     pub fn as_step(&self) -> Option<&dyn Step> {
         each_step!(self, s => Some(s as &dyn Step), unknown => None)
     }

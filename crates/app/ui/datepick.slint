@@ -1,0 +1,439 @@
+import { Theme } from "theme.slint";
+import { Button, TextField, Toggle, Segmented } from "components.slint";
+
+// level: how exact the text is (0 a year, 1 a month, 2 a day, 3 a time).
+export struct DateParts { valid: bool, year: int, month: int, day: int, hour: int, minute: int, timed: bool, level: int }
+// A month on a calendar sheet: empty cells before the 1st, its days, and
+// the days of the month before (to fill those cells).
+export struct MonthGrid { offset: int, days: int, before: int }
+
+// Dates are read, written and counted in Rust (dates.rs).
+export global Dates {
+    pure callback parse(string) -> DateParts;
+    pure callback grid(int, int) -> MonthGrid;
+    // year, month, day, hour, minute, with a time
+    pure callback text(int, int, int, int, int, bool) -> string;
+    // A year (level 0) or a year and month (level 1) alone: "2024", "2024-07".
+    pure callback coarse(int, int, int) -> string;
+    callback today() -> DateParts;
+    // today, yesterday, week, month, month_start, year_start, last_month, last_year
+    callback preset(string) -> DateParts;
+    // First day of the week: 0 Monday … 6 Sunday.
+    in property <int> week-start;
+    // The window's height, so the calendar opens where there is room.
+    in-out property <length> win-height: 800px;
+    pure public function month-name(m: int) -> string {
+        if m == 1 { return @tr("January"); }
+        if m == 2 { return @tr("February"); }
+        if m == 3 { return @tr("March"); }
+        if m == 4 { return @tr("April"); }
+        if m == 5 { return @tr("May"); }
+        if m == 6 { return @tr("June"); }
+        if m == 7 { return @tr("July"); }
+        if m == 8 { return @tr("August"); }
+        if m == 9 { return @tr("September"); }
+        if m == 10 { return @tr("October"); }
+        if m == 11 { return @tr("November"); }
+        return @tr("December");
+    }
+    // 0 = Monday
+    pure public function weekday(d: int) -> string {
+        if d == 0 { return @tr("Mo"); }
+        if d == 1 { return @tr("Tu"); }
+        if d == 2 { return @tr("We"); }
+        if d == 3 { return @tr("Th"); }
+        if d == 4 { return @tr("Fr"); }
+        if d == 5 { return @tr("Sa"); }
+        return @tr("Su");
+    }
+}
+
+component Arrow inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    callback clicked;
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    background: ta.has-hover ? Theme.surface-2 : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Text { text: root.glyph; font-size: Theme.fs-lg; color: Theme.text-muted; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Quick inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    height: 24px;
+    horizontal-stretch: 1;
+    border-radius: 12px;
+    background: ta.has-hover ? Theme.accent-soft : Theme.surface-2;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    animate background { duration: Theme.quick; }
+    Text { text: root.text; font-size: Theme.fs-sm; color: ta.has-hover ? Theme.accent : Theme.text; overflow: elide; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Hours or minutes: typed, or stepped with the arrow keys and the wheel.
+component Clock inherits TextField {
+    in property <int> value;
+    in property <int> top;
+    callback changed-to(int);
+    function wrap(v: int) -> int { return Math.mod(v + root.top + 1, root.top + 1); }
+    width: 46px;
+    inline: true;
+    mono: true;
+    // Two digits at rest; as typed while typing, so the caret stays put.
+    text: (root.value < 10 ? "0" : "") + root.value;
+    bound: (root.value < 10 && !self.focused ? "0" : "") + root.value;
+    edited(t) => { root.changed-to(max(0, min(root.top, t.to-float()))); }
+    nav(d) => { root.changed-to(root.wrap(root.value - d)); }
+    TouchArea {
+        // Only the wheel: clicks go on to the text.
+        pointer-event(e) => { }
+        scroll-event(e) => {
+            root.changed-to(root.wrap(root.value + (e.delta-y > 0 ? 1 : -1)));
+            return accept;
+        }
+    }
+}
+
+// A date as text with a calendar beside it. The text stays the truth:
+// what the calendar picks is written there, and what is typed there the
+// calendar shows.
+export component DateField inherits HorizontalLayout {
+    in property <string> value;
+    in property <string> placeholder;
+    callback edited(string);
+    property <DateParts> sel: Dates.parse(field.text);
+    property <DateParts> now;
+    // The month on show.
+    property <int> year;
+    property <int> month;
+    // The year's months instead of one month's days.
+    property <bool> months;
+    // What is being picked: 0 a day, 1 a whole month, 2 a whole year.
+    property <int> mode;
+    // The first of the twelve years on show.
+    property <int> decade: root.year - Math.mod(root.year, 12);
+    property <MonthGrid> grid: Dates.grid(root.year, root.month);
+    property <length> sheet-height: 402px;
+    property <bool> fits-below: root.absolute-position.y + root.height + 4px + root.sheet-height <= Dates.win-height - 8px;
+    spacing: 4px;
+    function open() {
+        root.now = Dates.today();
+        root.year = root.sel.valid ? root.sel.year : root.now.year;
+        root.month = root.sel.valid ? root.sel.month : root.now.month;
+        root.months = false;
+        root.mode = !root.sel.valid || root.sel.level >= 2 ? 0 : root.sel.level == 1 ? 1 : 2;
+        popup.show();
+    }
+    function write(t: string) {
+        field.text = t;
+        root.edited(t);
+    }
+    function pick(y: int, m: int, d: int) {
+        root.year = y;
+        root.month = m;
+        if root.sel.valid && root.sel.timed {
+            root.write(Dates.text(y, m, d, root.sel.hour, root.sel.minute, true));
+        } else {
+            root.write(Dates.text(y, m, d, 0, 0, false));
+            popup.close();
+        }
+    }
+    // The picked day, or today when there is none yet, at this time.
+    function clock(hour: int, minute: int, timed: bool) {
+        if root.sel.valid {
+            root.write(Dates.text(root.sel.year, root.sel.month, root.sel.day, hour, minute, timed));
+        } else {
+            root.write(Dates.text(root.now.year, root.now.month, root.now.day, hour, minute, timed));
+        }
+    }
+    function turn(by: int) {
+        if root.mode == 2 {
+            root.year += by * 12;
+        } else if root.months || root.mode == 1 {
+            root.year += by;
+        } else if root.month + by < 1 {
+            root.month = 12;
+            root.year -= 1;
+        } else if root.month + by > 12 {
+            root.month = 1;
+            root.year += 1;
+        } else {
+            root.month += by;
+        }
+    }
+    function shortcut(id: string) {
+        root.now = Dates.preset(id);
+        if root.mode == 0 {
+            root.pick(root.now.year, root.now.month, root.now.day);
+        } else {
+            root.coarse(root.now.year, root.now.month);
+        }
+        root.now = Dates.today();
+    }
+    // A whole month or year, as the mode says.
+    function coarse(y: int, m: int) {
+        root.write(Dates.coarse(y, m, root.mode == 1 ? 1 : 0));
+        popup.close();
+    }
+    function month-clicked(m: int) {
+        if root.mode == 1 {
+            root.coarse(root.year, m);
+        } else {
+            root.month = m;
+            root.months = false;
+        }
+    }
+    field := TextField {
+        horizontal-stretch: 1;
+        mono: true;
+        text: root.value;
+        bound: root.value;
+        invalid: self.text != "" && !root.sel.valid;
+        placeholder: root.placeholder;
+        accessible-label: @tr("Compare with");
+        edited(t) => { root.edited(t); }
+    }
+    Button {
+        text: @tr("Pick a date");
+        icon: @image-url("icons/calendar.svg");
+        icon-only: true;
+        min-width: 32px;
+        clicked => { root.open(); }
+    }
+    popup := PopupWindow {
+        x: 0;
+        // Below the field; above it when the window ends first.
+        y: root.fits-below ? root.height + 4px : max(8px - root.absolute-position.y, -root.sheet-height - 4px);
+        width: 276px;
+        height: root.sheet-height;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.r-lg;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: Theme.shadow;
+            // Clicks between the cells are not clicks outside.
+            TouchArea { }
+            VerticalLayout {
+                padding: 12px;
+                spacing: 6px;
+                HorizontalLayout {
+                    alignment: center;
+                    Segmented {
+                        labels: [@tr("Day"), @tr("Month"), @tr("Year")];
+                        current: root.mode;
+                        selected(n) => { root.mode = n; root.months = false; }
+                    }
+                }
+                HorizontalLayout {
+                    height: 28px;
+                    Arrow { glyph: "‹"; label: root.mode == 2 ? @tr("Years before") : root.months || root.mode == 1 ? @tr("Year before") : @tr("Month before"); clicked => { root.turn(-1); } }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 14px;
+                        background: tta.has-hover && root.mode == 0 ? Theme.surface-2 : transparent;
+                        accessible-role: button;
+                        accessible-label: title.text;
+                        accessible-action-default => { if root.mode == 0 { root.months = !root.months; } }
+                        title := Text {
+                            text: root.mode == 2 ? root.decade + " – " + (root.decade + 11) : root.months || root.mode == 1 ? root.year : Dates.month-name(root.month) + " " + root.year;
+                            font-size: Theme.fs-md;
+                            font-weight: 600;
+                            color: Theme.text;
+                        }
+                        tta := TouchArea { enabled: root.mode == 0; mouse-cursor: pointer; clicked => { root.months = !root.months; } }
+                    }
+                    Arrow { glyph: "›"; label: root.mode == 2 ? @tr("Years after") : root.months || root.mode == 1 ? @tr("Year after") : @tr("Month after"); clicked => { root.turn(1); } }
+                }
+                if root.mode == 0 && !root.months: VerticalLayout {
+                    height: 202px;
+                    HorizontalLayout {
+                        height: 22px;
+                        for d in 7: Text {
+                            width: 36px;
+                            text: Dates.weekday(Math.mod(d + Dates.week-start, 7));
+                            font-size: Theme.fs-sm;
+                            color: Theme.text-faint;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    for week in 6: HorizontalLayout {
+                        height: 30px;
+                        for col in 7: Rectangle {
+                            // Days before the 1st and after the last belong to the months beside.
+                            property <int> n: week * 7 + col - root.grid.offset + 1;
+                            property <int> side: n < 1 ? -1 : n > root.grid.days ? 1 : 0;
+                            property <int> d: side < 0 ? root.grid.before + n : side > 0 ? n - root.grid.days : n;
+                            property <int> cm: root.month + side < 1 ? 12 : root.month + side > 12 ? 1 : root.month + side;
+                            property <int> cy: root.month + side < 1 ? root.year - 1 : root.month + side > 12 ? root.year + 1 : root.year;
+                            property <bool> picked: root.sel.valid && root.sel.level >= 2 && root.sel.year == cy && root.sel.month == cm && root.sel.day == d;
+                            property <bool> is-today: root.now.year == cy && root.now.month == cm && root.now.day == d;
+                            width: 36px;
+                            accessible-role: button;
+                            accessible-label: Dates.text(cy, cm, d, 0, 0, false);
+                            accessible-item-selected: picked;
+                            accessible-action-default => { root.pick(cy, cm, d); }
+                            Rectangle {
+                                width: 28px;
+                                height: 28px;
+                                border-radius: 14px;
+                                background: picked ? Theme.accent : dta.has-hover ? Theme.surface-2 : transparent;
+                                border-width: is-today && !picked ? 1px : 0px;
+                                border-color: Theme.accent;
+                                animate background { duration: Theme.quick; }
+                                Text {
+                                    text: d;
+                                    font-size: Theme.fs;
+                                    font-weight: picked || is-today ? 600 : 400;
+                                    color: picked ? Theme.on-accent : is-today ? Theme.accent : side != 0 ? Theme.text-faint : Theme.text;
+                                }
+                            }
+                            dta := TouchArea { mouse-cursor: pointer; clicked => { root.pick(cy, cm, d); } }
+                        }
+                    }
+                }
+                if root.mode == 2: VerticalLayout {
+                    height: 202px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 6px;
+                    for r in 4: HorizontalLayout {
+                        spacing: 6px;
+                        for c in 3: Rectangle {
+                            property <int> yr: root.decade + r * 3 + c;
+                            property <bool> picked: root.sel.valid && root.sel.year == yr;
+                            property <bool> current: root.now.year == yr;
+                            width: 80px;
+                            border-radius: Theme.r-md;
+                            background: picked ? Theme.accent : yta.has-hover ? Theme.surface-2 : transparent;
+                            border-width: current && !picked ? 1px : 0px;
+                            border-color: Theme.accent;
+                            accessible-role: button;
+                            accessible-label: yr;
+                            accessible-action-default => { root.year = yr; root.coarse(yr, 1); }
+                            Text {
+                                text: yr;
+                                font-size: Theme.fs;
+                                font-weight: picked || current ? 600 : 400;
+                                color: picked ? Theme.on-accent : current ? Theme.accent : Theme.text;
+                            }
+                            yta := TouchArea { mouse-cursor: pointer; clicked => { root.year = yr; root.coarse(yr, 1); } }
+                        }
+                    }
+                }
+                if root.mode == 1 || (root.mode == 0 && root.months): VerticalLayout {
+                    height: 202px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 6px;
+                    for r in 4: HorizontalLayout {
+                        spacing: 6px;
+                        for c in 3: Rectangle {
+                            property <int> m: r * 3 + c + 1;
+                            property <bool> picked: root.sel.valid && root.sel.level >= 1 && root.sel.year == root.year && root.sel.month == m;
+                            property <bool> current: root.now.year == root.year && root.now.month == m;
+                            width: 80px;
+                            border-radius: Theme.r-md;
+                            background: picked ? Theme.accent : mta.has-hover ? Theme.surface-2 : transparent;
+                            border-width: current && !picked ? 1px : 0px;
+                            border-color: Theme.accent;
+                            accessible-role: button;
+                            accessible-label: Dates.month-name(m);
+                            accessible-action-default => { root.month-clicked(m); }
+                            Text {
+                                text: Dates.month-name(m);
+                                font-size: Theme.fs;
+                                font-weight: picked || current ? 600 : 400;
+                                color: picked ? Theme.on-accent : current ? Theme.accent : Theme.text;
+                                overflow: elide;
+                            }
+                            mta := TouchArea { mouse-cursor: pointer; clicked => { root.month-clicked(m); } }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                if root.mode == 0: VerticalLayout {
+                    spacing: 6px;
+                    HorizontalLayout {
+                        height: 28px;
+                        spacing: Theme.s2;
+                        VerticalLayout {
+                            alignment: center;
+                            Toggle {
+                                checked: root.sel.valid && root.sel.timed;
+                                label: @tr("At a time of day");
+                                toggled(on) => { root.clock(on ? 12 : 0, 0, on); }
+                            }
+                        }
+                        Text {
+                            text: root.sel.valid && root.sel.timed ? @tr("At") : @tr("At a time of day");
+                            font-size: Theme.fs;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        if root.sel.valid && root.sel.timed: HorizontalLayout {
+                            horizontal-stretch: 0;
+                            spacing: 4px;
+                            Clock {
+                                value: root.sel.hour;
+                                top: 23;
+                                accessible-label: @tr("Hour");
+                                changed-to(v) => { root.clock(v, root.sel.minute, true); }
+                            }
+                            Text { width: 6px; text: ":"; font-size: Theme.fs; font-weight: 600; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            Clock {
+                                value: root.sel.minute;
+                                top: 59;
+                                accessible-label: @tr("Minute");
+                                changed-to(v) => { root.clock(root.sel.hour, v, true); }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        Quick { text: @tr("Today"); clicked => { root.shortcut("today"); } }
+                        Quick { text: @tr("Yesterday"); clicked => { root.shortcut("yesterday"); } }
+                        Quick { text: @tr("7 days ago"); clicked => { root.shortcut("week"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        Quick { text: @tr("30 days ago"); clicked => { root.shortcut("month"); } }
+                        Quick { text: @tr("Start of month"); clicked => { root.shortcut("month_start"); } }
+                        Quick { text: @tr("Start of year"); clicked => { root.shortcut("year_start"); } }
+                    }
+                }
+                if root.mode != 0: VerticalLayout {
+                    height: 88px;
+                    alignment: start;
+                    spacing: 6px;
+                    Text {
+                        height: 28px;
+                        text: root.mode == 1 ? @tr("The whole month, from its first day to its last.") : @tr("The whole year, from January to December.");
+                        font-size: Theme.fs-sm;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        Quick { text: root.mode == 1 ? @tr("This month") : @tr("This year"); clicked => { root.shortcut("today"); } }
+                        Quick { text: root.mode == 1 ? @tr("Last month") : @tr("Last year"); clicked => { root.shortcut(root.mode == 1 ? "last_month" : "last_year"); } }
+                    }
+                }
+            }
+        }
+    }
+}

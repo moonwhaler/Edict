@@ -3,7 +3,7 @@ import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 import { Details } from "inspector.slint";
 import { Button, TextField, Toggle, Select, Card, SectionTitle, Splitter, DiffLine, DiffPart } from "components.slint";
-import { FieldEditor, StepEditor, MenuRow, Field, ParamField, TokenChip, LibraryItem, StepLibrary } from "recipe.slint";
+import { FieldEditor, StepEditor, OptionsEditor, MenuRow, Field, ParamField, TokenChip, LibraryItem, StepLibrary } from "recipe.slint";
 
 // One step in the Workbench flow. state: 0 none, 1 applied, 2 skipped
 // (condition), 3 turned off, 4 failed (note), 5 not reached, 6 after the stop.
@@ -263,10 +263,7 @@ component Inspector inherits Card {
                         Text { text: p.prompt; color: Theme.text-muted; font-size: Theme.fs-sm; }
                         TextField { text: p.value; edited(t) => { root.param-edited(p.id, t); } }
                     }
-                    for f in root.options: FieldEditor {
-                        field: f;
-                        win-width: root.win-width;
-                        win-height: root.win-height;
+                    OptionsEditor {
                         edited(k, v) => { root.option-edited(k, v); }
                         toggled(k, v) => { root.option-toggled(k, v); }
                         chosen(k, i) => { root.option-chosen(k, i); }
@@ -645,9 +642,11 @@ export component WorkbenchPage inherits Rectangle {
                 total: body.width;
                 min-left: 300px;
                 min-right: 340px;
-                default-ratio: 0.55;
-                ratio: 1 - root.ratio;
-                committed(r) => { root.ratio = 1 - r; root.ratio-committed(root.ratio); }
+                // The share of the right pane, bound both ways so the panes
+                // follow the pointer while it is dragged.
+                default-ratio: 0.45;
+                ratio <=> root.ratio;
+                committed(r) => { root.ratio-committed(r); }
             }
             if !root.narrow: Inspector {
                 horizontal-stretch: 1;

@@ -1,6 +1,10 @@
 //! Wires the UI to state, the preview worker and the rename thread.
 
+mod by_example;
 mod counts;
+mod groups;
+mod palette;
+mod selection;
 mod trials;
 mod undo;
 mod view;
@@ -48,6 +52,10 @@ fn matches_words(text: &str, query: &str) -> bool {
 enum Prompt {
     SaveAs,
     Preset(usize),
+    /// Name for a new group that starts with this step.
+    NewGroup(usize),
+    /// New name for the group this step is in.
+    RenameGroup(usize),
 }
 
 /// What to do once the user agrees to discard unsaved recipe edits.
@@ -81,6 +89,8 @@ struct State {
     generation: u64,
     rescan: bool,
     anchor: Option<usize>,
+    /// The conditions offered for the selected files ("files like these").
+    likes: Vec<crate::cond_edit::Row>,
     prompt: Option<Prompt>,
     pending: Option<Pending>,
     options_open: bool,
@@ -104,6 +114,12 @@ struct State {
     count_cancel: Arc<std::sync::atomic::AtomicBool>,
     count_serial: u64,
     counts: Option<(HashMap<&'static str, usize>, usize)>,
+    /// Groups of steps that are folded (by name; kept for the session).
+    collapsed: HashSet<String>,
+    /// The checked proposals the "rename by example" panel shows.
+    example: Vec<by_example::Checked>,
+    /// The name last typed there, to ask again when the second example changes.
+    example_wanted: String,
     /// The groups the Problems panel shows: their files and their fixes.
     problem_groups: Vec<(Vec<PathBuf>, Vec<crate::fixes::Fix>)>,
 }
@@ -291,6 +307,7 @@ impl Ctx {
         self.refresh_goals();
         self.refresh_problems();
         self.refresh_cond_notes();
+        self.refresh_selection();
         let c = self.model.counts();
         ui.set_count_all(c.all as i32);
         ui.set_count_changes(c.changes as i32);
@@ -666,6 +683,7 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         generation: 0,
         rescan: true,
         anchor: None,
+        likes: Vec::new(),
         prompt: None,
         pending: None,
         options_open: false,
@@ -679,6 +697,9 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         from_text: false,
         history: undo::History::default(),
         problem_groups: Vec::new(),
+        example: Vec::new(),
+        example_wanted: String::new(),
+        collapsed: HashSet::new(),
         trials: trials::Trials::default(),
         count_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         count_serial: 0,
@@ -905,6 +926,41 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
     }
 
     {
+        use crate::dates;
+        let shown = |p: Option<dates::Parts>| match p {
+            Some(p) => crate::DateParts {
+                valid: true,
+                year: p.year,
+                month: p.month,
+                day: p.day,
+                hour: p.hour,
+                minute: p.minute,
+                timed: p.timed,
+                level: p.level,
+            },
+            None => crate::DateParts::default(),
+        };
+        let d = ui.global::<crate::Dates>();
+        // Tests always get weeks that start on Monday.
+        let week_start = if cfg!(test) { 0 } else { dates::week_start(&dates::time_locale()) };
+        d.set_week_start(week_start);
+        d.on_parse(move |text| shown(dates::parse(&text)));
+        d.on_grid(move |year, month| {
+            let (offset, days, before) = dates::grid(year, month, week_start);
+            crate::MonthGrid { offset, days, before }
+        });
+        d.on_text(|year, month, day, hour, minute, timed| {
+            let level = if timed { 3 } else { 2 };
+            dates::text(dates::Parts { year, month, day, hour, minute, timed, level }).into()
+        });
+        d.on_coarse(|year, month, level| {
+            let level = level.clamp(0, 1);
+            dates::text(dates::Parts { year, month, day: 1, hour: 0, minute: 0, timed: false, level }).into()
+        });
+        d.on_today(move || shown(Some(dates::parts(dates::today()))));
+        d.on_preset(move |id| shown(dates::preset(&id, dates::today()).map(dates::parts)));
+    }
+    {
         ui.global::<Util>().on_matches(|text, query| matches_words(&text, &query));
         let weak = ui.as_weak();
         ui.global::<Util>().on_first_match(move |values, labels, key, query| {
@@ -921,6 +977,40 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
                 .map_or(-1, |i| i as i32)
         });
     }
+    {
+        // "Insert value": the first value the search matches.
+        let weak = ui.as_weak();
+        ui.global::<crate::TokenSearch>().on_first(move |tokens, query| {
+            let Some(ui) = weak.upgrade() else { return SharedString::new() };
+            let strings = ui.global::<Strings>();
+            tokens
+                .iter()
+                .find(|t| {
+                    let text = format!(
+                        "{} {} {} {}",
+                        strings.invoke_token_label(t.name.clone()),
+                        t.name,
+                        t.value,
+                        strings.invoke_token_group(t.group.clone())
+                    );
+                    matches_words(&text, &query)
+                })
+                .map(|t| t.name)
+                .unwrap_or_default()
+        });
+    }
+    {
+        // Engine messages in the user's language.
+        let weak = ui.as_weak();
+        crate::messages::set_translator(Box::new(move |k| {
+            weak.upgrade()
+                .map(|ui| {
+                    let [a, b, c] = k.args.clone();
+                    ui.global::<Strings>().invoke_issue(k.code.into(), a.into(), b.into(), c.into()).to_string()
+                })
+                .unwrap_or_default()
+        }));
+    }
     wire(ui, &ctx);
     {
         let c = ctx.clone();
@@ -930,6 +1020,29 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
             .with(|sink| *sink.borrow_mut() = Some(Box::new(move |r: counts::Counted| c.show_value_counts(r))));
         let c = ctx.clone();
         ui.global::<crate::Details>().on_opened(move || c.start_value_counts());
+        let groups = ui.global::<crate::Groups>();
+        let c = ctx.clone();
+        groups.on_action(move |i, what| c.group_action(i.max(0) as usize, &what));
+        let c = ctx.clone();
+        groups.on_toggled(move |i, on| c.group_toggled(i.max(0) as usize, on));
+        let example = ui.global::<crate::Example>();
+        let c = ctx.clone();
+        example.on_changed(move |wanted| {
+            // An empty text is the panel opening: start from the file's name.
+            if wanted.is_empty() {
+                c.example_reset();
+            } else {
+                c.example_changed(&wanted);
+            }
+        });
+        let c = ctx.clone();
+        example.on_second_changed(move || c.example_second_changed());
+        let c = ctx.clone();
+        example.on_use(move |i| c.example_use(i.max(0) as usize));
+        let c = ctx.clone();
+        ui.global::<crate::Palette>().on_search(move |q| c.palette_search(&q));
+        let c = ctx.clone();
+        ui.global::<crate::Palette>().on_run(move |id| c.palette_run(&id));
     }
     ctx.reset_history();
     Ok(App {
@@ -970,6 +1083,22 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
         let c = ctx.clone();
         goals.on_picked(move |id| c.discard_guard(Pending::Starter(id.to_string())));
         let c = ctx.clone();
+        goals.on_hint(move |id| {
+            let Some(hint) = crate::goals::Hint::from_id(&id) else { return };
+            let text = format!("schema = 1\nname = \"hint\"\n{}", hint.steps());
+            let Ok(loaded) = recipe::parse(&text) else { return };
+            {
+                let mut st = c.st.borrow_mut();
+                st.recipe.steps.extend(loaded.recipe.steps);
+                st.selected_step = st.recipe.steps.len() as i32 - 1;
+            }
+            c.recipe_changed();
+            if let Some(ui) = c.ui() {
+                let title = ui.global::<Strings>().invoke_step_title(hint.step_kind().into());
+                c.toast_edit(ui.global::<Strings>().invoke_step_added(title));
+            }
+        });
+        let c = ctx.clone();
         goals.on_dismissed(move || {
             c.st.borrow_mut().goals_dismissed = true;
             c.refresh_goals();
@@ -996,6 +1125,28 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
             }
             c.checkpoint();
             c.changed(false);
+        });
+        let c = ctx.clone();
+        ui.global::<crate::Selection>().on_act(move |what| c.selection_act(&what));
+        let c = ctx.clone();
+        ui.global::<crate::Selection>().on_open(move |row, reveal| c.open_file(c.row_file(row), reveal));
+        let c = ctx.clone();
+        ui.global::<crate::Details>().on_launch(move |reveal| c.open_file(c.focus_path(), reveal));
+        let c = ctx.clone();
+        names.on_edit_selected(move || {
+            // The selected row, as the list shows it now.
+            let Some(ui) = c.ui() else { return };
+            let Some(path) = c.model.selection().into_iter().next() else { return };
+            let row = (0..ui.get_rows().row_count()).find(|&i| c.model.source(i).as_ref() == Some(&path));
+            if let Some(row) = row {
+                ui.global::<Names>().set_editing(row as i32);
+            }
+        });
+        let c = ctx.clone();
+        names.on_inspect(move |row| {
+            let Some(path) = c.model.source(row.max(0) as usize) else { return };
+            c.set_mode(1);
+            c.wb_show(path);
         });
         let c = ctx.clone();
         names.on_reset(move |row| {

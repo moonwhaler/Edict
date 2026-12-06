@@ -32,8 +32,8 @@ pub fn problem_code(p: &Problem) -> (i32, String) {
         Problem::SourceMissing => (14, String::new()),
         Problem::Io { message } => (15, message.clone()),
         Problem::MissingValue { token, .. } => (16, token.clone()),
-        // Free-text step errors stay English for now (known gap, M4).
-        Problem::Step { message, .. } => (17, message.clone()),
+        // Known step errors are shown in the user's language.
+        Problem::Step { message, .. } => (17, crate::messages::localize(message)),
         Problem::GroupProblem => (18, String::new()),
         Problem::CopyFolder => (19, String::new()),
         Problem::SameAsSource => (20, String::new()),
@@ -196,6 +196,12 @@ impl PreviewModel {
     pub fn select_all(&self) {
         let all = self.visible_sources();
         *self.selected.borrow_mut() = all.into_iter().collect();
+        self.notify.reset();
+    }
+
+    /// Unselects every row.
+    pub fn clear_selection(&self) {
+        self.selected.borrow_mut().clear();
         self.notify.reset();
     }
 

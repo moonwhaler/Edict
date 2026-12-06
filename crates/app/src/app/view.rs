@@ -51,6 +51,29 @@ impl Keep for Field {
     }
 }
 
+/// Keeps `old`'s list (updated in place) when `new` has the same shape.
+fn keep_rows<T: Clone + PartialEq + Keep + 'static>(
+    new: &mut ModelRc<T>,
+    old: &ModelRc<T>,
+    same: impl Fn(&T, &T) -> bool,
+) {
+    if sync(old, new.iter().collect(), same).is_none() {
+        *new = old.clone();
+    }
+}
+
+fn same_part(a: &SentencePart, b: &SentencePart) -> bool {
+    a.is_field == b.is_field && same_field(&a.field, &b.field)
+}
+
+impl Keep for crate::OptionSection {
+    fn keep(&mut self, old: &Self) {
+        keep_rows(&mut self.sentence, &old.sentence, same_part);
+        keep_rows(&mut self.blocks, &old.blocks, same_field);
+        keep_rows(&mut self.more, &old.more, same_field);
+    }
+}
+
 impl Keep for SentencePart {
     fn keep(&mut self, old: &Self) {
         self.field.keep(&old.field);
@@ -62,14 +85,43 @@ thread_local! {
     static HINTS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
 }
 
-/// The values a condition can test, in picker order.
-pub(super) fn cond_tokens() -> Vec<&'static str> {
+thread_local! {
+    /// Pieces the recipe's "take apart the name" steps produce ("part.season").
+    static PARTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The values a condition can test, in picker order: pieces taken out of
+/// the name first, then everything a file has.
+pub(super) fn cond_tokens() -> Vec<String> {
     use edict_engine::metadata::Family;
-    edict_engine::tokens::TOKENS
-        .iter()
-        .filter(|t| !matches!(t.family, Family::Hash(_)) && !matches!(t.name, "dir" | "path" | "depth"))
-        .map(|t| t.name)
-        .collect()
+    let mut out = PARTS.with(|p| p.borrow().clone());
+    out.extend(
+        edict_engine::tokens::TOKENS
+            .iter()
+            .filter(|t| !matches!(t.family, Family::Hash(_)) && !matches!(t.name, "dir" | "path" | "depth"))
+            .map(|t| t.name.to_owned()),
+    );
+    out
+}
+
+/// Remembers the recipe's extracted parts; true when they changed.
+fn note_parts(recipe: &Recipe) -> bool {
+    let mut parts: Vec<String> = Vec::new();
+    for step in &recipe.steps {
+        if let edict_engine::steps::StepConfig::Extract(e) = step {
+            for name in e.parts() {
+                let token = format!("part.{name}");
+                if !parts.contains(&token) {
+                    parts.push(token);
+                }
+            }
+        }
+    }
+    PARTS.with(|p| {
+        let changed = *p.borrow() != parts;
+        *p.borrow_mut() = parts;
+        changed
+    })
 }
 
 fn cond_rows(source: &str) -> (Vec<crate::CondRow>, bool, bool) {
@@ -88,6 +140,7 @@ fn cond_rows(source: &str) -> (Vec<crate::CondRow>, bool, bool) {
                 value: r.value.as_str().into(),
                 ops: ModelRc::new(VecModel::from(ops.iter().map(|o| SharedString::from(*o)).collect::<Vec<_>>())),
                 hint: HINTS.with(|h| h.borrow().get(&r.token).cloned().unwrap_or_default()).into(),
+                date: crate::cond_edit::is_date(&r.token),
             }
         })
         .collect();
@@ -288,6 +341,23 @@ impl Ctx {
             }
             None => (SharedString::new(), Vec::new()),
         };
+        // Patterns in the names, unless the recipe already deals with them.
+        let hints: Vec<crate::NameHint> = if st.goals_dismissed {
+            Vec::new()
+        } else {
+            self.model
+                .latest()
+                .map(|p| crate::goals::hints(p.plan.rows.iter().take(20_000).map(|r| r.source.as_path())))
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(h, _)| !st.recipe.steps.iter().any(|s| recipe_edit::kind_of(s) == h.step_kind()))
+                .take(3)
+                .map(|(h, n)| crate::NameHint { id: h.id().into(), count: n as i32 })
+                .collect()
+        };
+        if hints.len() != goals.get_hints().row_count() || goals.get_hints().iter().zip(&hints).any(|(a, b)| a != *b) {
+            goals.set_hints(ModelRc::new(VecModel::from(hints)));
+        }
         goals.set_fitting_title(title);
         if goals.get_fitting().row_count() != cards.len() || !cards.is_empty() {
             goals.set_fitting(ModelRc::new(VecModel::from(cards)));
@@ -299,14 +369,39 @@ impl Ctx {
         let strings = ui.global::<Strings>();
         let label = |k: &str, v: &str| strings.invoke_choice_label_for(k.into(), v.into()).to_string();
         let st = self.st.borrow();
+        if note_parts(&st.recipe) {
+            ui.global::<crate::Conditions>().set_tokens(ModelRc::new(VecModel::from(
+                cond_tokens().into_iter().map(SharedString::from).collect::<Vec<_>>(),
+            )));
+        }
         let cards: Vec<StepCard> = st
             .recipe
             .steps
             .iter()
-            .map(|s| StepCard {
-                kind: recipe_edit::kind_of(s).into(),
-                summary: recipe_edit::summary(s, &label).into(),
-                enabled: s.enabled(),
+            .enumerate()
+            .map(|(i, s)| {
+                let group = s.group().unwrap_or_default();
+                let block = recipe_edit::block(&st.recipe, i);
+                let members = &st.recipe.steps[block.clone()];
+                let above = i.checked_sub(1).and_then(|p| st.recipe.steps[p].group()).unwrap_or_default();
+                StepCard {
+                    kind: recipe_edit::kind_of(s).into(),
+                    summary: recipe_edit::summary(s, &label).into(),
+                    enabled: s.enabled(),
+                    group: group.into(),
+                    head: !group.is_empty() && block.start == i,
+                    members: members.len() as i32,
+                    group_on: members.iter().any(edict_engine::steps::StepConfig::enabled),
+                    // A folded group says what is inside it.
+                    group_summary: members
+                        .iter()
+                        .map(|m| strings.invoke_step_title(recipe_edit::kind_of(m).into()).to_string())
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                        .into(),
+                    hidden: !group.is_empty() && st.collapsed.contains(group),
+                    above: if group.is_empty() { above.into() } else { SharedString::new() },
+                }
             })
             .collect();
         if let Some(m) = sync(&ui.get_steps(), cards, |a, b| a.kind == b.kind) {
@@ -338,7 +433,9 @@ impl Ctx {
             .iter()
             .filter_map(|p| p.field.as_ref())
             .filter(|f| !f.error.is_empty())
-            .map(|f| format!("{}: {}", strings.invoke_field_label(f.key.into()), f.error).into())
+            .map(|f| {
+                format!("{}: {}", strings.invoke_field_label(f.key.into()), crate::messages::localize(&f.error)).into()
+            })
             .collect();
         let parts: Vec<SentencePart> = form
             .sentence
@@ -363,25 +460,74 @@ impl Ctx {
         if let Some(m) = sync(&step_form.get_more(), form.more.into_iter().map(to_field).collect(), same_field) {
             step_form.set_more(m);
         }
-        let mut options: Vec<Field> = recipe_edit::options(&st.recipe).into_iter().map(to_field).collect();
-        // How a run treats clashes and other systems' rules: app settings,
-        // shown with the recipe's output because that is where they matter.
+        // The recipe's settings. How a run treats clashes and other systems'
+        // rules are app settings, shown with the result because that is
+        // where they matter.
         const POLICIES: [&str; 3] = ["fail", "skip", "suffix"];
         let policy = st.settings.policy.clamp(0, 2);
-        options.push(Field {
-            key: "run.policy".into(),
-            kind: recipe_edit::Kind::Choice as i32,
+        let mut views = recipe_edit::options(&st.recipe);
+        let blank = |key: &'static str, kind: recipe_edit::Kind| FieldView {
+            key,
+            kind,
+            value: String::new(),
+            checked: false,
+            choices: &[],
+            current: 0,
+            spans: Vec::new(),
+            error: String::new(),
+            hidden: false,
+        };
+        views.push(FieldView {
             value: POLICIES[policy as usize].into(),
-            choices: ModelRc::new(VecModel::from(POLICIES.map(SharedString::from).to_vec())),
-            current: policy,
-            ..Field::default()
+            choices: &POLICIES,
+            current: policy as usize,
+            ..blank("run.policy", recipe_edit::Kind::Choice)
         });
-        options.push(Field {
-            key: "run.portable".into(),
-            kind: recipe_edit::Kind::Switch as i32,
-            checked: st.settings.portable,
-            ..Field::default()
-        });
+        views.push(FieldView { checked: st.settings.portable, ..blank("run.portable", recipe_edit::Kind::Switch) });
+        // The destination only matters when files are moved or copied.
+        let in_place = views.iter().any(|f| f.key == "output.mode" && f.value == "rename");
+        let sections: Vec<crate::OptionSection> = [
+            ("files", &["filter.extensions", "filter.when", "companions.enabled"][..]),
+            (
+                "order",
+                &["order.by", "counter.start", "counter.step", "counter.reset_on", "order.desc", "counter.pad"][..],
+            ),
+            ("result", &["output.mode", "run.policy", "output.to", "output.verify", "run.portable"][..]),
+            ("lookup", &["lookup.map", "lookup.file"][..]),
+        ]
+        .into_iter()
+        .map(|(id, keys)| {
+            let fields: Vec<FieldView> = keys
+                .iter()
+                .filter_map(|k| views.iter().find(|f| f.key == *k).cloned())
+                .map(|f| FieldView { hidden: in_place && matches!(f.key, "output.to" | "output.verify"), ..f })
+                .collect();
+            let form = recipe_edit::form(&strings.invoke_option_sentence(id.into()), fields);
+            let rows =
+                |v: Vec<FieldView>| ModelRc::new(VecModel::from(v.into_iter().map(to_field).collect::<Vec<_>>()));
+            crate::OptionSection {
+                id: id.into(),
+                sentence: ModelRc::new(VecModel::from(
+                    form.sentence
+                        .into_iter()
+                        .map(|p| SentencePart {
+                            text: p.text.into(),
+                            tail: p.tail.into(),
+                            is_field: p.field.is_some(),
+                            field: p.field.map(to_field).unwrap_or_default(),
+                        })
+                        .collect::<Vec<_>>(),
+                )),
+                blocks: rows(form.blocks),
+                more: rows(form.more),
+            }
+        })
+        .collect();
+        let options_form = ui.global::<crate::OptionsForm>();
+        if let Some(m) = sync(&options_form.get_sections(), sections, |a, b| a.id == b.id) {
+            options_form.set_sections(m);
+        }
+        let options: Vec<Field> = views.into_iter().map(to_field).collect();
         let value_of =
             |key: &str| options.iter().find(|f| f.key == key).map(|f| f.value.to_string()).unwrap_or_default();
         let files = match value_of("filter.extensions") {
@@ -411,8 +557,10 @@ impl Ctx {
             })
             .collect();
         ui.set_params(ModelRc::new(VecModel::from(params)));
-        let issues: Vec<SharedString> =
-            recipe_issues(&st.recipe, recipe_base(st.source.as_deref())).into_iter().map(Into::into).collect();
+        let issues: Vec<SharedString> = recipe_issues(&st.recipe, recipe_base(st.source.as_deref()))
+            .iter()
+            .map(|i| crate::messages::localize(i).into())
+            .collect();
         ui.set_issues(ModelRc::new(VecModel::from(issues)));
         ui.set_recipe_name(st.recipe.name.clone().into());
         ui.set_dirty(st.dirty);
@@ -811,7 +959,7 @@ pub(super) fn to_field(f: FieldView) -> Field {
         spans: ModelRc::new(VecModel::from(
             f.spans.into_iter().map(|(text, kind)| Span { text: text.into(), kind }).collect::<Vec<_>>(),
         )),
-        error: f.error.into(),
+        error: crate::messages::localize(&f.error).into(),
     }
 }
 

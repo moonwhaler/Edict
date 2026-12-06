@@ -28,11 +28,15 @@ pub struct PadNumbers {
     pub enabled: bool,
     #[serde(default)]
     pub when: Option<String>,
+    /// The named block of steps this one belongs to; steps next to each
+    /// other with the same name form a group in the editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 impl Default for PadNumbers {
     fn default() -> Self {
-        Self { digits: 2, which: Which::All, enabled: true, when: None }
+        Self { digits: 2, which: Which::All, enabled: true, when: None, group: None }
     }
 }
 

@@ -11,6 +11,7 @@ mod capped;
 mod document;
 mod hash;
 mod image;
+mod iptc;
 mod kind;
 mod place;
 mod video;

@@ -193,6 +193,18 @@ fn conditions_evaluate() {
     assert!(c("$disc == 2").unwrap());
     assert!(c("n > 5").unwrap());
     assert!(!c("modified == 'not a date'").unwrap());
+    // A day stands for the whole day; a time is as exact as it is written.
+    assert!(c("modified == '2024-03-09' and modified <= '2024-03-09' and '2024-03-09' >= modified").unwrap());
+    assert!(!c("modified > '2024-03-09' or modified != '2024-03-09' or modified == '2024-03-10'").unwrap());
+    assert!(c("modified == '2024-03-09 23:30' and modified == '2024-03-09T23:30:00'").unwrap());
+    assert!(c("modified > '2024-03-09 23:29' and modified < '2024-03-09 23:31'").unwrap());
+    // A year or a month alone stands for all of it.
+    assert!(
+        c("modified == '2024' and modified == '2024-03' and modified <= '2024-03' and modified >= '2024'").unwrap()
+    );
+    assert!(!c("modified > '2024' or modified < '2024-03' or modified == '2023' or modified == '2024-04'").unwrap());
+    assert!(c("modified > '2023' and modified < '2024-04' and modified == 2024 and modified > 2023").unwrap());
+    assert!(!c("modified == '2024-13'").unwrap());
     assert!(matches!(c("album == 'x'"), Err(EvalError::Missing { .. })));
 }
 

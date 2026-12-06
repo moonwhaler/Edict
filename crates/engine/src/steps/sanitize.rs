@@ -27,11 +27,15 @@ pub struct Sanitize {
     pub enabled: bool,
     #[serde(default)]
     pub when: Option<String>,
+    /// The named block of steps this one belongs to; steps next to each
+    /// other with the same name form a group in the editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 impl Default for Sanitize {
     fn default() -> Self {
-        Self { target: portable(), replacement: underscore(), ascii: false, enabled: true, when: None }
+        Self { target: portable(), replacement: underscore(), ascii: false, enabled: true, when: None, group: None }
     }
 }
 

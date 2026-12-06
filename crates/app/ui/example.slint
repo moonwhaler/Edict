@@ -1,0 +1,163 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+import { Button, TextField, DiffLine, DiffPart } from "components.slint";
+
+// Rename by example: the user types the name they want for one file; Rust
+// answers with recipes that produce it, each shown with what it does to the
+// first few files.
+// Another file under a proposal: its name now, and the new one with what
+// changed marked.
+export struct ExampleSample { original: string, target: string, parts: [DiffPart] }
+// lines: how each number typed was read; unfit: the last line is a warning.
+export struct ExampleProposal { shape: string, lines: [string], unfit: bool, samples: [ExampleSample] }
+export global Example {
+    in-out property <bool> open;
+    // The example file's current name; empty when no file is loaded.
+    in property <string> original;
+    in property <[ExampleProposal]> proposals;
+    // Something was typed that differs from the current name.
+    in property <bool> tried;
+    // A second file, to say what is meant when one example leaves it open:
+    // its current name, and the name wanted for it. Until the user edits
+    // it, it shows what the first proposal gives that file.
+    in property <string> second-original;
+    in-out property <string> second-wanted;
+    in-out property <bool> second-edited;
+    callback second-changed();
+    callback changed(string);
+    callback use(int);
+}
+
+export component ExamplePanel inherits Rectangle {
+    property <string> wanted: Example.original;
+    background: #0006;
+    TouchArea { clicked => { Example.open = false; } }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: max(16px, min(72px, parent.height * 0.08));
+        width: min(640px, parent.width - 32px);
+        height: min(body.preferred-height, parent.height - 2 * self.y);
+        background: Theme.surface;
+        border-radius: Theme.r-lg;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.shadow;
+        clip: true;
+        TouchArea { }
+        body := VerticalLayout {
+            padding: Theme.s4;
+            spacing: Theme.s3;
+            HorizontalLayout {
+                Text { text: @tr("Rename by example"); font-size: Theme.fs-xl; font-weight: 600; color: Theme.text; horizontal-stretch: 1; }
+                Button { text: @tr("Close"); variant: 2; clicked => { Example.open = false; } }
+            }
+            if Example.original == "": Text {
+                text: @tr("Add some files first: the example is one of them.");
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+            if Example.original != "": VerticalLayout {
+                spacing: Theme.s2;
+                Text {
+                    text: @tr("Type the name you want for this file. Edict works out steps that produce it and shows what they do to the other files.");
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+                Text { text: Example.original; font-family: Theme.mono; color: Theme.text-muted; overflow: elide; }
+                Timer {
+                    interval: 10ms;
+                    running: true;
+                    triggered => { field.focus(); field.select-all(); self.running = false; }
+                }
+                field := TextField {
+                    height: 36px;
+                    mono: true;
+                    text <=> root.wanted;
+                    accessible-label: @tr("The name you want");
+                    edited(t) => { Example.changed(t); }
+                    cancelled => { Example.open = false; }
+                    accepted => { if Example.proposals.length > 0 { Example.use(0); } }
+                }
+            }
+            if Example.tried && Example.second-original != "": VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: Example.second-edited
+                        ? @tr("Second example: only recipes that give both names are shown.")
+                        : @tr("Not what you want for the next file? Correct its name here, and Edict learns from both.");
+                    color: Theme.text-muted;
+                    font-size: Theme.fs-sm;
+                    wrap: word-wrap;
+                }
+                Text { text: Example.second-original; font-family: Theme.mono; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
+                HorizontalLayout {
+                    spacing: Theme.s2;
+                    TextField {
+                        height: 32px;
+                        mono: true;
+                        text <=> Example.second-wanted;
+                        bound: Example.second-wanted;
+                        accessible-label: @tr("The name you want for the next file");
+                        edited(t) => { Example.second-edited = true; Example.second-changed(); }
+                        cancelled => { Example.open = false; }
+                        accepted => { if Example.proposals.length > 0 { Example.use(0); } }
+                    }
+                    if Example.second-edited: Button {
+                        text: @tr("Forget");
+                        compact: true;
+                        variant: 2;
+                        clicked => { Example.second-edited = false; Example.second-changed(); }
+                    }
+                }
+            }
+            if Example.tried && Example.proposals.length == 0: Text {
+                text: Example.second-edited ? @tr("No recipe found that gives both names. Check the second example, or forget it.") : @tr("No recipe found that gives exactly this name. Keep parts of the current name, a date of the file or a number, or build the steps by hand.");
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+            // Up to six readings: the list scrolls when the window is small.
+            if Example.proposals.length > 0: ScrollView {
+                height: min(list.preferred-height, max(140px, root.height - 430px));
+                list := VerticalLayout {
+                    spacing: Theme.s3;
+                    padding-right: 10px;
+                    for p[i] in Example.proposals: Rectangle {
+                        border-radius: Theme.r-md;
+                        border-width: 1px;
+                        border-color: i == 0 ? Theme.accent : Theme.border;
+                        background: Theme.bg;
+                        VerticalLayout {
+                            padding: Theme.s3;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: Theme.s2;
+                                Text { text: Strings.example-shape(p.shape); font-weight: 600; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                                Button { text: @tr("Use this"); variant: i == 0 ? 1 : 0; compact: true; clicked => { Example.use(i); } }
+                            }
+                            for l[li] in p.lines: Text {
+                                text: l;
+                                color: p.unfit && li == p.lines.length - 1 ? Theme.danger : Theme.text-muted;
+                                font-size: Theme.fs-sm;
+                                wrap: word-wrap;
+                            }
+                            // The other files: the name now, and under it the new one.
+                            for s in p.samples: VerticalLayout {
+                                padding-top: 6px;
+                                spacing: 1px;
+                                Text { text: s.original; font-family: Theme.mono; font-size: Theme.fs-sm; color: Theme.text-faint; overflow: elide; }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text { text: "→"; color: Theme.accent; font-size: Theme.fs-sm; vertical-alignment: center; }
+                                    DiffLine { parts: s.parts; size: Theme.fs-sm; weight: 500; horizontal-stretch: 1; fade-to: Theme.bg; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

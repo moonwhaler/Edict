@@ -3,8 +3,14 @@
 
 mod app;
 mod cond_edit;
+mod dates;
+mod desktop;
+mod example;
 mod fixes;
 mod goals;
+mod likes;
+mod messages;
+mod opener;
 mod persist;
 mod preview;
 mod recipe_edit;
@@ -22,10 +28,26 @@ mod ui {
 pub use ui::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The desktop entry, for a binary no package installed (see desktop.rs).
+    let flag = std::env::args().nth(1).unwrap_or_default();
+    if matches!(flag.as_str(), "--install-desktop" | "--uninstall-desktop") {
+        let data = desktop::data_home().ok_or("no home folder to install into")?;
+        let done = if flag == "--install-desktop" {
+            desktop::install(&data, &std::env::current_exe()?)?
+        } else {
+            desktop::uninstall(&data)?
+        };
+        for path in done {
+            println!("{}", path.display());
+        }
+        return Ok(());
+    }
     // Pin the winit backend (S2: drop events come through its window hook).
     if std::env::var_os("SLINT_BACKEND").is_none() {
         slint::BackendSelector::new().backend_name("winit".into()).select()?;
     }
+    // Wayland finds the window's icon through this id and the desktop entry.
+    slint::set_xdg_app_id(desktop::APP_ID)?;
     // Paths given on the command line ("Open with") replace the restored ones.
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).filter(|p| p.exists()).collect();
     let ui = AppWindow::new()?;

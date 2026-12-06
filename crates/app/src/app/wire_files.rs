@@ -87,9 +87,11 @@ pub(super) fn wire_files(ui: &AppWindow, ctx: &Ctx) {
         }
         c.refresh_tokens();
         c.request_trace();
+        c.refresh_selection();
     });
     on!(on_select_all, |c| {
         c.model.select_all();
+        c.refresh_selection();
     });
     on!(on_toggle_exclude, |c, i| {
         let Some(path) = c.model.source(i as usize) else { return };

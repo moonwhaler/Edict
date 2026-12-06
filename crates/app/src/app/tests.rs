@@ -295,6 +295,85 @@ fn screenshots() {
     ui.global::<StepForm>().set_more_open(true);
     preview_now(&_app);
     shot("15-condition");
+    // The date picker of a condition on a date.
+    {
+        let conditions = ui.global::<crate::Conditions>();
+        conditions.invoke_set_token("when".into(), 1, "modified".into());
+        conditions.invoke_set_op("when".into(), 1, "ge".into());
+        conditions.invoke_set_value("when".into(), 1, "2024-07-15 14:30".into());
+        preview_now(&_app);
+        if let Some(b) = ElementHandle::find_by_accessible_label(&ui, "Pick a date").next() {
+            b.mock_single_click(PointerEventButton::Left);
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+            shot("25-date-picker");
+            if let Some(t) = ElementHandle::find_by_accessible_label(&ui, "July 2024").next() {
+                t.mock_single_click(PointerEventButton::Left);
+                i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+                shot("26-date-picker-months");
+            }
+            if let Some(t) = ElementHandle::find_by_accessible_label(&ui, "Year").next() {
+                t.mock_single_click(PointerEventButton::Left);
+                i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+                shot("27-date-picker-years");
+            }
+            let position = slint::LogicalPosition::new(300.0, 700.0);
+            let button = PointerEventButton::Left;
+            ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+            ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+        }
+        conditions.invoke_remove("when".into(), 1);
+        conditions.invoke_add("when".into());
+        preview_now(&_app);
+    }
+    // The hint on a row button.
+    if let Some(b) = ElementHandle::find_by_accessible_label(&ui, "File details").next() {
+        let (p, s) = (b.absolute_position(), b.size());
+        let position = slint::LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0);
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+        std::thread::sleep(Duration::from_millis(450));
+        slint::platform::update_timers_and_animations();
+        shot("22-row-hint");
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(300.0, 700.0) });
+    }
+    // Several rows selected: the bar, and "files like these" in a step.
+    ui.invoke_row_pressed(0, false, false);
+    ui.invoke_row_pressed(2, true, false);
+    shot("23-selection");
+    ui.global::<crate::Selection>().invoke_act("clear".into());
+    // Settings.
+    ui.invoke_open_settings();
+    shot("24-settings");
+    ui.invoke_close_settings();
+    // A group of steps, open and folded.
+    ui.invoke_new_recipe();
+    ui.invoke_confirm_done(true);
+    for kind in ["clean", "case", "date", "number"] {
+        ui.invoke_add_step(kind.into());
+    }
+    let groups = ui.global::<crate::Groups>();
+    groups.invoke_action(0, "group".into());
+    ui.set_prompt_value("Tidy up".into());
+    ui.invoke_prompt_done(true);
+    groups.invoke_action(1, "join".into());
+    ui.invoke_select_step(1);
+    preview_now(&_app);
+    shot("20-group");
+    groups.invoke_action(0, "fold".into());
+    shot("21-group-folded");
+    // Rename by example and the command palette.
+    ui.invoke_new_recipe();
+    ui.invoke_confirm_done(true);
+    preview_now(&_app);
+    ui.invoke_row_pressed(1, false, false);
+    ui.global::<crate::Example>().invoke_changed("".into());
+    ui.global::<crate::Example>().set_open(true);
+    ui.global::<crate::Example>().invoke_changed("Holiday 0042 - S01E42.jpg".into());
+    shot("18-example");
+    ui.global::<crate::Example>().set_open(false);
+    ui.global::<crate::Palette>().invoke_search("add".into());
+    ui.global::<crate::Palette>().set_open(true);
+    shot("19-palette");
+    ui.global::<crate::Palette>().set_open(false);
     ui.invoke_language_changed(2);
     shot("16-german");
     ui.global::<Problems>().set_open(true);
@@ -359,6 +438,46 @@ fn panes_resize_with_a_divider_and_remember_it() {
     press_release(&ui, c);
     assert!((ui.get_recipe_ratio() - 0.34).abs() < 0.001, "{}", ui.get_recipe_ratio());
     assert!((saved().layout.recipe_ratio - 0.34).abs() < 0.001);
+}
+
+/// The divider in Inspect follows the pointer while it is dragged (step by
+/// step, as a hand moves it) and the result is remembered.
+#[test]
+fn the_inspect_divider_follows_the_pointer() {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let (dir, ui, app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    ui.show().unwrap();
+    ui.invoke_add_step("case".into());
+    app.ctx.set_mode(1);
+    let divider = || {
+        // The Rename page keeps its own divider further right; this is the
+        // one between the steps and the step settings.
+        ElementHandle::find_by_element_type_name(&ui, "Splitter")
+            .filter(|s| s.size().height > 100.0)
+            .min_by(|a, b| a.absolute_position().x.total_cmp(&b.absolute_position().x))
+            .expect("divider")
+    };
+    let start = center(&divider());
+    let before = ui.get_wb_ratio();
+    let total = 1280.0 - 32.0; // the page's padding on both sides
+    ui.window().dispatch_event(WindowEvent::PointerMoved { position: start });
+    ui.window().dispatch_event(WindowEvent::PointerPressed { position: start, button: PointerEventButton::Left });
+    for step in 1..=5 {
+        let position = slint::LogicalPosition::new(start.x + 20.0 * step as f32, start.y);
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+        // The divider is under the pointer after every move.
+        let at = center(&divider()).x;
+        assert!((at - position.x).abs() < 3.0, "step {step}: divider at {at}, pointer at {}", position.x);
+    }
+    let end = slint::LogicalPosition::new(start.x + 100.0, start.y);
+    ui.window().dispatch_event(WindowEvent::PointerReleased { position: end, button: PointerEventButton::Left });
+    let after = ui.get_wb_ratio();
+    // The ratio is the right pane's share: 100 px to the right makes it smaller.
+    assert!((after - (before - 100.0 / total)).abs() < 0.01, "{before} -> {after}");
+    let saved = persist::load_settings(&Dirs { config: dir.path().join("config"), data: dir.path().join("data") });
+    assert!((saved.layout.workbench_ratio - after).abs() < 0.001);
 }
 
 #[test]
@@ -1123,16 +1242,19 @@ fn names_can_be_typed_by_hand() {
     assert!(app.ctx.st.borrow().workspace().manual.is_empty());
 }
 
-/// Double-clicking a row opens a field in place; Enter applies what was typed.
+/// A double-click follows the file into Inspect; F2 or the pencil on a row
+/// opens a field in place, and Enter applies what was typed.
 #[test]
-fn a_double_click_edits_a_name_in_place() {
+fn double_click_inspects_and_f2_edits_a_name_in_place() {
     use i_slint_backend_testing::ElementHandle;
     let (dir, ui, app) = setup();
     ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
     ui.show().unwrap();
     let root = dir.path().join("in");
     std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("a.txt"), b"x").unwrap();
+    for n in ["a.txt", "b.txt"] {
+        std::fs::write(root.join(n), b"x").unwrap();
+    }
     {
         let mut st = app.ctx.st.borrow_mut();
         st.inputs.paths = vec![root];
@@ -1141,13 +1263,23 @@ fn a_double_click_edits_a_name_in_place() {
     ui.invoke_add_step("case".into());
     ui.invoke_field_chosen("mode".into(), 3);
     preview_now(&app);
+
+    // Double-click the second file: Inspect opens with it.
+    let name = ElementHandle::find_by_accessible_label(&ui, "b.txt").next().expect("the row shows the file");
+    press_release(&ui, center(&name));
+    let name = ElementHandle::find_by_accessible_label(&ui, "b.txt").next().expect("row again");
+    press_release(&ui, center(&name));
+    assert_eq!(ui.get_mode(), 1);
+    assert_eq!(app.ctx.st.borrow().wb.focus.as_ref().and_then(|p| p.file_name()).unwrap(), "b.txt");
+    assert!(app.ctx.st.borrow().manual.is_empty());
+
+    // Back in the list, F2 opens the field for the selected row.
+    app.ctx.set_mode(0);
     let label = "New name, typed by hand";
     assert!(ElementHandle::find_by_accessible_label(&ui, label).next().is_none());
-    let name = ElementHandle::find_by_accessible_label(&ui, "a.txt").next().expect("the row shows the file");
-    press_release(&ui, center(&name));
-    // Selecting rebuilds the row, so the second press finds it anew.
-    let name = ElementHandle::find_by_accessible_label(&ui, "a.txt").next().expect("row again");
-    press_release(&ui, center(&name));
+    ui.invoke_row_pressed(0, false, false);
+    ui.global::<Names>().invoke_edit_selected();
+    assert_eq!(ui.global::<Names>().get_editing(), 0);
     assert!(ElementHandle::find_by_accessible_label(&ui, label).next().is_some(), "the field opens in the row");
     // The name is selected, so typing replaces it.
     for ch in "new.txt".chars() {
@@ -1156,6 +1288,13 @@ fn a_double_click_edits_a_name_in_place() {
     key(&ui, &SharedString::from(slint::platform::Key::Return));
     assert_eq!(app.ctx.st.borrow().manual.values().next().map(String::as_str), Some("new.txt"));
     assert!(ElementHandle::find_by_accessible_label(&ui, label).next().is_none(), "Enter closes the field");
+
+    // The pencil on a row does the same.
+    let pencil = ElementHandle::find_by_accessible_label(&ui, "Type this name by hand (F2)")
+        .nth(1)
+        .expect("pencil on the second row");
+    pencil.mock_single_click(slint::platform::PointerEventButton::Left);
+    assert_eq!(ui.global::<Names>().get_editing(), 1);
 }
 
 /// The "…" on a step card opens its actions, also for a recipe that came
@@ -1346,6 +1485,16 @@ fn conditions_are_built_from_rows() {
     assert!(!field(&ui).cond_simple);
     assert!(field(&ui).error.is_empty());
 
+    // Pieces a "take apart the name" step produces can be tested too.
+    let offered = |ui: &AppWindow| {
+        ui.global::<crate::Conditions>().get_tokens().iter().map(|t| t.to_string()).collect::<Vec<_>>()
+    };
+    assert!(!offered(&ui).contains(&"part.season".to_owned()));
+    ui.invoke_add_step("extract".into());
+    assert_eq!(offered(&ui)[..2], ["part.season", "part.episode"]);
+    ui.invoke_delete_step(1);
+    ui.invoke_select_step(0);
+
     // The recipe's filter uses the same editor.
     conditions.invoke_add("filter.when".into());
     conditions.invoke_set_value("filter.when".into(), 0, "jpg".into());
@@ -1375,10 +1524,737 @@ fn german_sentences_fit_their_fields_and_the_language_switches_live() {
             + form.get_more().row_count();
         assert_eq!(shown, ui.get_fields().row_count(), "{kind}");
     }
+    // The recipe settings' sentences fit their fields in German too.
+    let sections = ui.global::<crate::OptionsForm>().get_sections();
+    for (i, id) in ["files", "order", "result"].iter().enumerate() {
+        let s = sections.row_data(i).unwrap();
+        assert_eq!(s.id, *id);
+        assert!(s.sentence.iter().any(|p| p.is_field), "{id}: the German sentence lost its fields");
+    }
+    // Engine messages are shown in German.
+    ui.invoke_new_recipe();
+    ui.invoke_confirm_done(true);
+    ui.invoke_add_step("pad_numbers".into());
+    ui.invoke_field_edited("digits".into(), "0".into());
+    let errors: Vec<String> = ui.global::<StepForm>().get_errors().iter().map(|e| e.to_string()).collect();
+    assert!(errors.iter().any(|e| e.contains("1 bis 12 Stellen")), "{errors:?}");
     // The choice is remembered.
     let saved = std::fs::read_to_string(dir.path().join("config/settings.toml")).unwrap();
     assert!(saved.contains("language = \"de\""), "{saved}");
     // Back to English, for the tests that share this thread's texts.
     ui.invoke_language_changed(1);
     assert_eq!(strings.invoke_step_title("number".into()), "Number");
+}
+
+/// Patterns in the loaded names are offered as one-click remedies; taking
+/// one adds its step, and the offer for it goes away.
+#[test]
+fn spotted_patterns_become_steps() {
+    let (dir, ui, app) = setup();
+    let root = dir.path().join("in");
+    std::fs::create_dir_all(&root).unwrap();
+    for n in ["Copy of plan.txt", "notes (1).txt", "list - Copy.txt", "budget (2).txt", "plain.txt"] {
+        std::fs::write(root.join(n), b"x").unwrap();
+    }
+    {
+        let mut st = app.ctx.st.borrow_mut();
+        st.inputs.paths = vec![root];
+        st.rescan = true;
+    }
+    preview_now(&app);
+    let goals = ui.global::<Goals>();
+    let hints = || goals.get_hints().iter().map(|h| (h.id.to_string(), h.count)).collect::<Vec<_>>();
+    assert_eq!(hints(), [("copy_marks".to_owned(), 4)]);
+    goals.invoke_hint("copy_marks".into());
+    assert_eq!(ui.get_steps().row_data(0).unwrap().kind, "replace");
+    preview_now(&app);
+    let names: Vec<String> = ui.get_rows().iter().map(|r| r.target.to_string()).collect();
+    assert!(names.contains(&"plan.txt".to_owned()) && names.contains(&"budget.txt".to_owned()), "{names:?}");
+    assert!(hints().is_empty(), "the recipe deals with it now");
+    ui.invoke_undo_edit();
+    preview_now(&app);
+    assert_eq!(hints().len(), 1);
+}
+
+/// Ctrl+K lists commands, steps, goals and saved recipes for the typed
+/// text, and runs the chosen one from the keyboard.
+#[test]
+fn the_command_palette_finds_and_runs_things() {
+    use i_slint_backend_testing::ElementHandle;
+    let (_dir, ui, _app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    ui.show().unwrap();
+    let palette = ui.global::<crate::Palette>();
+    let titles = |p: &crate::Palette| p.get_results().iter().map(|r| r.title.to_string()).collect::<Vec<_>>();
+    palette.invoke_search("".into());
+    assert_eq!(titles(&palette)[0], "Add files…");
+    // Steps are found by what they do, not only by their name.
+    palette.invoke_search("counter".into());
+    assert_eq!(titles(&palette), ["Add step: Number"]);
+    palette.invoke_search("zzz nothing".into());
+    assert!(titles(&palette).is_empty());
+
+    // By keyboard: open, type, arrow down, Enter.
+    palette.set_open(true);
+    palette.invoke_search("".into());
+    // The panel exists once it is looked at; it then takes the focus.
+    assert!(ElementHandle::find_by_accessible_label(&ui, "Commands").next().is_some());
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+    for ch in "add step case".chars() {
+        key(&ui, &ch.to_string());
+    }
+    assert_eq!(titles(&palette), ["Add step: Change case"]);
+    key(&ui, &SharedString::from(slint::platform::Key::Return));
+    assert!(!palette.get_open());
+    assert_eq!(ui.get_steps().row_data(0).unwrap().kind, "case");
+
+    // Goals and mode switches run too.
+    palette.invoke_run("act:mode_inspect".into());
+    assert_eq!(ui.get_mode(), 1);
+    palette.invoke_run("act:mode_rename".into());
+    ui.invoke_new_recipe();
+    ui.invoke_confirm_done(true);
+    palette.invoke_run("goal:series".into());
+    assert!(ui.get_steps().row_count() >= 2);
+}
+
+/// Rename by example: typing the wanted name for one file gives checked
+/// proposals; using one makes it the recipe, and the other files follow.
+#[test]
+fn rename_by_example_builds_a_recipe_that_gives_the_typed_name() {
+    let (dir, ui, app) = setup();
+    let root = dir.path().join("Lisbon");
+    std::fs::create_dir_all(&root).unwrap();
+    for n in ["IMG_0041.jpg", "IMG_0042.jpg", "IMG_0043.jpg"] {
+        std::fs::write(root.join(n), b"x").unwrap();
+    }
+    {
+        let mut st = app.ctx.st.borrow_mut();
+        st.inputs.paths = vec![root];
+        st.rescan = true;
+    }
+    preview_now(&app);
+    ui.invoke_row_pressed(1, false, false);
+    let panel = ui.global::<crate::Example>();
+    panel.invoke_changed("".into());
+    assert_eq!(panel.get_original(), "IMG_0042.jpg");
+    assert!(!panel.get_tried());
+
+    // Folder name, a number that makes this second file "02", the old name.
+    panel.invoke_changed("Lisbon 02 - IMG_0042.jpg".into());
+    let shapes: Vec<String> = panel.get_proposals().iter().map(|p| p.shape.to_string()).collect();
+    // (The same as one template gives the same names: not shown again.)
+    assert_eq!(shapes, ["steps", "fixed"]);
+    let first = panel.get_proposals().row_data(0).unwrap();
+    let samples: Vec<String> = first.samples.iter().map(|s| format!("{} → {}", s.original, s.target)).collect();
+    assert_eq!(samples, ["IMG_0041.jpg → Lisbon 01 - IMG_0041.jpg", "IMG_0043.jpg → Lisbon 03 - IMG_0043.jpg"]);
+    // Keeping the number as typed gives every file "02": shown as it is.
+    let fixed = panel.get_proposals().row_data(1).unwrap();
+    assert_eq!(fixed.samples.row_data(0).unwrap().target, "Lisbon 02 - IMG_0041.jpg");
+
+    panel.invoke_use(0);
+    assert!(!panel.get_open());
+    let kinds: Vec<String> = ui.get_steps().iter().map(|s| s.kind.to_string()).collect();
+    assert_eq!(kinds, ["number", "info"]);
+    preview_now(&app);
+    let names: Vec<String> = ui.get_rows().iter().map(|r| r.target.to_string()).collect();
+    assert_eq!(names, ["Lisbon 01 - IMG_0041.jpg", "Lisbon 02 - IMG_0042.jpg", "Lisbon 03 - IMG_0043.jpg"]);
+    // One undo brings the old (empty) recipe back.
+    ui.invoke_undo_edit();
+    assert_eq!(ui.get_steps().row_count(), 0);
+
+    // A name nothing of the file explains still works, as fixed text; an
+    // impossible one (a path) gives no proposal and says so.
+    panel.invoke_changed("holiday.jpg".into());
+    assert_eq!(panel.get_proposals().row_count(), 1);
+    panel.invoke_changed("a/b.jpg".into());
+    assert!(panel.get_tried() && panel.get_proposals().row_count() == 0);
+}
+
+/// Steps can be put into a named group: it shows a header, folds, switches
+/// all its steps at once and moves as one; every change can be undone.
+#[test]
+fn steps_can_be_grouped_named_folded_and_moved() {
+    use i_slint_backend_testing::ElementHandle;
+    let (_dir, ui, _app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    ui.show().unwrap();
+    for kind in ["clean", "case", "number", "date"] {
+        ui.invoke_add_step(kind.into());
+    }
+    let groups = ui.global::<crate::Groups>();
+    let cards = |ui: &AppWindow| ui.get_steps().iter().collect::<Vec<_>>();
+    let names = |ui: &AppWindow| cards(ui).iter().map(|c| format!("{}:{}", c.kind, c.group)).collect::<Vec<_>>();
+
+    // A new group asks for its name; the next step joins from its menu.
+    groups.invoke_action(0, "group".into());
+    assert_eq!(ui.get_prompt_title(), "Name of the group");
+    ui.set_prompt_value("Tidy".into());
+    ui.invoke_prompt_done(true);
+    assert_eq!(cards(&ui)[1].above, "Tidy");
+    groups.invoke_action(1, "join".into());
+    assert_eq!(names(&ui), ["clean:Tidy", "case:Tidy", "number:", "date:"]);
+    let head = &cards(&ui)[0];
+    assert!(head.head && head.members == 2 && head.group_on && !cards(&ui)[1].head);
+    assert!(ElementHandle::find_by_accessible_label(&ui, "Group actions").next().is_some(), "the header is shown");
+
+    // One switch for the whole group.
+    groups.invoke_toggled(1, false);
+    assert!(cards(&ui)[..2].iter().all(|c| !c.enabled) && cards(&ui)[2].enabled);
+    assert!(!cards(&ui)[0].group_on);
+    groups.invoke_toggled(0, true);
+
+    // Folded, its steps are hidden and the header says what is inside.
+    groups.invoke_action(0, "fold".into());
+    assert!(cards(&ui)[..2].iter().all(|c| c.hidden) && !cards(&ui)[2].hidden);
+    assert_eq!(cards(&ui)[0].group_summary, "Clean up · Change case");
+    groups.invoke_action(1, "fold".into());
+    assert!(!cards(&ui)[0].hidden);
+
+    // The group moves as one, is renamed, duplicated, and taken apart.
+    groups.invoke_action(0, "down".into());
+    assert_eq!(names(&ui), ["number:", "clean:Tidy", "case:Tidy", "date:"]);
+    groups.invoke_action(2, "rename".into());
+    assert_eq!(ui.get_prompt_value(), "Tidy");
+    ui.set_prompt_value("Clean names".into());
+    ui.invoke_prompt_done(true);
+    assert_eq!(names(&ui)[1..3], ["clean:Clean names", "case:Clean names"]);
+    groups.invoke_action(1, "duplicate".into());
+    assert_eq!(names(&ui).len(), 6);
+    assert_eq!(names(&ui)[3], "clean:Clean names (copy)");
+    ui.invoke_undo_edit();
+    assert_eq!(names(&ui).len(), 4);
+    // A step that leaves goes behind the group; a step dragged in joins.
+    groups.invoke_action(1, "leave".into());
+    assert_eq!(names(&ui), ["number:", "case:Clean names", "clean:", "date:"]);
+    ui.invoke_undo_edit();
+    ui.invoke_move_step_to(3, 2);
+    assert_eq!(names(&ui), ["number:", "clean:Clean names", "date:Clean names", "case:Clean names"]);
+    groups.invoke_action(2, "ungroup".into());
+    assert!(names(&ui).iter().all(|n| n.ends_with(':')));
+}
+
+/// The small buttons on a row stay visible while the pointer is on any of
+/// them (moving onto one used to hide the others, and the last hid itself).
+#[test]
+fn row_buttons_stay_while_the_pointer_is_on_one() {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::WindowEvent;
+    let (dir, ui, app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    ui.show().unwrap();
+    let root = dir.path().join("in");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a.txt"), b"x").unwrap();
+    {
+        let mut st = app.ctx.st.borrow_mut();
+        st.inputs.paths = vec![root];
+        st.rescan = true;
+    }
+    preview_now(&app);
+    let button =
+        |label: &str| ElementHandle::find_by_accessible_label(&ui, label).next().unwrap_or_else(|| panic!("{label}"));
+    let labels = ["Type this name by hand (F2)", "File details"];
+    let hover = |position: slint::LogicalPosition| {
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+        // Hover changes and the fade settle on the next turns of the event loop.
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(200));
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(200));
+    };
+    let shown = |label: &str| button(label).computed_opacity();
+    // Away from the row: hidden. On the row: shown.
+    hover(slint::LogicalPosition::new(300.0, 600.0));
+    assert!(labels.iter().all(|l| shown(l) < 0.05));
+    hover(center(&ElementHandle::find_by_accessible_label(&ui, "a.txt").next().unwrap()));
+    assert!(labels.iter().all(|l| shown(l) > 0.95));
+    // On each button in turn, and on the last one in the row: all stay.
+    for on in labels {
+        hover(center(&button(on)));
+        for l in labels {
+            assert!(shown(l) > 0.95, "pointer on {on:?}: {l:?} is hidden");
+        }
+    }
+    // Resting on a button shows what it does; leaving the row hides the hint.
+    hover(center(&button("File details")));
+    assert_eq!(ui.global::<crate::Tip>().get_text(), "File details");
+    hover(center(&button("Type this name by hand (F2)")));
+    assert_eq!(ui.global::<crate::Tip>().get_text(), "Type this name by hand (F2)");
+    let last = ElementHandle::find_by_element_type_name(&ui, "Image")
+        .filter(|e| e.size().width == 15.0)
+        .max_by(|a, b| a.absolute_position().x.total_cmp(&b.absolute_position().x))
+        .expect("the exclude button");
+    hover(center(&last));
+    assert!(last.computed_opacity() > 0.95, "the last button hides under the pointer");
+    assert_eq!(ui.global::<crate::Tip>().get_text(), "Leave this file out");
+    assert!(labels.iter().all(|l| shown(l) > 0.95));
+    hover(slint::LogicalPosition::new(300.0, 600.0));
+    assert_eq!(ui.global::<crate::Tip>().get_text(), "");
+}
+
+/// Several selected rows get a bar with actions on all of them, and a step
+/// can be limited to "files like these" with one click.
+#[test]
+fn selected_files_can_be_left_out_and_steps_limited_to_them() {
+    use i_slint_backend_testing::ElementHandle;
+    let (dir, ui, app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    ui.show().unwrap();
+    let root = dir.path().join("in");
+    std::fs::create_dir_all(&root).unwrap();
+    for n in ["a.cr3", "b.cr3", "c.jpg", "d.jpg", "e.jpg"] {
+        std::fs::write(root.join(n), b"x").unwrap();
+    }
+    {
+        let mut st = app.ctx.st.borrow_mut();
+        st.inputs.paths = vec![root];
+        st.rescan = true;
+    }
+    ui.invoke_add_step("case".into());
+    ui.invoke_field_chosen("mode".into(), 1);
+    preview_now(&app);
+    let selection = ui.global::<crate::Selection>();
+    let status = |ui: &AppWindow| ui.get_rows().iter().map(|r| r.status).collect::<Vec<_>>();
+    let bar = |ui: &AppWindow| ElementHandle::find_by_accessible_label(ui, "Only these").next().is_some();
+
+    // One row (a real click, so the list has the keyboard): no bar. Two
+    // rows: the bar, with the count.
+    press_release(&ui, center(&ElementHandle::find_by_accessible_label(&ui, "a.cr3").next().expect("first row")));
+    assert!(!bar(&ui));
+    ui.invoke_row_pressed(1, true, false);
+    assert_eq!(selection.get_count(), 2);
+    assert!(bar(&ui));
+
+    // Leave out, put back (also with X), only these; each can be undone.
+    selection.invoke_act("exclude".into());
+    preview_now(&app);
+    assert_eq!(status(&ui), [3, 3, 1, 1, 1]);
+    assert!(selection.get_all_out());
+    key(&ui, "x");
+    preview_now(&app);
+    assert_eq!(status(&ui), [1, 1, 1, 1, 1]);
+    selection.invoke_act("only".into());
+    preview_now(&app);
+    assert_eq!(status(&ui), [1, 1, 3, 3, 3]);
+    ui.invoke_undo_edit();
+    preview_now(&app);
+    assert_eq!(status(&ui), [1, 1, 1, 1, 1]);
+
+    // What sets the two apart is offered as a condition for the step.
+    let conditions = ui.global::<crate::Conditions>();
+    assert_eq!(
+        conditions.get_likes().iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        ["Original extension is “cr3”"]
+    );
+    ui.global::<StepForm>().set_more_open(true);
+    assert!(
+        ElementHandle::find_by_accessible_label(&ui, "Original extension is “cr3”").next().is_some(),
+        "the step's condition editor offers it"
+    );
+    conditions.invoke_use_like("when".into(), 0);
+    preview_now(&app);
+    assert_eq!(app.ctx.st.borrow().recipe.steps[0].when(), Some("orig.ext == 'cr3'"));
+    let targets = ui.get_rows().iter().map(|r| r.target.to_string()).collect::<Vec<_>>();
+    assert_eq!(targets, ["A.cr3", "B.cr3", "c.jpg", "d.jpg", "e.jpg"]);
+
+    // A selection nothing simple describes says so.
+    ui.invoke_row_pressed(1, false, false);
+    ui.invoke_row_pressed(2, false, true);
+    assert_eq!(conditions.get_selected(), 2);
+    assert_eq!(conditions.get_likes().row_count(), 0);
+
+    // Inspect opens the first and pins the other; Esc-like clear empties it.
+    selection.invoke_act("inspect".into());
+    assert_eq!(ui.get_mode(), 1);
+    assert_eq!(app.ctx.st.borrow().wb.focus.as_ref().and_then(|p| p.file_name()).unwrap(), "b.cr3");
+    assert_eq!(app.ctx.st.borrow().wb.pins.len(), 1);
+    app.ctx.set_mode(0);
+    selection.invoke_act("clear".into());
+    assert_eq!(selection.get_count(), 0);
+    assert!(!bar(&ui));
+
+    // Take off the list.
+    ui.invoke_row_pressed(3, false, false);
+    ui.invoke_row_pressed(4, true, false);
+    selection.invoke_act("drop".into());
+    preview_now(&app);
+    assert_eq!(ui.get_rows().row_count(), 3);
+}
+
+/// "Insert value" has a search box: typing narrows the long list, and
+/// Enter inserts the first match.
+#[test]
+fn insert_value_list_can_be_searched() {
+    use i_slint_backend_testing::ElementHandle;
+    let (dir, ui, app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    ui.show().unwrap();
+    let root = dir.path().join("in");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a.txt"), b"x").unwrap();
+    {
+        let mut st = app.ctx.st.borrow_mut();
+        st.inputs.paths = vec![root];
+        st.rescan = true;
+    }
+    ui.invoke_add_step("insert".into());
+    preview_now(&app);
+    let open = ElementHandle::find_by_accessible_label(&ui, "Insert value…").next().expect("the button");
+    open.mock_single_click(slint::platform::PointerEventButton::Left);
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+    let entry = |label: &str| ElementHandle::find_by_accessible_label(&ui, label).next().is_some();
+    let popup_open = ElementHandle::find_by_element_type_name(&ui, "TextField")
+        .any(|t| t.accessible_placeholder_text().as_deref() == Some("Search…"));
+    assert!(popup_open, "popup open");
+    assert!(entry("Extension"), "ext");
+    // (Entries further down are scrolled out of view until the search finds them.)
+    // The search box has the keyboard.
+    for ch in "album".chars() {
+        key(&ui, &ch.to_string());
+    }
+    assert!(entry("Album") && !entry("Extension"), "narrowed to what matches");
+    key(&ui, &SharedString::from(slint::platform::Key::Return));
+    let text = match &app.ctx.st.borrow().recipe.steps[0] {
+        edict_engine::steps::StepConfig::Insert(s) => s.text.clone(),
+        _ => unreachable!(),
+    };
+    assert!(text.contains("{audio.album"), "{text}");
+    assert!(!entry("Album"), "the list closed");
+    let first = ui.global::<crate::TokenSearch>();
+    assert_eq!(first.invoke_first(ui.get_tokens(), "zzzz".into()), "");
+}
+
+/// A file can be opened with its application or shown in its folder, from
+/// the list and from File details; a file that is gone says so.
+#[test]
+fn a_file_can_be_opened_or_shown_in_its_folder() {
+    let (dir, ui, app) = setup();
+    let root = dir.path().join("in");
+    std::fs::create_dir_all(&root).unwrap();
+    for n in ["a.txt", "b.txt"] {
+        std::fs::write(root.join(n), b"x").unwrap();
+    }
+    {
+        let mut st = app.ctx.st.borrow_mut();
+        st.inputs.paths = vec![root.clone()];
+        st.rescan = true;
+    }
+    preview_now(&app);
+    let opened = || crate::opener::OPENED.with(|o| o.borrow().clone());
+    crate::opener::OPENED.with(|o| o.borrow_mut().clear());
+    let selection = ui.global::<crate::Selection>();
+    let toast_before = ui.get_toast();
+    // Nothing selected: Enter has no file to open.
+    selection.invoke_open(-1, false);
+    assert!(opened().is_empty());
+    ui.invoke_row_pressed(1, false, false);
+    selection.invoke_open(-1, false);
+    selection.invoke_open(0, true);
+    ui.global::<crate::Details>().invoke_launch(true);
+    assert_eq!(opened(), [(root.join("b.txt"), false), (root.join("a.txt"), true), (root.join("b.txt"), true)]);
+    assert_eq!(ui.get_toast(), toast_before, "no complaint");
+    // Nothing in the list changed.
+    assert_eq!(ui.get_rows().row_count(), 2);
+
+    std::fs::remove_file(root.join("a.txt")).unwrap();
+    selection.invoke_open(0, false);
+    assert_eq!(opened().len(), 3);
+    assert!(ui.get_toast().contains("a.txt"), "{}", ui.get_toast());
+}
+
+/// A condition on a date gets a calendar: a click on a day writes it, a
+/// time can be added, and what is typed shows in the calendar.
+#[test]
+fn dates_in_conditions_are_picked_from_a_calendar() {
+    use i_slint_backend_testing::ElementHandle;
+    let (dir, ui, app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    ui.show().unwrap();
+    let root = dir.path().join("in");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a.txt"), b"x").unwrap();
+    {
+        let mut st = app.ctx.st.borrow_mut();
+        st.inputs.paths = vec![root];
+        st.rescan = true;
+    }
+    ui.invoke_add_step("case".into());
+    preview_now(&app);
+    let conditions = ui.global::<crate::Conditions>();
+    let when = |app: &App| app.ctx.st.borrow().recipe.steps[0].when().unwrap_or_default().to_owned();
+    conditions.invoke_add("when".into());
+    conditions.invoke_set_token("when".into(), 0, "modified".into());
+    conditions.invoke_set_op("when".into(), 0, "ge".into());
+    conditions.invoke_set_value("when".into(), 0, "2024-07-15".into());
+    ui.global::<StepForm>().set_more_open(true);
+    let row = ui.global::<StepForm>().get_more().iter().find(|f| f.key == "when").unwrap().cond.row_data(0).unwrap();
+    assert!(row.date, "a date row");
+    let strings = ui.global::<Strings>();
+    assert_eq!(strings.invoke_choice_label_for("cond.op.date".into(), "ge".into()), "is at the earliest");
+    assert_eq!(strings.invoke_choice_label_for("cond.op.date".into(), "is".into()), "is");
+    assert_eq!(strings.invoke_choice_label_for("cond.op.date".into(), "has".into()), "has a value");
+
+    let click = |label: &str| {
+        let e = ElementHandle::find_by_accessible_label(&ui, label).next().unwrap_or_else(|| panic!("{label}"));
+        e.mock_single_click(slint::platform::PointerEventButton::Left);
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+    };
+    let shown = |label: &str| ElementHandle::find_by_accessible_label(&ui, label).next().is_some();
+    // The calendar opens on the month of the date in the field.
+    click("Pick a date");
+    assert!(shown("July 2024") && shown("2024-07-15"), "July 2024 is on show");
+    // Days of the months beside fill the first and last week (July 2024 starts on a Monday).
+    assert!(shown("2024-08-04") && !shown("2024-06-30"));
+    click("Month after");
+    assert!(shown("August 2024"));
+    click("2024-08-20");
+    assert_eq!(when(&app), "modified >= '2024-08-20'");
+    assert!(!shown("August 2024"), "picking a day closes the calendar");
+
+    // With a time the calendar stays, and the day can still be changed.
+    click("Pick a date");
+    click("At a time of day");
+    assert_eq!(when(&app), "modified >= '2024-08-20 12:00'");
+    click("2024-08-21");
+    assert_eq!(when(&app), "modified >= '2024-08-21 12:00'");
+    assert!(shown("August 2024"));
+    // The year's months, and a year back.
+    click("August 2024");
+    click("Year before");
+    click("March");
+    assert!(shown("March 2023"));
+    click("2023-03-09");
+    assert_eq!(when(&app), "modified >= '2023-03-09 12:00'");
+    click("At a time of day");
+    assert_eq!(when(&app), "modified >= '2023-03-09'");
+    click("Today");
+    let today = crate::dates::today();
+    assert_eq!(when(&app), format!("modified >= '{today}'"));
+
+    // A whole month or a whole year instead of a day.
+    click("Pick a date");
+    click("Month");
+    click("Year before");
+    click("March");
+    assert_eq!(when(&app), format!("modified >= '{}-03'", today.year() - 1));
+    assert!(!shown("March"), "picking a month closes the calendar");
+    click("Pick a date");
+    assert!(shown("March") && !shown("Month before"), "a month in the field opens on the months");
+    click("Year");
+    click("Years before");
+    let old = today.year() - 1 - (today.year() - 1) % 12 - 12;
+    click(&old.to_string());
+    assert_eq!(when(&app), format!("modified >= '{old}'"));
+    preview_now(&app);
+    assert_eq!(conditions.get_step_note(), "Applies to 1 of 1 files.");
+    click("Pick a date");
+    click("This year");
+    assert_eq!(when(&app), format!("modified >= '{}'", today.year()));
+    conditions.invoke_set_op("when".into(), 0, "is".into());
+    preview_now(&app);
+    assert_eq!(conditions.get_step_note(), "Applies to 1 of 1 files.", "modified this year");
+    click("Pick a date");
+    click("Month");
+    click("Last month");
+    preview_now(&app);
+    assert_eq!(conditions.get_step_note(), "Applies to 0 of 1 files.");
+    click("Pick a date");
+    click("Day");
+    click("Today");
+    conditions.invoke_set_op("when".into(), 0, "ge".into());
+
+    // The engine reads a day as the whole day.
+    preview_now(&app);
+    assert_eq!(conditions.get_step_note(), "Applies to 1 of 1 files.");
+    conditions.invoke_set_op("when".into(), 0, "is".into());
+    preview_now(&app);
+    assert_eq!(conditions.get_step_note(), "Applies to 1 of 1 files.", "modified today");
+    conditions.invoke_set_op("when".into(), 0, "lt".into());
+    preview_now(&app);
+    assert_eq!(conditions.get_step_note(), "Applies to 0 of 1 files.");
+}
+
+/// Rename by example reads the numbers of the old name: one typed name
+/// gives the likeliest recipe first, and a second example settles what
+/// one example leaves open.
+#[test]
+fn rename_by_example_reuses_numbers_and_learns_from_a_second_example() {
+    let (dir, ui, app) = setup();
+    let root = dir.path().join("in");
+    std::fs::create_dir_all(&root).unwrap();
+    for n in ["oldname-01.jpg", "oldname-02.jpg", "oldname-05.jpg"] {
+        std::fs::write(root.join(n), b"x").unwrap();
+    }
+    {
+        let mut st = app.ctx.st.borrow_mut();
+        st.inputs.paths = vec![root];
+        st.rescan = true;
+    }
+    preview_now(&app);
+    ui.invoke_row_pressed(0, false, false);
+    let panel = ui.global::<crate::Example>();
+    panel.invoke_changed("".into());
+    assert_eq!(panel.get_second_original(), "oldname-02.jpg");
+    let samples = |i: usize| {
+        panel
+            .get_proposals()
+            .row_data(i)
+            .unwrap()
+            .samples
+            .iter()
+            .map(|s| format!("{} → {}", s.original, s.target))
+            .collect::<Vec<_>>()
+    };
+
+    panel.invoke_changed("oldname-0001_S01E01.jpg".into());
+    // First: the name's own number, written with four digits and again as
+    // the episode; the season stays.
+    assert_eq!(samples(0), ["oldname-02.jpg → oldname-0002_S01E02.jpg", "oldname-05.jpg → oldname-0005_S01E05.jpg"]);
+    let lines: Vec<String> = panel.get_proposals().row_data(0).unwrap().lines.iter().map(|s| s.to_string()).collect();
+    assert_eq!(
+        lines[..3],
+        ["0001: the number in the current name", "01: the same for every file", "01: the number in the current name"]
+    );
+    // Other readings follow, each with different names for the other files.
+    let n = panel.get_proposals().row_count();
+    assert!((3..=6).contains(&n), "{n}");
+    let all: Vec<Vec<String>> = (0..n).map(samples).collect();
+    // The episode counting instead (the third file is 05, but third in the list).
+    assert_eq!(all[1][1], "oldname-05.jpg → oldname-0005_S01E03.jpg", "{all:#?}");
+    let mut distinct = all.clone();
+    distinct.dedup();
+    assert_eq!(distinct.len(), n, "every proposal differs: {all:#?}");
+    // The second file shows what the first proposal gives it.
+    assert_eq!(panel.get_second_wanted(), "oldname-0002_S01E02.jpg");
+
+    // Corrected: the season counts, the episode stays. Only that is left.
+    panel.set_second_wanted("oldname-0002_S02E01.jpg".into());
+    panel.set_second_edited(true);
+    panel.invoke_second_changed();
+    let n = panel.get_proposals().row_count();
+    assert!(n >= 1);
+    assert!((0..n).all(|i| samples(i)[0] == "oldname-02.jpg → oldname-0002_S02E01.jpg"));
+    // Nothing explains a second name: said so; forgetting it brings the first answer back.
+    panel.set_second_wanted("zzz.jpg".into());
+    panel.invoke_second_changed();
+    assert!(panel.get_tried() && panel.get_proposals().row_count() == 0);
+    panel.set_second_edited(false);
+    panel.invoke_second_changed();
+    assert_eq!(panel.get_second_wanted(), "oldname-0002_S01E02.jpg");
+
+    panel.invoke_use(0);
+    preview_now(&app);
+    let names: Vec<String> = ui.get_rows().iter().map(|r| r.target.to_string()).collect();
+    assert_eq!(names, ["oldname-0001_S01E01.jpg", "oldname-0002_S01E02.jpg", "oldname-0005_S01E05.jpg"]);
+    let kinds: Vec<String> = ui.get_steps().iter().map(|s| s.kind.to_string()).collect();
+    assert_eq!(kinds, ["extract", "template"]);
+}
+
+/// Names that are ids (hashes): their digits are never taken for "the
+/// number in the name", numbers typed after the name count, and what
+/// gives every file a name is offered first.
+#[test]
+fn rename_by_example_leaves_ids_alone_and_counts() {
+    let (dir, ui, app) = setup();
+    let root = dir.path().join("in");
+    std::fs::create_dir_all(&root).unwrap();
+    let files = [
+        "0a31cf50-6f01-421f-89ae-f491427766f3-0.jpg",
+        "0acd8dd9-8a10-4b84-8423-a566b4661858.png",
+        "0b57fa8f-4bda-4129-8922-8c58df233fda.jpeg",
+    ];
+    for n in files {
+        std::fs::write(root.join(n), b"x").unwrap();
+    }
+    {
+        let mut st = app.ctx.st.borrow_mut();
+        st.inputs.paths = vec![root];
+        st.rescan = true;
+    }
+    preview_now(&app);
+    ui.invoke_row_pressed(0, false, false);
+    let panel = ui.global::<crate::Example>();
+    panel.invoke_changed("".into());
+    panel.invoke_changed("0a31cf50-6f01-421f-89ae-f491427766f3-0001_E01S01.jpg".into());
+    let first = panel.get_proposals().row_data(0).expect("a proposal");
+    let lines: Vec<String> = first.lines.iter().map(|s| s.to_string()).collect();
+    // All three numbers count; no step list, no warning.
+    assert_eq!(
+        lines,
+        ["001: counts up, starting at 1", "01: counts up, starting at 1", "01: counts up, starting at 1"]
+    );
+    assert!(!first.unfit);
+    let targets: Vec<String> = first.samples.iter().map(|s| s.target.to_string()).collect();
+    assert_eq!(
+        targets,
+        ["0acd8dd9-8a10-4b84-8423-a566b4661858002_E02S02.png", "0b57fa8f-4bda-4129-8922-8c58df233fda003_E03S03.jpeg"]
+    );
+    // The new part is what is marked in a sample.
+    let marked: Vec<String> =
+        first.samples.row_data(0).unwrap().parts.iter().filter(|p| p.kind == 3).map(|p| p.text.to_string()).collect();
+    assert_eq!(marked, ["002_E02S02"]);
+    // No proposal reads digits of the id as a number of the name.
+    for p in panel.get_proposals().iter() {
+        assert!(
+            p.lines.iter().all(|l| !l.contains("the number in the current name")),
+            "{:?}",
+            p.lines.iter().collect::<Vec<_>>()
+        );
+    }
+    // Readings that only fit names ending in a number come last, and say so.
+    let n = panel.get_proposals().row_count();
+    let unfit: Vec<bool> = panel.get_proposals().iter().map(|p| p.unfit).collect();
+    assert!(unfit.windows(2).all(|w| !w[0] || w[1]), "fitting first: {unfit:?} of {n}");
+}
+
+/// The second example can say what the first leaves open: the number at
+/// the end of a name is dropped where there is one, and a counter follows
+/// a separator in every name.
+#[test]
+fn rename_by_example_drops_an_end_number_with_a_second_example() {
+    let (dir, ui, app) = setup();
+    let root = dir.path().join("in");
+    std::fs::create_dir_all(&root).unwrap();
+    for n in [
+        "0a31cf50-6f01-421f-89ae-f491427766f3-0.jpg",
+        "0acd8dd9-8a10-4b84-8423-a566b4661858.png",
+        "0b57fa8f-4bda-4129-8922-8c58df233fda.jpeg",
+        "1f255e84-1baa-4f8a-b417-99e89907ce96-0.jpg",
+    ] {
+        std::fs::write(root.join(n), b"x").unwrap();
+    }
+    {
+        let mut st = app.ctx.st.borrow_mut();
+        st.inputs.paths = vec![root];
+        st.rescan = true;
+    }
+    preview_now(&app);
+    ui.invoke_row_pressed(0, false, false);
+    let panel = ui.global::<crate::Example>();
+    panel.invoke_changed("".into());
+    panel.invoke_changed("0a31cf50-6f01-421f-89ae-f491427766f3-0001_S01E01.jpg".into());
+    assert!(panel.get_proposals().row_count() > 0);
+    // Already without a second example, that reading is among the proposals.
+    let wanted_second = "0acd8dd9-8a10-4b84-8423-a566b4661858-0002_S01E02.png";
+    let offered =
+        panel.get_proposals().iter().any(|p| p.samples.row_data(0).is_some_and(|s| s.target == wanted_second));
+    assert!(offered, "offered without help");
+
+    panel.set_second_wanted(wanted_second.into());
+    panel.set_second_edited(true);
+    panel.invoke_second_changed();
+    let first = panel.get_proposals().row_data(0).expect("a recipe gives both names");
+    assert!(!first.unfit);
+    let targets: Vec<String> = first.samples.iter().map(|s| s.target.to_string()).collect();
+    assert_eq!(
+        targets,
+        [
+            wanted_second,
+            "0b57fa8f-4bda-4129-8922-8c58df233fda-0003_S01E03.jpeg",
+            "1f255e84-1baa-4f8a-b417-99e89907ce96-0004_S01E04.jpg"
+        ]
+    );
+    panel.invoke_use(0);
+    preview_now(&app);
+    assert_eq!(ui.get_count_problems(), 0);
+    assert_eq!(ui.get_rows().row_data(3).unwrap().target, "1f255e84-1baa-4f8a-b417-99e89907ce96-0004_S01E04.jpg");
 }

@@ -10,6 +10,23 @@ export component FocusRing inherits Rectangle {
 }
 
 // 0 = secondary, 1 = primary, 2 = ghost, 3 = danger
+// A hint shown next to whatever the pointer rests on. An element sets
+// `text` and its own position when it is hovered and clears the text when
+// it is left (only if the text is still its own); the window draws it.
+export global Tip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+    public function show(text: string, x: length, y: length) {
+        self.x = x;
+        self.y = y;
+        self.text = text;
+    }
+    public function hide(text: string) {
+        if self.text == text { self.text = ""; }
+    }
+}
+
 export component Button inherits Rectangle {
     in property <string> text;
     in property <image> icon;
@@ -86,6 +103,8 @@ export component TextField inherits Rectangle {
     callback accepted(string);
     // Esc was pressed in the field.
     callback cancelled();
+    // Arrow up (-1) or down (1) was pressed: for lists driven from the field.
+    callback nav(int);
     // The value this field edits. Typing detaches `text` from its binding,
     // so a change made elsewhere (undo, a fix) arrives through this.
     in property <string> bound;
@@ -121,6 +140,8 @@ export component TextField inherits Rectangle {
         accepted => { root.accepted(self.text); }
         key-pressed(e) => {
             if e.text == Key.Escape { root.cancelled(); return accept; }
+            if e.text == Key.UpArrow { root.nav(-1); return accept; }
+            if e.text == Key.DownArrow { root.nav(1); return accept; }
             return reject;
         }
     }
@@ -395,6 +416,8 @@ export component Splitter inherits Rectangle {
     in property <float> default-ratio;
     in-out property <float> ratio;
     callback committed(float);
+    // Bind `ratio` both ways (<=>): the panes must follow the pointer while
+    // it is dragged, or the offset runs away.
     width: 7px;
     accessible-role: slider;
     accessible-label: @tr("Panel size");

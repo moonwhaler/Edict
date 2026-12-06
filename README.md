@@ -7,7 +7,9 @@ audio tags, EXIF and video headers, content hashes, companion groups (RAW +
 JPG + XMP stay together), conditions, lookup tables, and moving or copying
 into a folder structure.
 
-> Status: in development (M3: media). Not released yet.
+> Status: in development. Not released yet.
+
+New here? Read the [user guide](docs/user-guide.md).
 
 ## Layout
 
@@ -17,7 +19,7 @@ into a folder structure.
 | `crates/meta` | Metadata readers (audio tags, EXIF, video, hashes) with a cache and a parallel prefetch |
 | `crates/cli` | `edict` command-line tool |
 | `crates/app` | `edict-app` desktop app (Slint) |
-| `docs/` | recipe format and the generated template reference |
+| `docs/` | user guide, recipe format and the generated template reference |
 | `spikes/` | throwaway M0 experiments and their results |
 
 ## Building
@@ -42,6 +44,17 @@ History panel). File contents are never modified: copies are new files
 (written under a temporary name, then renamed into place), a move to another
 drive deletes the original only after the copy is durable, and undo deletes
 a copy only while it is exactly as it was created.
+
+## Linux: window and launcher icon
+
+On Wayland the compositor takes a window's icon from a desktop entry, not
+from the window. A package installs one; for a binary you built or
+unpacked yourself, run this once (and again if you move the binary):
+
+```
+edict-app --install-desktop      # writes ~/.local/share/applications/edict.desktop and the icon
+edict-app --uninstall-desktop    # removes them again
+```
 
 ## Licence
 

@@ -28,6 +28,11 @@ fn numeric(token: &str) -> bool {
     tokens::find(token).is_some_and(|t| matches!(t.kind, ValueKind::Int | ValueKind::Float))
 }
 
+/// The value is a date: its row gets the date picker and day-wise wording.
+pub fn is_date(token: &str) -> bool {
+    tokens::find(token).is_some_and(|t| t.kind == ValueKind::DateTime)
+}
+
 /// The comparisons that make sense for `token`.
 pub fn ops_for(token: &str) -> &'static [&'static str] {
     match tokens::find(token).map(|t| t.kind) {

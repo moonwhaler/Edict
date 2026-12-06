@@ -1,0 +1,76 @@
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+import { TextField } from "components.slint";
+
+// Ctrl+K: every action, step, goal and saved recipe, found by typing.
+// Rust fills `results` for the typed text and runs the chosen one.
+export struct PaletteItem { id: string, title: string, group: string }
+export global Palette {
+    in-out property <bool> open;
+    in property <[PaletteItem]> results;
+    in-out property <int> selected;
+    callback search(string);
+    callback run(string);
+}
+
+export component PalettePanel inherits Rectangle {
+    property <string> query;
+    background: #0006;
+    TouchArea { clicked => { Palette.open = false; } }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: min(96px, parent.height * 0.12);
+        width: min(560px, parent.width - 32px);
+        height: body.preferred-height;
+        background: Theme.surface;
+        border-radius: Theme.r-lg;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+        body := VerticalLayout {
+            padding: Theme.s3;
+            spacing: Theme.s2;
+            // Focused once the panel is up (focusing during creation is lost).
+            Timer {
+                interval: 10ms;
+                running: true;
+                triggered => { field.focus(); self.running = false; }
+            }
+            field := TextField {
+                height: 36px;
+                placeholder: @tr("Type a command, a step or a recipe…");
+                text <=> root.query;
+                accessible-label: @tr("Commands");
+                edited(t) => { Palette.selected = 0; Palette.search(t); }
+                accepted => {
+                    if Palette.selected >= 0 && Palette.selected < Palette.results.length {
+                        Palette.run(Palette.results[Palette.selected].id);
+                    }
+                }
+                cancelled => { Palette.open = false; }
+                nav(d) => { Palette.selected = max(0, min(Palette.results.length - 1, Palette.selected + d)); }
+            }
+            if Palette.results.length == 0: Text { text: @tr("Nothing matches"); color: Theme.text-muted; font-size: Theme.fs-sm; }
+            for r[i] in Palette.results: Rectangle {
+                height: 32px;
+                border-radius: Theme.r-sm;
+                background: i == Palette.selected ? Theme.accent-soft : pta.has-hover ? Theme.surface-2 : transparent;
+                accessible-role: button;
+                accessible-label: r.title;
+                accessible-action-default => { Palette.run(r.id); }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: Theme.s3;
+                    Text { text: r.title; color: Theme.text; font-size: Theme.fs-md; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-role: none; }
+                    Text { text: Strings.palette-group(r.group); color: Theme.text-faint; font-size: Theme.fs-sm; vertical-alignment: center; accessible-role: none; }
+                }
+                pta := TouchArea { mouse-cursor: pointer; clicked => { Palette.run(r.id); } }
+            }
+            Text { text: @tr("↑ ↓ to choose, Enter to run, Esc to close"); color: Theme.text-faint; font-size: Theme.fs-sm; }
+        }
+    }
+}
