@@ -52,44 +52,20 @@ fn one_click_is_enough() {
 #[test]
 #[ignore = "writes screenshots for a visual check"]
 fn screenshots() {
-    use std::rc::Rc;
-
     use i_slint_backend_testing::ElementHandle;
-    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType, Rgb565Pixel};
-    use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
+    use slint::platform::{PointerEventButton, WindowEvent};
 
-    struct P(Rc<MinimalSoftwareWindow>);
-    impl Platform for P {
-        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-            Ok(self.0.clone())
-        }
-    }
+    use super::shots::{software_window, write_ppm};
+
     let Some(out) = std::env::var_os("EDICT_SHOTS").map(PathBuf::from) else { return };
-    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    slint::platform::set_platform(Box::new(P(window.clone()))).unwrap();
     let (w, h) = (1280u32, 860u32);
-    window.set_size(slint::PhysicalSize::new(w, h));
+    let window = software_window(w, h);
     let dir = tempfile::tempdir().unwrap();
     let dirs = Dirs { config: dir.path().join("config"), data: dir.path().join("data") };
     let ui = AppWindow::new().unwrap();
     let _app = install(&ui, Vec::new(), Some(dirs)).unwrap();
     ui.show().unwrap();
-    let shot = |name: &str| {
-        // Let animations (button colours, slides) finish first.
-        std::thread::sleep(Duration::from_millis(250));
-        slint::platform::update_timers_and_animations();
-        let mut buf = vec![Rgb565Pixel(0); (w * h) as usize];
-        window.request_redraw();
-        window.draw_if_needed(|r| {
-            r.render(&mut buf, w as usize);
-        });
-        let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
-        for p in &buf {
-            let v = p.0;
-            ppm.extend([((v >> 11) << 3) as u8, (((v >> 5) & 0x3f) << 2) as u8, ((v & 0x1f) << 3) as u8]);
-        }
-        std::fs::write(out.join(format!("{name}.ppm")), ppm).unwrap();
-    };
+    let shot = |name: &str| write_ppm(&window, &out.join(format!("{name}.ppm")));
     let click = |label: &str| {
         let e = ElementHandle::find_by_accessible_label(&ui, label)
             .find(|e| e.type_name().is_some_and(|t| t == "Button"))
@@ -104,17 +80,7 @@ fn screenshots() {
     ui.invoke_add_step("number".into());
     for (sw, sh) in [(1600u32, 1000u32), (1024, 700), (700, 520)] {
         window.set_size(slint::PhysicalSize::new(sw, sh));
-        let mut buf = vec![Rgb565Pixel(0); (sw * sh) as usize];
-        window.request_redraw();
-        window.draw_if_needed(|r| {
-            r.render(&mut buf, sw as usize);
-        });
-        let mut ppm = format!("P6 {sw} {sh} 255\n").into_bytes();
-        for p in &buf {
-            let v = p.0;
-            ppm.extend([((v >> 11) << 3) as u8, (((v >> 5) & 0x3f) << 2) as u8, ((v & 0x1f) << 3) as u8]);
-        }
-        std::fs::write(out.join(format!("0-size-{sw}x{sh}.ppm")), ppm).unwrap();
+        shot(&format!("0-size-{sw}x{sh}"));
     }
     window.set_size(slint::PhysicalSize::new(w, h));
     ui.set_result_state(1);
@@ -218,17 +184,7 @@ fn screenshots() {
     preview_now(&_app);
     shot("6-workbench-stop");
     window.set_size(slint::PhysicalSize::new(760, 560));
-    let mut buf = vec![Rgb565Pixel(0); 760 * 560];
-    window.request_redraw();
-    window.draw_if_needed(|r| {
-        r.render(&mut buf, 760);
-    });
-    let mut ppm = b"P6 760 560 255\n".to_vec();
-    for p in &buf {
-        let v = p.0;
-        ppm.extend([((v >> 11) << 3) as u8, (((v >> 5) & 0x3f) << 2) as u8, ((v & 0x1f) << 3) as u8]);
-    }
-    std::fs::write(out.join("7-workbench-narrow.ppm"), ppm).unwrap();
+    shot("7-workbench-narrow");
 
     // Long names and a step that creates folders.
     window.set_size(slint::PhysicalSize::new(w, h));
@@ -536,7 +492,7 @@ fn dialogs_and_history_fit_small_windows() {
 
 /// Runs the preview the app would request and delivers it like the
 /// event loop would (headless tests have none).
-fn preview_now(app: &App) {
+pub(super) fn preview_now(app: &App) {
     let job = app.ctx.job();
     let (tx, rx) = std::sync::mpsc::channel();
     let w = Worker::spawn(move |p| {

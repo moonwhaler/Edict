@@ -1161,4 +1161,6 @@ fn wire(ui: &AppWindow, ctx: &Ctx) {
 }
 
 #[cfg(test)]
+mod shots;
+#[cfg(test)]
 mod tests;

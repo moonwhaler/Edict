@@ -1,4 +1,20 @@
-# Edict
+<p align="center">
+  <img src="crates/app/assets/logo.svg" width="128" height="128" alt="">
+</p>
+
+<h1 align="center">Edict</h1>
+
+<p align="center">
+  <b>Rename many files at once, with a preview and undo.</b><br>
+  Linux · Windows · macOS · English and German
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
+    <img src="docs/screenshots/overview.png" width="900" alt="Edict: a list of holiday photos with their new names beside them, and the three-step recipe that makes them">
+  </picture>
+</p>
 
 A batch rename utility for files and folders, with a desktop app and a
 command line: templates, numbering, live preview, saved recipes, and
@@ -9,6 +25,13 @@ into a folder structure.
 
 New here? Read the [user guide](docs/user-guide.md). Changes are listed in
 the [changelog](CHANGELOG.md).
+
+| Inspect: one file, step by step | Problems, grouped by cause, with fixes |
+|---|---|
+| <img src="docs/screenshots/inspect.png" alt="Inspect mode: one photo traced through each step, with what every step changes"> | <img src="docs/screenshots/problems.png" alt="The Problems panel: two photos would get the same name, with three fixes offered"> |
+
+The screenshots come from `crates/app/src/app/shots.rs`
+(`EDICT_SHOTS=folder cargo test -p edict-app readme_shots -- --ignored`).
 
 ## Install
 
