@@ -18,7 +18,7 @@ the [changelog](CHANGELOG.md).
 | Linux, one file | `Edict-VERSION-x86_64.AppImage`: make it executable and start it; `--install-desktop` adds it to the menu |
 | Arch Linux | `packaging/arch/PKGBUILD`: `makepkg -si` in that folder |
 | Windows 10 and 11 | `edict-VERSION-windows-x86_64.zip`: unpack anywhere and start `edict-app.exe` (unsigned, so SmartScreen asks once) |
-| macOS | build from source (below) |
+| macOS 10.15 or newer (Apple Silicon and Intel) | `Edict-VERSION-macos-universal.dmg`: drag Edict to Applications. Without a Developer ID signature macOS blocks the first start: open System Settings → Privacy & Security and click "Open Anyway" (or run `xattr -dr com.apple.quarantine /Applications/Edict.app`). The command-line tool is at `/Applications/Edict.app/Contents/MacOS/edict` |
 
 Linux needs fontconfig, freetype, xkbcommon and wayland (or the X11
 libraries), which desktop systems have.
@@ -33,7 +33,7 @@ libraries), which desktop systems have.
 | `crates/app` | `edict-app` desktop app (Slint) |
 | `docs/` | user guide, recipe format and the generated template reference |
 | `packaging/` | Linux build container, install script, Arch PKGBUILD |
-| `tools/` | icon rendering, translation check, `package.sh` for the release packages |
+| `tools/` | icon rendering, translation check, `package.sh` and `package-macos.sh` for the release packages |
 
 ## Building
 
@@ -50,6 +50,9 @@ cargo run -p edict-app
 The release packages come from `tools/package.sh` (see its header for what
 each needs: podman for Linux, appimagetool, rustup's Windows target and
 mingw-w64-gcc for Windows). They land in `dist/` with a `SHA256SUMS` file.
+The macOS disk image is built on a Mac with `tools/package-macos.sh`
+(rustup and the Xcode command line tools; its header explains signing and
+notarization).
 
 ## Safety model
 
