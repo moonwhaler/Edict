@@ -1,6 +1,6 @@
 # Arch Linux package: makepkg -si (in this folder)
 pkgname=edict
-pkgver=1.0.1
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="Rename many files at once, with a preview and undo"
 arch=('x86_64')

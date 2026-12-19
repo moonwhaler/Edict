@@ -1432,7 +1432,7 @@ checksum = "edf234dd1594d6dd434a8fb8cada51ddbbc593e40e4a01556a0b31c62da2775b"
 
 [[package]]
 name = "edict-app"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "arboard",
  "directories",
@@ -1453,7 +1453,7 @@ dependencies = [
 
 [[package]]
 name = "edict-cli"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1468,7 +1468,7 @@ dependencies = [
 
 [[package]]
 name = "edict-engine"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "criterion",
  "csv",
@@ -1495,7 +1495,7 @@ dependencies = [
 
 [[package]]
 name = "edict-meta"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "blake3",
  "chrono",
