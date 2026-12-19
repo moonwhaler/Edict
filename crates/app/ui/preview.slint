@@ -1,4 +1,4 @@
-import { ListView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 import { Problems } from "problems.slint";
@@ -55,6 +55,8 @@ export struct GoalCard { id: string, kind: string }
 // A pattern spotted in the loaded names, and how many names show it.
 export struct NameHint { id: string, count: int }
 export global Goals {
+    out property <length> tile-width: 268px;
+    out property <length> tile-height: 58px;
     in property <[GoalCard]> cards;
     in property <[GoalCard]> fitting;
     in property <string> fitting-title;
@@ -80,8 +82,8 @@ component MenuRow inherits Rectangle {
 
 component GoalTile inherits Rectangle {
     in property <GoalCard> goal;
-    width: 268px;
-    height: 58px;
+    width: Goals.tile-width;
+    height: Goals.tile-height;
     border-radius: Theme.r-md;
     border-width: 1px;
     border-color: gta.has-hover ? Theme.accent : Theme.border;
@@ -515,51 +517,70 @@ export component PreviewPane inherits Rectangle {
                     }
                 }
             }
-            if root.empty: Rectangle {
+            if root.empty: start := Rectangle {
                 background: Theme.surface;
-                VerticalLayout {
-                    alignment: center;
-                    spacing: Theme.s4;
-                    Text {
-                        text: root.drop-supported ? @tr("Drop files or folders here") : @tr("Add the files you want to rename");
-                        font-size: Theme.fs-xl;
-                        font-weight: 600;
-                        color: Theme.text;
-                        horizontal-alignment: center;
-                    }
-                    Text {
-                        text: @tr("Nothing changes on disk until you press Rename — and every rename can be undone.");
-                        color: Theme.text-muted;
-                        font-size: Theme.fs-md;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
-                    }
-                    HorizontalLayout {
+                property <bool> all-goals;
+                // As many goal tiles as fit between the intro and the recent
+                // folders; the rest is behind "Show all", and then this scrolls.
+                property <length> room: self.height - intro.preferred-height - goals-title.height - recents.preferred-height - 2 * Theme.s4 - 2 * content.spacing - goals.spacing;
+                property <int> cols: max(1, floor((self.width - 2 * Theme.s4 + goals.spacing) / (Goals.tile-width + goals.spacing)));
+                property <int> fitting-rows: max(0, floor(self.room / (Goals.tile-height + goals.spacing)));
+                property <int> shown: self.all-goals ? Goals.cards.length : min(Goals.cards.length, self.cols * self.fitting-rows);
+                ScrollView {
+                    content-width: self.width;
+                    content-height: max(self.height, content.preferred-height);
+                    content := VerticalLayout {
+                        width: start.width;
+                        height: max(start.height, self.preferred-height);
                         alignment: center;
-                        spacing: Theme.s2;
-                        Button { text: @tr("Add files…"); icon: @image-url("icons/file-plus.svg"); variant: 1; clicked => { root.add-files(); } }
-                        Button { text: @tr("Add folder…"); icon: @image-url("icons/folder-plus.svg"); clicked => { root.add-folder(); } }
-                        Button { text: @tr("Paste paths"); variant: 2; clicked => { root.paste-paths(); } }
-                    }
-                    if Goals.cards.length > 0 && root.height > 600px && root.width > 600px: VerticalLayout {
-                        spacing: Theme.s3;
-                        padding-top: Theme.s3;
-                        Text { text: @tr("Or pick what you want to do, then add files:"); color: Theme.text-muted; font-size: Theme.fs; horizontal-alignment: center; }
-                        FlexboxLayout {
-                            alignment: center;
-                            spacing: Theme.s2;
-                            padding-left: Theme.s4;
-                            padding-right: Theme.s4;
-                            for g in Goals.cards: GoalTile { goal: g; }
+                        padding: Theme.s4;
+                        spacing: Theme.s4;
+                        intro := VerticalLayout {
+                            spacing: Theme.s4;
+                            Text {
+                                text: root.drop-supported ? @tr("Drop files or folders here") : @tr("Add the files you want to rename");
+                                font-size: Theme.fs-xl;
+                                font-weight: 600;
+                                color: Theme.text;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: @tr("Nothing changes on disk until you press Rename — and every rename can be undone.");
+                                color: Theme.text-muted;
+                                font-size: Theme.fs-md;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: Theme.s2;
+                                Button { text: @tr("Add files…"); icon: @image-url("icons/file-plus.svg"); variant: 1; clicked => { root.add-files(); } }
+                                Button { text: @tr("Add folder…"); icon: @image-url("icons/folder-plus.svg"); clicked => { root.add-folder(); } }
+                                Button { text: @tr("Paste paths"); variant: 2; clicked => { root.paste-paths(); } }
+                            }
                         }
-                    }
-                    if root.recent.length > 0: VerticalLayout {
-                        alignment: center;
-                        spacing: 6px;
-                        Text { text: @tr("Recent folders"); color: Theme.text-faint; font-size: Theme.fs-sm; horizontal-alignment: center; }
-                        for r[i] in root.recent: HorizontalLayout {
-                            alignment: center;
-                            Button { text: r; variant: 2; compact: true; clicked => { root.open-recent(i); } }
+                        goals := VerticalLayout {
+                            spacing: Theme.s2;
+                            goals-title := HorizontalLayout {
+                                height: 28px;
+                                alignment: center;
+                                spacing: Theme.s2;
+                                Text { text: @tr("Or pick what you want to do, then add files:"); color: Theme.text-muted; font-size: Theme.fs; vertical-alignment: center; }
+                                if start.shown < Goals.cards.length: Button { text: @tr("Show all"); compact: true; variant: 2; clicked => { start.all-goals = true; } }
+                            }
+                            for row in ceil(start.shown / start.cols): HorizontalLayout {
+                                alignment: center;
+                                spacing: goals.spacing;
+                                for col in min(start.cols, start.shown - row * start.cols): GoalTile { goal: Goals.cards[row * start.cols + col]; }
+                            }
+                        }
+                        recents := VerticalLayout {
+                            spacing: 6px;
+                            if root.recent.length > 0: Text { text: @tr("Recent folders"); color: Theme.text-faint; font-size: Theme.fs-sm; horizontal-alignment: center; }
+                            for r[i] in root.recent: HorizontalLayout {
+                                alignment: center;
+                                Button { text: r; variant: 2; compact: true; clicked => { root.open-recent(i); } }
+                            }
                         }
                     }
                 }

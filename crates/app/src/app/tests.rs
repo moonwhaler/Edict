@@ -979,6 +979,28 @@ fn sentence_controls_edit_the_step() {
     assert!(ElementHandle::find_by_accessible_label(&ui, "Count up by").next().is_some());
 }
 
+/// The empty window shows as many goal cards as fit, so the recent folders
+/// below them stay in view; "Show all" brings the rest.
+#[test]
+fn goal_cards_leave_room_for_the_recent_folders() {
+    use i_slint_backend_testing::ElementHandle;
+    let (_dir, ui, _app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    let folders: Vec<SharedString> = (1..=5).map(|n| format!("/pictures/{n}").into()).collect();
+    ui.set_recent(ModelRc::new(VecModel::from(folders)));
+    ui.show().unwrap();
+
+    let find = |label: &str| ElementHandle::find_by_accessible_label(&ui, label).next();
+    assert!(find("Sort photos into day folders").is_some());
+    let last = find("/pictures/5").expect("the last recent folder");
+    assert!(last.absolute_position().y + last.size().height < 740.0, "above the bottom bar");
+    assert!(find("Add a checksum").is_none());
+
+    find("Show all").expect("show all").mock_single_click(slint::platform::PointerEventButton::Left);
+    assert!(find("Show all").is_none());
+    assert!(find("Add a checksum").is_some());
+}
+
 /// The empty window offers goals; picking one loads an editable copy of the
 /// starter. With files loaded and no steps yet, the fitting ones are offered.
 #[test]

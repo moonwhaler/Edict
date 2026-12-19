@@ -38,7 +38,7 @@ the [changelog](CHANGELOG.md).
 | Linux (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 and later) | `edict-VERSION-linux-x86_64.tar.gz`: unpack, run `./install.sh` (installs to `~/.local`; `sudo ./install.sh /usr/local` for all users) |
 | Arch Linux | `packaging/arch/PKGBUILD`: `makepkg -si` in that folder |
 | Windows 10 and 11 | `edict-VERSION-windows-x86_64.zip`: unpack anywhere and start `edict-app.exe` (unsigned, so SmartScreen asks once) |
-| macOS 10.15 or newer (Apple Silicon and Intel) | Build the disk image on a Mac with `tools/package-macos.sh` (see [Building](#building)), then drag Edict to Applications. Without a Developer ID signature macOS blocks the first start: open System Settings → Privacy & Security and click "Open Anyway" (or run `xattr -dr com.apple.quarantine /Applications/Edict.app`). The command-line tool is at `/Applications/Edict.app/Contents/MacOS/edict` |
+| macOS 10.15 or newer (Apple Silicon and Intel) | `Edict-VERSION-macos-universal.dmg`: open it and drag Edict to Applications. Without a Developer ID signature macOS blocks the first start: open System Settings → Privacy & Security and click "Open Anyway" (or run `xattr -dr com.apple.quarantine /Applications/Edict.app`). The command-line tool is at `/Applications/Edict.app/Contents/MacOS/edict` |
 
 Packages are on the [releases page](https://github.com/moonwhaler/Edict/releases).
 

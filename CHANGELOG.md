@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.0.1 (2026-12-19)
 
+- The empty window shows as many goal cards as fit, with "Show all" for the
+  rest, so the recent folders stay in view.
 - `tools/package-macos.sh` builds a universal macOS app and disk image on
   a Mac, signed ad hoc or with a Developer ID.
 - README: logo, screenshots and install instructions per system.
