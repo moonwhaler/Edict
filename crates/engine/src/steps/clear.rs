@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::{EvalCtx, NameParts, Step, StepError, yes};
+use super::fields::{Field, unset};
+use super::{EvalCtx, Label, NameParts, Step, StepError, yes};
 
 /// Empties the name and keeps the extension (and any folders), so the
 /// following steps can build a new name from scratch: `IMG_0042.jpg`
@@ -19,14 +20,22 @@ pub struct Clear {
 
 impl Default for Clear {
     fn default() -> Self {
-        Self { enabled: true, when: None, group: None }
+        unset()
     }
+}
+
+impl Clear {
+    pub(super) const FIELDS: &[Field] = &[];
 }
 
 impl Step for Clear {
     fn apply(&self, _ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
         parts.stem.clear();
         Ok(())
+    }
+
+    fn summary(&self, _label: Label<'_>) -> String {
+        String::new()
     }
 }
 

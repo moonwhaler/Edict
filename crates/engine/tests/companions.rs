@@ -12,7 +12,7 @@ use std::sync::atomic::AtomicBool;
 
 use edict_engine::exec::{Executor, Stop};
 use edict_engine::fs::{FakeFs, Fs};
-use edict_engine::journal::{EndStatus, RunKind};
+use edict_engine::journal::RunKind;
 use edict_engine::pipeline::{evaluate, prepare};
 use edict_engine::plan::{self, ConflictPolicy, RowStatus};
 use edict_engine::steps::Batch;
@@ -91,6 +91,36 @@ fn a_single_raw_pulls_in_its_siblings() {
     assert_eq!(names(&c), vec!["IMG_1.CR3 -> Trip 01.CR3", "IMG_1.JPG -> Trip 01.JPG", "IMG_1.xmp -> Trip 01.xmp"]);
 }
 
+/// The RAW files are the primaries and only on disk: each takes the place of
+/// the JPG that was added.
+#[test]
+fn discovered_primaries_keep_the_batch_order() {
+    let files: Vec<String> = (1..=8).flat_map(|i| [format!("IMG_{i}.JPG"), format!("IMG_{i}.CR3")]).collect();
+    let fs = setup(&files.iter().map(String::as_str).collect::<Vec<_>>());
+    let added = ["IMG_7.JPG", "IMG_2.JPG", "IMG_5.JPG", "IMG_1.JPG", "IMG_8.JPG", "IMG_3.JPG"];
+    let (c, discovered) = run(&fs, RECIPE, &added);
+    assert_eq!(discovered, 6);
+    let expected: Vec<String> = [7, 2, 5, 1, 8, 3]
+        .iter()
+        .zip(1..)
+        .flat_map(|(i, n)| [format!("IMG_{i}.CR3 -> Trip {n:02}.CR3"), format!("IMG_{i}.JPG -> Trip {n:02}.JPG")])
+        .collect();
+    assert_eq!(names(&c), expected);
+}
+
+/// A dot in the new name does not start an extension the steps removed.
+#[test]
+fn companions_take_the_whole_name_of_a_primary_without_extension() {
+    let fs = setup(&["ep.mp4", "ep.srt", "Dr. Strange"]);
+    let r = "schema = 1\nname = \"x\"\n[companions]\n[[step]]\ntype = \"set\"\ntext = \"Dr. Strange\"\n\
+             [[step]]\ntype = \"extension\"\nset = \"\"\n";
+    let (c, _) = run(&fs, r, &["ep.mp4"]);
+    assert_eq!(names(&c), ["ep.mp4 -> Dr. Strange", "ep.srt -> Dr. Strange.srt"]);
+    let (p, _) = plan::build_with_policy(&*fs, &c, ConflictPolicy::Suffix);
+    let t: Vec<_> = p.rows.iter().map(|r| r.target.clone().unwrap()).collect();
+    assert_eq!(t, [PathBuf::from("/r/Dr. Strange (2)"), PathBuf::from("/r/Dr. Strange (2).srt")]);
+}
+
 #[test]
 fn groups_fail_and_get_fixed_as_a_whole() {
     // "Trip 01.JPG" already exists: only the companion conflicts.
@@ -132,7 +162,7 @@ fn a_failed_companion_reverts_its_primary() {
     let issues = ex.skip("test");
     assert!(issues.is_empty());
     assert!(matches!(ex.run(&AtomicBool::new(false), &mut |_, _| {}), Stop::Finished));
-    ex.finish(EndStatus::Partial).unwrap();
+    ex.finish().unwrap();
     let mut files: Vec<PathBuf> = fs.snapshot().into_iter().map(|(p, _)| p).collect();
     files.sort();
     let expect: Vec<PathBuf> =

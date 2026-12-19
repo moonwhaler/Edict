@@ -133,6 +133,13 @@ export global Strings {
         if code == "separator" { return @tr("Enter the text that separates the parts."); }
         if code == "named_group" { return @tr("Name what to keep, like (?<title>.+)."); }
         if code == "unknown_step" { return @tr("This step type is not known to this version."); }
+        if code == "nothing_to_undo" { return @tr("There is nothing to undo."); }
+        if code == "file_changed" { return @tr("The file has changed since."); }
+        if code == "copy_changed" { return @tr("The copy was changed since it was made. It was kept."); }
+        if code == "original_gone" { return @tr("The original is gone. The copy was kept."); }
+        if code == "move_copy_changed" { return @tr("The copy changed before the move was finished. The original was kept."); }
+        if code == "move_original_changed" { return @tr("The original changed while it was being moved. Both files were kept."); }
+        if code == "unknown_setting" { return @tr("This setting is not known to this version."); }
         if code == "unknown_token" && c != "" { return @tr("Unknown value “{}” (at position {}). Did you mean “{}”?", a, b, c); }
         if code == "unknown_token" { return @tr("Unknown value “{}” (at position {}).", a, b); }
         if code == "unknown_parameter" { return @tr("Unknown parameter “{}” (at position {}).", a, b); }
@@ -142,6 +149,9 @@ export global Strings {
         if code == "bad_regex" { return @tr("Not a valid pattern: {}", a); }
         if code == "bad_date_format" { return @tr("Not a valid date format: {}", a); }
         if code == "no_value" { return @tr("No value for “{}”.", a); }
+        if code == "unreadable_date" { return @tr("“{}” is not a date. Write it like 2024-07-31.", a); }
+        if code == "no_counters" { return @tr("Counters can't be used here."); }
+        if code == "no_parts" { return @tr("Parts taken from the name can't be used here."); }
         return "";
     }
     pure public function applies-to(n: int, total: int) -> string {
@@ -269,13 +279,15 @@ export global Strings {
         if kind == "video" { return @tr("Mostly videos ({} of {}). Start with:", n, total); }
         return "";
     }
+    // The first entry in the list of languages.
+    pure public function system-language() -> string { return @tr("System"); }
     // One sentence per step type; [key] marks where a field is edited in
     // place. Fields a sentence doesn't name are offered under "More".
     pure public function sentence(kind: string) -> string {
         if kind == "number" { return @tr("Add a number [position], separated by [separator]. Start at [start], written as [digits]."); }
         if kind == "date" { return @tr("Add [source] [position], written as [format] [custom_format] and separated by [separator]."); }
         if kind == "info" { return @tr("Add the [field] [position], separated by [separator]. If a file has none: [if_missing] [missing_text]"); }
-        if kind == "folders" { return @tr("Sort into folders by [by], using [source]."); }
+        if kind == "folders" { return @tr("Sort into folders by [source] [by]."); }
         if kind == "pad_numbers" { return @tr("Pad [which] with zeros to [digits] digits."); }
         if kind == "extract" { return @tr("Find [what] [separator] [pattern] in the name and keep it for later steps."); }
         if kind == "swap" { return @tr("Swap the parts around [at] [separator]"); }
@@ -534,7 +546,10 @@ export global Strings {
         if key == "format" && value == "%Y-%m-%d" { return "2024-07-15"; }
         if key == "format" && value == "%Y%m%d" { return "20240715"; }
         if key == "format" && value == "%d.%m.%Y" { return "15.07.2024"; }
+        if key == "format" && value == "%Y_%m_%d" { return "2024_07_15"; }
         if key == "format" && value == "%Y-%m-%d %H.%M.%S" { return "2024-07-15 14.30.05"; }
+        if key == "format" && value == "%Y%m%d_%H%M%S" { return "20240715_143005"; }
+        if key == "format" && value == "%H.%M" { return "14.30"; }
         if key == "format" && value == "%Y-%m" { return "2024-07"; }
         if key == "format" && value == "%Y" { return "2024"; }
         if key == "format" && value == "custom" { return @tr("Custom…"); }
@@ -642,7 +657,7 @@ export global Strings {
         if key == "target" { return @tr("Safe on"); }
         if key == "replacement" { return @tr("Replace forbidden characters with"); }
         if key == "counter.start" { return @tr("Numbers start at"); }
-        if key == "counter.step" { return @tr("Step"); }
+        if key == "counter.step" { return @tr("Count up by"); }
         if key == "counter.pad" { return @tr("Digits (empty = as needed, 0 = pad to the largest)"); }
         if key == "counter.reset_on" { return @tr("Count"); }
         if key == "order.by" { return @tr("Order (decides the numbers)"); }
@@ -728,6 +743,10 @@ export global Strings {
         return @tr("Reading metadata {} / {}…", done, total);
     }
 
+    pure public function preview-cancelled() -> string {
+        return @tr("Reading was cancelled, so the list may not match the recipe. Any change starts it again.");
+    }
+
     pure public function companions-found(n: int) -> string {
         return @tr("{n} companion file added" | "{n} companion files added" % n);
     }
@@ -775,15 +794,25 @@ export global Strings {
     pure public function recovery-text(applied: int, total: int) -> string {
         return @tr("{} of {} changes had been applied when it stopped.", applied, total);
     }
+    pure public function and-more(n: int) -> string {
+        return @tr("and {n} more item" | "and {n} more items" % n);
+    }
+    pure public function damaged-file(path: string) -> string {
+        return @tr("A saved file is damaged. It was kept as {}; the app uses what it could read of it.", path);
+    }
+    pure public function save-failed(error: string) -> string {
+        return @tr("Settings and session can't be saved: {}", error);
+    }
     pure public function open-failed(name: string, reveal: bool) -> string {
         if reveal { return @tr("Could not show “{}” in its folder.", name); }
         return @tr("Could not open “{}”. Is it still there, and is an application set for this kind of file?", name);
     }
+    pure public function discard-bad-text() -> string { return @tr("The recipe text has an error. Discard it and go back to the last recipe without one?"); }
+    pure public function bad-text-not-saved() -> string { return @tr("The recipe text has an error. Nothing was saved."); }
     pure public function discard-text() -> string { return @tr("Discard the unsaved changes to this recipe?"); }
     pure public function save-as-title() -> string { return @tr("Save recipe as"); }
     pure public function preset-title() -> string { return @tr("Save step as preset"); }
     pure public function rolled-back() -> string { return @tr("Nothing was renamed: all changes were rolled back"); }
-    pure public function recipe-blocked() -> string { return @tr("This recipe cannot run in this version"); }
     pure public function untitled() -> string { return @tr("Untitled recipe"); }
     pure public function op-failed(what: string, why: string) -> string { return @tr("Could not rename {}: {}", what, why); }
     pure public function changed-since-preview() -> string { return @tr("The file changed on disk since the preview."); }
@@ -793,6 +822,7 @@ export global Strings {
 export global Util {
     // Every word of `query` appears in `text` (case-insensitive).
     pure callback matches(string, string) -> bool;
-    // Index of the first entry of a dropdown whose label matches, or -1.
-    pure callback first-match([string], [string], string, string) -> int;
+    // The next entry of a dropdown whose label matches the query, from the
+    // entry `from` (not included) down (1) or up (-1); -1 for none.
+    pure callback next-match([string], [string], string, string, int, int) -> int;
 }

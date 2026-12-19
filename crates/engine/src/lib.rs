@@ -9,6 +9,8 @@ pub mod companions;
 pub mod counter;
 pub mod docs;
 pub mod exec;
+pub mod files;
+pub mod filetypes;
 pub mod fs;
 pub mod journal;
 pub mod library;

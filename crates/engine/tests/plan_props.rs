@@ -10,12 +10,12 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use edict_engine::ItemKind;
 use edict_engine::exec::{self, Executor, OpStatus, Stop};
 use edict_engine::fs::{FakeFs, Fs};
 use edict_engine::journal::{EndStatus, Journal, RunKind};
-use edict_engine::plan::{Candidate, Op, RowStatus};
+use edict_engine::plan::{Candidate, ConflictPolicy, Op, RowStatus, build_with_policy};
 use edict_engine::recover;
+use edict_engine::{ItemKind, Problem};
 use proptest::prelude::*;
 
 const POOL: &[&str] = &["a", "b", "c", "d", "A", "B", "e.txt", "E.TXT", "sub/a", "sub/x", "f"];
@@ -114,7 +114,7 @@ proptest! {
         prop_assert!(matches!(stop, Stop::Failed { index, .. } if index == fail), "{:?}", stop);
         let issues = ex.rollback();
         prop_assert!(issues.is_empty(), "{:?}", issues);
-        ex.finish(EndStatus::RolledBack).unwrap();
+        ex.finish().unwrap();
         prop_assert_eq!(fs.snapshot(), before);
     }
 
@@ -138,14 +138,12 @@ proptest! {
                 Stop::Cancelled => unreachable!(),
             }
         }
-        let status = ex.natural_status();
-        let summary = ex.finish(status).unwrap();
+        let summary = ex.finish().unwrap();
         prop_assert_eq!(file_inodes(&fs), inodes.clone());
         prop_assert!(no_temp_names(&fs), "{:?}", fs.snapshot());
         // Whatever happened can still be undone without loss.
         if summary.done > 0 {
-            let journal = Journal::read(&store.journal_path(&summary.run_id)).unwrap();
-            let ops = recover::undo_ops(&journal).unwrap();
+            let ops = store.undo_ops(&summary.run_id).unwrap();
             let header = exec::header(&store, RunKind::Undo, Some(summary.run_id.clone()), None, &ops);
             let mut undo = Executor::begin(&fs, &store, header, ops).unwrap();
             loop {
@@ -189,7 +187,7 @@ proptest! {
         if resume {
             let stop = ex.run(&AtomicBool::new(false), &mut |_, _| {});
             prop_assert!(matches!(stop, Stop::Finished), "{:?}", stop);
-            ex.finish(EndStatus::Complete).unwrap();
+            ex.finish().unwrap();
             prop_assert!(no_temp_names(&fs));
             let after = fs.snapshot();
             for row in plan.rows.iter().filter(|r| r.status == RowStatus::Ok) {
@@ -199,7 +197,7 @@ proptest! {
         } else {
             let issues = ex.rollback();
             prop_assert!(issues.is_empty(), "{:?}", issues);
-            ex.finish(EndStatus::RolledBack).unwrap();
+            ex.finish().unwrap();
             prop_assert_eq!(fs.snapshot(), before);
         }
     }
@@ -280,13 +278,76 @@ fn conflicts_are_reported_not_resolved_silently() {
     let cands = vec![common::file("/r/a", "/r/keep")];
     let plan = common::plan(&fs, &cands);
     assert!(
-        matches!(&plan.rows[0].status, RowStatus::Problems { problems } if problems == &vec![edict_engine::Problem::TargetExists])
+        matches!(&plan.rows[0].status, RowStatus::Problems { problems } if problems == &vec![Problem::TargetExists])
     );
 }
 
 #[test]
+fn one_name_for_very_many_files_stays_cheap() {
+    let n = 100_000;
+    let cands: Vec<Candidate> = (0..n).map(|i| common::file(format!("/r/{i}"), "/r/same")).collect();
+    let fs = FakeFs::new(false);
+    for c in &cands {
+        fs.add_file(&c.source, 0);
+    }
+    let plan = common::plan(&fs, &cands);
+    assert_eq!(plan.problem_count(), n);
+    assert_eq!(
+        plan.rows[7].status,
+        RowStatus::Problems { problems: vec![Problem::DuplicateTarget { first: 0, others: n - 1 }] }
+    );
+}
+
+/// Each folder is read once, however many files leave it for new ones.
+#[test]
+fn very_many_files_into_new_folders_stay_cheap() {
+    let n = 100_000;
+    let cands: Vec<Candidate> =
+        (0..n).map(|i| common::file(format!("/r/{i}"), format!("/r/new/{}/{i}", i % 1000))).collect();
+    let fs = FakeFs::new(false);
+    for c in &cands {
+        fs.add_file(&c.source, 0);
+    }
+    let plan = common::plan(&fs, &cands);
+    assert!(plan.is_clean());
+    assert_eq!(plan.ops.len(), n + 1001);
+}
+
+#[test]
+fn suffixes_work_for_any_number_of_files() {
+    let fs = FakeFs::new(false);
+    let cands: Vec<Candidate> = (0..500).map(|i| common::file(format!("/r/{i}"), "/r/same.txt")).collect();
+    for c in &cands {
+        fs.add_file(&c.source, 0);
+    }
+    for k in 2..100 {
+        fs.add_file(format!("/r/same ({k}).txt"), 0);
+    }
+    let (plan, changed) = build_with_policy(&fs, &cands, ConflictPolicy::Suffix);
+    assert!(plan.is_clean());
+    assert_eq!(changed.len(), 499);
+    let target = |i: usize| plan.rows[i].target.clone().unwrap();
+    assert_eq!(target(0), PathBuf::from("/r/same.txt"));
+    assert_eq!(target(1), PathBuf::from("/r/same (100).txt"));
+    assert_eq!(target(499), PathBuf::from("/r/same (598).txt"));
+}
+
+/// Each file waits for the next one's name, and the last name is taken.
+#[test]
+fn a_long_blocked_chain_is_found_in_one_pass() {
+    let n = 100_000;
+    let fs = FakeFs::new(false);
+    for i in 0..=n {
+        fs.add_file(format!("/r/{i:06}"), 0);
+    }
+    let cands: Vec<Candidate> =
+        (0..n).map(|i| common::file(format!("/r/{i:06}"), format!("/r/{:06}", i + 1))).collect();
+    let plan = common::plan(&fs, &cands);
+    assert_eq!(plan.problem_count(), n);
+}
+
+#[test]
 fn suffix_policy_resolves_duplicates_in_order() {
-    use edict_engine::plan::{ConflictPolicy, build_with_policy};
     let fs = FakeFs::new(false);
     fs.add_file("/r/a.txt", 1);
     fs.add_file("/r/b.txt", 2);
@@ -315,8 +376,46 @@ fn cross_device_file_becomes_a_transfer_folder_a_problem() {
     assert_eq!(plan.rows[0].status, RowStatus::Ok);
     assert!(matches!(plan.ops.as_slice(), [Op::Transfer { .. }]), "{:?}", plan.ops);
     assert!(
-        matches!(&plan.rows[1].status, RowStatus::Problems { problems } if problems == &vec![edict_engine::Problem::OtherDevice])
+        matches!(&plan.rows[1].status, RowStatus::Problems { problems } if problems == &vec![Problem::OtherDevice])
     );
+}
+
+/// Only a rename on the same drive waits for the file at its target to go.
+#[test]
+fn a_taken_target_on_another_drive_is_a_problem() {
+    let fs = FakeFs::new(false);
+    fs.add_file("/r/a", 1);
+    fs.add_dir("/mnt");
+    fs.mount("/mnt", 7);
+    fs.add_file("/mnt/a", 2);
+    let plan = common::plan(&fs, &[common::file("/r/a", "/mnt/a"), common::file("/mnt/a", "/mnt/b")]);
+    assert_eq!(plan.rows[0].status, RowStatus::Problems { problems: vec![Problem::TargetExists] });
+    assert_eq!(plan.rows[1].status, RowStatus::Ok);
+}
+
+/// Going on would leave the file that lost its place under its temp name.
+#[test]
+fn an_interrupted_rollback_is_finished() {
+    let fs = FakeFs::new(false);
+    fs.add_file("/r/a", 1);
+    fs.add_file("/r/b", 2);
+    let before = fs.snapshot();
+    let plan = common::plan(&fs, &[common::file("/r/a", "/r/b"), common::file("/r/b", "/r/a")]);
+    let (_tmp, store) = common::store();
+    let header = exec::header(&store, RunKind::Run, None, None, &plan.ops);
+    let run_id = header.run_id.clone();
+    let mut ex = Executor::begin(&fs, &store, header, plan.ops).unwrap();
+    assert!(matches!(ex.run(&AtomicBool::new(false), &mut |_, _| {}), Stop::Finished));
+    fs.fail_after(1);
+    assert!(!ex.rollback().is_empty());
+    drop(ex);
+
+    let journal = store.find(&run_id).unwrap();
+    let status = recover::analyse(&fs, &journal).unwrap();
+    let mut ex = Executor::resume(&fs, &journal, status).unwrap();
+    assert!(matches!(ex.run(&AtomicBool::new(false), &mut |_, _| {}), Stop::Finished));
+    assert_eq!(ex.finish().unwrap().status, EndStatus::RolledBack);
+    assert_eq!(fs.snapshot(), before);
 }
 
 #[test]

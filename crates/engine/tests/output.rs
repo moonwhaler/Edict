@@ -13,10 +13,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use edict_engine::exec::{self, Executor, OpStatus, Stop};
 use edict_engine::fs::{FakeFs, Fs, Identity};
-use edict_engine::journal::{EndStatus, RunKind};
+use edict_engine::journal::RunKind;
 use edict_engine::plan::{self, Action, Candidate, Op, RowStatus};
 use edict_engine::recipe::{self, OutputMode};
 use edict_engine::steps::Batch;
+use edict_engine::store::Store;
 use edict_engine::{Item, ItemKind, Problem, recover};
 use proptest::prelude::*;
 
@@ -77,8 +78,7 @@ fn undo_keeps_a_changed_copy() {
     // Someone edits the copy.
     fs.remove_file(Path::new("/out/a")).unwrap();
     fs.add_file_mtime("/out/a", 9, 999);
-    let j = common::journal(&store, &run.run_id);
-    let ops = recover::undo_ops(&j).unwrap();
+    let ops = store.undo_ops(&run.run_id).unwrap();
     assert!(matches!(ops.as_slice(), [Op::Uncopy { .. }, ..]));
     let header = exec::header(&store, RunKind::Undo, Some(run.run_id.clone()), None, &ops);
     let mut ex = Executor::begin(&fs, &store, header, ops).unwrap();
@@ -89,7 +89,7 @@ fn undo_keeps_a_changed_copy() {
     while let Stop::Failed { .. } = ex.run(&AtomicBool::new(false), &mut |_, _| {}) {
         ex.skip("kept");
     }
-    ex.finish(EndStatus::Partial).unwrap();
+    ex.finish().unwrap();
     assert!(files(&fs).contains(&PathBuf::from("/out/a")), "a changed copy is never deleted");
 }
 
@@ -106,6 +106,152 @@ fn transfer_across_drives_and_back() {
     assert_eq!(files(&fs), paths(&["/mnt/out/a"]));
     common::undo(&fs, &store, &run.run_id);
     assert_eq!(files(&fs), paths(&["/r/a"]));
+}
+
+/// The original can't be deleted at first and is edited before the retry:
+/// the edit must not be deleted with it.
+#[test]
+fn an_original_edited_during_a_move_is_kept() {
+    let fs = Arc::new(FakeFs::new(false));
+    fs.add_file_mtime("/r/a", 3, 111);
+    fs.add_dir("/mnt");
+    fs.mount("/mnt", 7);
+    let (_t, store) = common::store();
+    let p = common::plan(&*fs, &[move_to("/r/a", "/mnt/a")]);
+    let header = exec::header(&store, RunKind::Run, None, None, &p.ops);
+    let run_id = header.run_id.clone();
+    // Copy, rename, sync of the folder; then the delete fails.
+    let failing = Crashing { inner: fs.clone(), left: AtomicUsize::new(3) };
+    let mut ex = Executor::begin(&failing, &store, header, p.ops).unwrap();
+    assert!(matches!(ex.run(&AtomicBool::new(false), &mut |_, _| {}), Stop::Failed { .. }));
+    assert_eq!(files(&fs), paths(&["/mnt/a", "/r/a"]));
+    fs.edit_file("/r/a", 9, 999);
+
+    failing.left.store(100, Ordering::SeqCst);
+    let Stop::Failed { error, .. } = ex.run(&AtomicBool::new(false), &mut |_, _| {}) else { panic!("must refuse") };
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    drop(ex);
+    // The same holds after a crash.
+    let journal = common::journal(&store, &run_id);
+    let status = recover::analyse(&*fs, &journal).unwrap();
+    let mut ex = Executor::resume(&*fs, &journal, status).unwrap();
+    assert!(matches!(ex.run(&AtomicBool::new(false), &mut |_, _| {}), Stop::Failed { .. }));
+    ex.skip("edited");
+    assert_eq!(files(&fs), paths(&["/r/a"]));
+    assert_eq!(fs.stat(Path::new("/r/a")).unwrap().len, 9);
+}
+
+/// A folder of files on one drive and a folder on another.
+fn two_drives() -> Arc<FakeFs> {
+    let fs = FakeFs::new(false);
+    fs.add_file_mtime("/r/a", 3, 111);
+    fs.add_dir("/mnt");
+    fs.mount("/mnt", 7);
+    Arc::new(fs)
+}
+
+/// A redo makes new files; undoing the run once more finds them.
+#[test]
+fn redone_copies_and_moves_can_be_undone_again() {
+    for c in [copy("/r/a", "/mnt/a"), move_to("/r/a", "/mnt/a")] {
+        let fs = two_drives();
+        let (_t, store) = common::store();
+        let run = common::execute(&*fs, &store, &common::plan(&*fs, std::slice::from_ref(&c)));
+        for _ in 0..3 {
+            assert_eq!(store.last_undoable().unwrap().as_ref(), Some(&run.run_id));
+            let undo = common::undo(&*fs, &store, &run.run_id);
+            assert_eq!(files(&fs), paths(&["/r/a"]));
+            common::undo(&*fs, &store, &undo.run_id);
+            assert!(fs.stat(Path::new("/mnt/a")).is_ok());
+        }
+    }
+}
+
+#[test]
+fn undo_keeps_a_copy_whose_original_is_gone() {
+    let fs = two_drives();
+    let (_t, store) = common::store();
+    let run = common::execute(&*fs, &store, &common::plan(&*fs, &[copy("/r/a", "/mnt/a")]));
+    fs.remove_file(Path::new("/r/a")).unwrap();
+    let ops = store.undo_ops(&run.run_id).unwrap();
+    let header = exec::header(&store, RunKind::Undo, Some(run.run_id), None, &ops);
+    let mut ex = Executor::begin(&*fs, &store, header, ops).unwrap();
+    let Stop::Failed { error, .. } = ex.run(&AtomicBool::new(false), &mut |_, _| {}) else { panic!("must refuse") };
+    assert_eq!(error.to_string(), "the original is gone; the copy was kept");
+    assert_eq!(files(&fs), paths(&["/mnt/a"]));
+}
+
+/// Runs a move to another drive that stops after `steps` changes: copy,
+/// rename, sync of the folder, delete.
+fn stopped_move<'a>(failing: &'a Crashing, store: &Store, steps: usize) -> Executor<'a> {
+    let p = common::plan(&*failing.inner, &[move_to("/r/a", "/mnt/a")]);
+    let header = exec::header(store, RunKind::Run, None, None, &p.ops);
+    failing.left.store(steps, Ordering::SeqCst);
+    let mut ex = Executor::begin(failing, store, header, p.ops).unwrap();
+    assert!(matches!(ex.run(&AtomicBool::new(false), &mut |_, _| {}), Stop::Failed { .. }));
+    failing.left.store(100, Ordering::SeqCst);
+    ex
+}
+
+/// One of the two files of an unfinished move is deleted by hand: the other
+/// is the only one left.
+#[test]
+fn an_unfinished_move_never_deletes_the_last_file() {
+    let fs = two_drives();
+    let failing = Crashing { inner: fs.clone(), left: AtomicUsize::new(0) };
+    let (_t, store) = common::store();
+    let mut ex = stopped_move(&failing, &store, 3);
+    fs.remove_file(Path::new("/mnt/a")).unwrap();
+    let Stop::Failed { error, .. } = ex.run(&AtomicBool::new(false), &mut |_, _| {}) else { panic!("must refuse") };
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert_eq!(files(&fs), paths(&["/r/a"]));
+    // After a crash the copy is made once more.
+    let run_id = ex.run_id().to_owned();
+    drop(ex);
+    let journal = common::journal(&store, &run_id);
+    let status = recover::analyse(&*fs, &journal).unwrap();
+    let mut ex = Executor::resume(&*fs, &journal, status).unwrap();
+    assert!(matches!(ex.run(&AtomicBool::new(false), &mut |_, _| {}), Stop::Finished));
+    assert_eq!(files(&fs), paths(&["/mnt/a"]));
+
+    let fs = two_drives();
+    let failing = Crashing { inner: fs.clone(), left: AtomicUsize::new(0) };
+    let (_t, store) = common::store();
+    let mut ex = stopped_move(&failing, &store, 3);
+    fs.remove_file(Path::new("/r/a")).unwrap();
+    let issues = ex.rollback();
+    assert_eq!(issues[0].error.to_string(), "the original is gone; the copy was kept");
+    assert_eq!(files(&fs), paths(&["/mnt/a"]));
+}
+
+#[test]
+fn a_copy_that_could_not_be_made_durable_is_taken_back() {
+    let fs = two_drives();
+    let failing = Crashing { inner: fs.clone(), left: AtomicUsize::new(0) };
+    let (_t, store) = common::store();
+    let mut ex = stopped_move(&failing, &store, 2);
+    assert_eq!(files(&fs), paths(&["/mnt/a", "/r/a"]));
+    assert!(ex.skip("no sync").is_empty());
+    assert_eq!(files(&fs), paths(&["/r/a"]));
+    // Another try goes on from the copy that is there.
+    let (_t, store) = common::store();
+    let mut ex = stopped_move(&failing, &store, 2);
+    assert!(matches!(ex.run(&AtomicBool::new(false), &mut |_, _| {}), Stop::Finished));
+    let run = ex.finish().unwrap();
+    common::undo(&*fs, &store, &run.run_id);
+    assert_eq!(files(&fs), paths(&["/r/a"]));
+}
+
+#[test]
+fn a_copy_that_stays_behind_is_reported() {
+    let fs = two_drives();
+    let failing = Crashing { inner: fs.clone(), left: AtomicUsize::new(0) };
+    let (_t, store) = common::store();
+    let mut ex = stopped_move(&failing, &store, 3);
+    fs.edit_file("/mnt/a", 9, 999);
+    let issues = ex.rollback();
+    assert!(matches!(issues.as_slice(), [exec::Issue { index: 0, .. }]), "{issues:?}");
+    assert_eq!(files(&fs), paths(&["/mnt/a", "/r/a"]));
 }
 
 #[test]
@@ -181,6 +327,9 @@ impl Crashing {
 }
 
 impl Fs for Crashing {
+    fn same_content(&self, a: &Path, b: &Path) -> io::Result<bool> {
+        self.inner.same_content(a, b)
+    }
     fn stat(&self, p: &Path) -> io::Result<Identity> {
         self.inner.stat(p)
     }
@@ -258,7 +407,7 @@ proptest! {
             let mut ex = Executor::begin(&crashing, &store, header, p.ops.clone()).unwrap();
             let stop = ex.run(&AtomicBool::new(false), &mut |_, _| {});
             if matches!(stop, Stop::Finished) {
-                ex.finish(EndStatus::Complete).unwrap();
+                ex.finish().unwrap();
             }
             // Otherwise: the process dies here, the journal stays incomplete.
         }
@@ -288,12 +437,11 @@ proptest! {
                     Stop::Cancelled => unreachable!(),
                 }
             }
-            let st = ex.natural_status();
-            ex.finish(st).unwrap();
+            ex.finish().unwrap();
         } else {
             let issues = ex.rollback();
             prop_assert!(issues.is_empty(), "{:?}", issues);
-            ex.finish(EndStatus::RolledBack).unwrap();
+            ex.finish().unwrap();
         }
         let now = files(&fake);
         prop_assert!(!now.iter().any(|p| p.to_string_lossy().contains(".~rn-")), "temp left: {:?}", now);
@@ -320,5 +468,65 @@ proptest! {
             prop_assert_eq!(now, v);
         }
         let _ = OpStatus::Done;
+    }
+
+    /// A run or an undo is cut off, its recovery is cut off too, and then it
+    /// is rolled back: everything is as it was before, without temp files.
+    #[test]
+    fn crash_during_recovery_then_roll_back(
+        kinds in proptest::collection::vec(0u8..3, 1..4),
+        crash_at in 0usize..25,
+        crash_again_at in 0usize..25,
+        resume in any::<bool>(),
+        undo in any::<bool>(),
+    ) {
+        let fake = Arc::new(FakeFs::new(false));
+        fake.add_dir("/mnt");
+        fake.mount("/mnt", 7);
+        let mut cands = Vec::new();
+        for (k, kind) in kinds.iter().enumerate() {
+            let src = format!("/r/f{k}");
+            fake.add_file_mtime(&src, 10 + k as u64, 100 + k as i64);
+            cands.push(match kind {
+                0 => copy(&src, &format!("/r/out/f{k}")),
+                1 => move_to(&src, &format!("/mnt/d/f{k}")),
+                _ => common::file(&src, format!("/r/out/r{k}")),
+            });
+        }
+        let plan = plan::build(&*fake, &cands);
+        let (_t, store) = common::store();
+        let (kind, undo_of, ops) = if undo {
+            let id = common::execute(&*fake, &store, &plan).run_id;
+            let ops = store.undo_ops(&id).unwrap();
+            (RunKind::Undo, Some(id), ops)
+        } else {
+            (RunKind::Run, None, plan.ops)
+        };
+        let content = |fs: &FakeFs| -> Vec<(PathBuf, u64)> {
+            files(fs).into_iter().map(|p| { let len = fs.stat(&p).unwrap().len; (p, len) }).collect()
+        };
+        let before = content(&fake);
+        let crashing = Crashing { inner: fake.clone(), left: AtomicUsize::new(crash_at) };
+        let header = exec::header(&store, kind, undo_of, None, &ops);
+        let run_id = header.run_id.clone();
+        let mut ex = Executor::begin(&crashing, &store, header, ops).unwrap();
+        let _ = ex.run(&AtomicBool::new(false), &mut |_, _| {});
+        drop(ex);
+
+        let recover = |fs: &dyn Fs, resume: bool| {
+            let journal = common::journal(&store, &run_id);
+            let status = recover::analyse(&*fake, &journal).unwrap();
+            let mut ex = Executor::resume(fs, &journal, status).unwrap();
+            if resume {
+                let _ = ex.run(&AtomicBool::new(false), &mut |_, _| {});
+                return Vec::new();
+            }
+            ex.rollback()
+        };
+        crashing.left.store(crash_again_at, Ordering::SeqCst);
+        recover(&crashing, resume);
+        let issues = recover(&*fake, false);
+        prop_assert!(issues.is_empty(), "{:?}", issues);
+        prop_assert_eq!(content(&fake), before);
     }
 }

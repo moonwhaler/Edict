@@ -23,8 +23,10 @@ pub enum Problem {
     EscapesRoot,
     #[error("folders can only be renamed in place")]
     DirMove,
-    #[error("same target as {} other item(s)", .with.len())]
-    DuplicateTarget { with: Vec<usize> },
+    /// `first` is the first row with this target, `others` how many rows
+    /// besides this one have it.
+    #[error("same target as {others} other item(s)")]
+    DuplicateTarget { first: usize, others: usize },
     #[error("target already exists")]
     TargetExists,
     #[error("a parent of the target is a file")]

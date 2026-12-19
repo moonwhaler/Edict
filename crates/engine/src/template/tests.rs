@@ -192,7 +192,7 @@ fn conditions_evaluate() {
     assert!(c("modified|format('%Y') == '2024'").unwrap());
     assert!(c("$disc == 2").unwrap());
     assert!(c("n > 5").unwrap());
-    assert!(!c("modified == 'not a date'").unwrap());
+    assert!(!c("modified == 'not a date'").unwrap() && c("modified != 'not a date'").unwrap());
     // A day stands for the whole day; a time is as exact as it is written.
     assert!(c("modified == '2024-03-09' and modified <= '2024-03-09' and '2024-03-09' >= modified").unwrap());
     assert!(!c("modified > '2024-03-09' or modified != '2024-03-09' or modified == '2024-03-10'").unwrap());
@@ -206,6 +206,37 @@ fn conditions_evaluate() {
     assert!(c("modified > '2023' and modified < '2024-04' and modified == 2024 and modified > 2023").unwrap());
     assert!(!c("modified == '2024-13'").unwrap());
     assert!(matches!(c("album == 'x'"), Err(EvalError::Missing { .. })));
+}
+
+#[test]
+fn text_that_is_no_date_has_no_order() {
+    for when in ["modified >= '2024-7-1'", "modified <= '01.07.2024'", "'soon' > modified"] {
+        assert!(matches!(c(when), Err(EvalError::Format { .. })), "{when}");
+    }
+}
+
+#[test]
+fn unreadable_dates_are_found_before_running() {
+    use crate::value::Value;
+    let params = [("since".to_owned(), Value::Str("1.7.2024".into()))].into();
+    let found = |src: &str| -> Vec<String> {
+        let c = Condition::parse(src).unwrap();
+        c.unreadable_dates(&params).into_iter().map(|e| format!("{} @{}", e.message, e.span.start)).collect()
+    };
+    assert_eq!(found("modified >= '2024-7-1'"), ["unreadable date \"2024-7-1\", write it like 2024-07-31 @12"]);
+    assert_eq!(found("not ('x' < exif.date|utc) or modified in ['2024', 'y']").len(), 2);
+    assert_eq!(found("exif.date ?? modified > $since").len(), 1);
+    for fine in [
+        "modified >= '2024-07-01' and modified < '2025' and modified > 2023",
+        "modified|format('%Y') == 'x'",
+        "exif.date ?? 'none' == 'none'",
+        "modified ~ 'x'",
+        "modified[0..4] > 'x'",
+        "modified > $unknown",
+        "stem > 'x'",
+    ] {
+        assert_eq!(found(fine), [""; 0], "{fine}");
+    }
 }
 
 #[test]

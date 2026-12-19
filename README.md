@@ -6,7 +6,8 @@
 
 <p align="center">
   <b>Rename many files at once, with a preview and undo.</b><br>
-  Linux · Windows · macOS · English and German
+  Linux · Windows · macOS<br>
+  English · Deutsch · Español · Français · Hrvatski · Italiano · 日本語 · Polski · Português · Русский
 </p>
 
 <p align="center">
@@ -88,7 +89,7 @@ rolled back; every finished run can be undone (`edict undo` or the
 History panel). File contents are never modified: copies are new files
 (written under a temporary name, then renamed into place), a move to another
 drive deletes the original only after the copy is durable, and undo deletes
-a copy only while it is exactly as it was created.
+a copy only while it is exactly as it was created and its original exists.
 
 ## Linux: window and launcher icon
 

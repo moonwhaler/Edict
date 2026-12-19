@@ -1,8 +1,10 @@
 use serde::{Deserialize, Serialize};
 
-use super::guided::{Place, place_start, space};
-use super::{CheckCtx, EvalCtx, FieldIssue, NameParts, Step, StepError, yes};
+use super::fields::{Field, FieldKind, unset};
+use super::guided::{Place, SEPARATORS, place_start, space};
+use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, check_reset, choice_value, yes};
 use crate::counter::{CounterDef, Pad, Style};
+use crate::value::Value;
 
 fn one() -> i64 {
     1
@@ -18,7 +20,8 @@ fn batch() -> String {
 
 /// Adds a running number before or after the name: `001 holiday.jpg`.
 /// Numbers follow `[order]`; companions take none. With `when`, only the
-/// files that match are counted, so the sequence has no gaps.
+/// files whose original name matches are counted and numbered, so the
+/// sequence has no gaps.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Number {
     #[serde(default = "one")]
@@ -34,7 +37,8 @@ pub struct Number {
     pub position: Place,
     #[serde(default = "space")]
     pub separator: String,
-    /// `"batch"`: one sequence; `"folder"`: start again in every folder.
+    /// `"batch"`: one sequence; `"folder"`: start again in every folder; or a
+    /// template: start again for every distinct value.
     #[serde(default = "batch")]
     pub reset: String,
     #[serde(default = "yes")]
@@ -49,22 +53,21 @@ pub struct Number {
 
 impl Default for Number {
     fn default() -> Self {
-        Self {
-            start: 1,
-            increment: 1,
-            digits: Pad::Auto,
-            style: Style::Decimal,
-            position: Place::Start,
-            separator: space(),
-            reset: batch(),
-            enabled: true,
-            when: None,
-            group: None,
-        }
+        unset()
     }
 }
 
 impl Number {
+    pub(super) const FIELDS: &[Field] = &[
+        Field::new("start", FieldKind::Number { min: i64::MIN, max: i64::MAX }),
+        Field::new("increment", FieldKind::NonZero),
+        Field::new("digits", FieldKind::Number { min: 0, max: 64 }).offers(&["auto", "1", "2", "3", "4", "5", "0"]),
+        Field::choice("position", Place::CHOICES),
+        Field::new("separator", FieldKind::Text).offers(SEPARATORS),
+        Field::choice("style", &["decimal", "alpha", "alpha_upper", "roman", "roman_upper"]),
+        Field::new("reset", FieldKind::Template).offers(&["batch", "folder"]),
+    ];
+
     /// The counter that numbers this step's files.
     pub fn counter_def(&self) -> CounterDef {
         CounterDef {
@@ -90,14 +93,29 @@ impl Step for Number {
         Ok(())
     }
 
-    fn check(&self, _ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
-        let mut out = Vec::new();
-        if let Err(e) = self.counter_def().reset() {
-            out.push(FieldIssue { field: "reset".into(), message: e.message });
-        }
+    fn check(&self, ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
+        let mut out = check_reset("reset", &self.reset, ctx);
         if self.increment == 0 {
             out.push(FieldIssue { field: "increment".into(), message: "the increment can't be 0".into() });
         }
         out
+    }
+
+    fn templates(&self) -> Vec<String> {
+        vec![self.reset.clone()]
+    }
+
+    fn summary(&self, label: Label<'_>) -> String {
+        let def = self.counter_def();
+        let width = match self.digits {
+            Pad::Width(w) => w,
+            Pad::None | Pad::Auto => 0,
+        };
+        let show = |n: i64| match def.render(n) {
+            Value::Int(i) => format!("{i:0width$}"),
+            v => v.to_string(),
+        };
+        let position = label("position", &choice_value(&self.position));
+        format!("{}, {}, … · {position}", show(self.start), show(self.start.saturating_add(self.increment)))
     }
 }

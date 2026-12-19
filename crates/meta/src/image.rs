@@ -1,6 +1,5 @@
 use std::cell::RefCell;
-use std::fs::File;
-use std::path::Path;
+use std::io::{self, BufReader, Read, Seek};
 
 use chrono::{Datelike, Timelike};
 use edict_engine::metadata::{MetaRecord, MetaValue};
@@ -8,16 +7,16 @@ use edict_engine::value::Value;
 use nom_exif::{EntryValue, Exif, ExifDateTime, ExifTag, MediaKind, MediaParser, MediaSource, TrackInfoTag};
 
 use crate::READ_CAP;
-use crate::capped::Capped;
+use crate::source::{Capped, Source};
 
 thread_local! {
     // The parser recycles its buffer; one per worker thread.
     static PARSER: RefCell<MediaParser> = RefCell::new(MediaParser::new());
 }
 
-fn open(path: &Path) -> Option<MediaSource<Capped<File>>> {
-    let f = File::open(path).ok()?;
-    MediaSource::seekable(Capped::new(f, READ_CAP)).ok()
+fn open(src: &mut Source) -> Option<MediaSource<Capped<&mut Source>>> {
+    src.rewind().ok()?;
+    MediaSource::seekable(Capped::new(src, READ_CAP)).ok()
 }
 
 fn naive(dt: &chrono::NaiveDateTime) -> Option<jiff::civil::DateTime> {
@@ -77,16 +76,58 @@ fn exposure(v: &EntryValue) -> Option<MetaValue> {
 /// Most bytes searched for an XMP packet (it sits near the start).
 const XMP_CAP: u64 = 4 * 1024 * 1024;
 
-/// Everything read from an image: EXIF, then XMP (title, caption, keywords,
-/// rating, creator), then the place: as written in the file, else the
-/// nearest city to its GPS position.
-pub fn read_image(path: &Path) -> Option<MetaRecord> {
-    use std::io::Read;
-    let mut r = read_exif(path).unwrap_or_default();
-    let mut bytes = Vec::new();
-    if let Ok(f) = File::open(path) {
-        let _ = f.take(XMP_CAP).read_to_end(&mut bytes);
+/// The part of an image that can hold XMP and IPTC.
+fn embedded(src: &mut Source) -> io::Result<Vec<u8>> {
+    let mut magic = [0u8; 2];
+    let mut out = Vec::new();
+    src.rewind()?;
+    let mut r = BufReader::new(Capped::new(src, XMP_CAP));
+    r.read_exact(&mut magic)?;
+    if magic == [0xFF, 0xD8] {
+        // A file that ends early keeps the segments before its end.
+        let _ = jpeg_segments(&mut r, &mut out);
+    } else {
+        out.extend(magic);
+        r.read_to_end(&mut out)?;
     }
+    Ok(out)
+}
+
+/// Collects a JPEG's APP1 (XMP) and APP13 (IPTC) segments, up to its picture
+/// data.
+fn jpeg_segments(r: &mut BufReader<impl Read + Seek>, out: &mut Vec<u8>) -> io::Result<()> {
+    let byte = |r: &mut BufReader<_>| {
+        let mut b = [0u8; 1];
+        r.read_exact(&mut b).map(|()| b[0])
+    };
+    while byte(r)? == 0xFF {
+        let mut marker = byte(r)?;
+        while marker == 0xFF {
+            marker = byte(r)?;
+        }
+        match marker {
+            // Start of picture data, end of image.
+            0xDA | 0xD9 => break,
+            // Markers without a body.
+            0x01 | 0xD0..=0xD7 => continue,
+            _ => {}
+        }
+        let len = u16::from_be_bytes([byte(r)?, byte(r)?]).saturating_sub(2);
+        if matches!(marker, 0xE1 | 0xED) {
+            r.by_ref().take(u64::from(len)).read_to_end(out)?;
+        } else {
+            r.seek_relative(i64::from(len))?;
+        }
+    }
+    Ok(())
+}
+
+/// What an image says about itself in XMP, else in IPTC (title, caption,
+/// keywords, rating, creator), and its place: as written in the file, else
+/// the nearest city to its GPS position.
+pub fn read_xmp(src: &mut Source) -> Option<MetaRecord> {
+    let bytes = embedded(src).ok()?;
+    let mut r = MetaRecord::new();
     let mut xmp = crate::xmp::packet(&bytes).map(crate::xmp::parse).unwrap_or_default();
     // Older IPTC records fill in what XMP doesn't say.
     let iptc = crate::iptc::parse(&bytes);
@@ -115,13 +156,11 @@ pub fn read_image(path: &Path) -> Option<MetaRecord> {
         r.insert("xmp.rating", MetaValue::Value(Value::Int(rating)));
     }
     // No place written into the file: name it from the position.
-    let position = |k: &str| match r.get(k) {
-        Some(MetaValue::Value(Value::Float(v))) => Some(*v),
-        _ => None,
-    };
     if !r.contains_key("place.city")
-        && let (Some(lat), Some(lon)) = (position("exif.gps.lat"), position("exif.gps.lon"))
-        && let Some(place) = crate::place::nearest(lat, lon)
+        && let Some(exif) = read_exif(src)
+        && let (Some(MetaValue::Value(Value::Float(lat))), Some(MetaValue::Value(Value::Float(lon)))) =
+            (exif.get("exif.gps.lat"), exif.get("exif.gps.lon"))
+        && let Some(place) = crate::place::nearest(*lat, *lon)
     {
         let mut put = |k: &'static str, v: &str| {
             if !v.is_empty() && !r.contains_key(k) {
@@ -136,8 +175,8 @@ pub fn read_image(path: &Path) -> Option<MetaRecord> {
 }
 
 /// EXIF of an image (JPEG, HEIC, PNG, TIFF, CR3, RAF, ...).
-pub fn read_exif(path: &Path) -> Option<MetaRecord> {
-    let ms = open(path)?;
+pub fn read_exif(src: &mut Source) -> Option<MetaRecord> {
+    let ms = open(src)?;
     if ms.kind() != MediaKind::Image {
         return None;
     }
@@ -171,9 +210,22 @@ pub fn read_exif(path: &Path) -> Option<MetaRecord> {
     Some(r)
 }
 
-/// Track data of a video (MP4, MOV, MKV, WebM, ...).
-pub fn read_track(path: &Path) -> Option<MetaRecord> {
-    let ms = open(path)?;
+/// When a video was recorded. Container headers store UTC, and zero when the
+/// time is unknown (1904 or 1970, depending on the writer), so a header date
+/// up to 1970 is no date.
+fn recorded(v: &EntryValue, own_offset: bool) -> Option<MetaValue> {
+    match v.as_datetime()? {
+        ExifDateTime::Aware(dt) if !own_offset && dt.offset().local_minus_utc() == 0 => {
+            jiff::Timestamp::new(dt.timestamp(), 0).ok().filter(|ts| ts.as_second() > 0).map(MetaValue::Instant)
+        }
+        _ => date_value(v),
+    }
+}
+
+/// Track data of a video (MP4, MOV, MKV, WebM, ...). `own_offset`: the
+/// recording date carries the recorder's UTC offset, even if that is zero.
+pub fn read_track(src: &mut Source, own_offset: bool) -> Option<MetaRecord> {
+    let ms = open(src)?;
     if ms.kind() != MediaKind::Track {
         return None;
     }
@@ -184,7 +236,7 @@ pub fn read_track(path: &Path) -> Option<MetaRecord> {
             r.insert(k, v);
         }
     };
-    put("video.date", info.get(TrackInfoTag::CreateDate).and_then(date_value));
+    put("video.date", info.get(TrackInfoTag::CreateDate).and_then(|v| recorded(v, own_offset)));
     put(
         "video.duration",
         info.get(TrackInfoTag::DurationMs)

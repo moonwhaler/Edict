@@ -6,14 +6,11 @@ use crate::recipe_edit::Edit;
 
 pub(super) fn wire_problems(ui: &AppWindow, ctx: &Ctx) {
     let problems = ui.global::<Problems>();
-    let c = ctx.clone();
-    problems.on_fix(move |group, fix| apply(&c, group.max(0) as usize, fix.max(0) as usize));
-    let c = ctx.clone();
-    ui.global::<crate::Details>().on_use(move |token| use_value(&c, &token));
-    let c = ctx.clone();
-    problems.on_opened(move || c.start_trials());
-    let c = ctx.clone();
-    problems.on_show(move |group| {
+    on!(ctx, problems.on_fix, |c, group, fix| apply(&c, group.max(0) as usize, fix.max(0) as usize));
+    let details = ui.global::<Details>();
+    on!(ctx, details.on_use, |c, token| use_value(&c, &token));
+    on!(ctx, problems.on_opened, |c| c.start_trials());
+    on!(ctx, problems.on_show, |c, group| {
         let Some(ui) = c.ui() else { return };
         let Some(files) = c.st.borrow().problem_groups.get(group.max(0) as usize).map(|(files, _)| files.clone())
         else {
@@ -26,13 +23,12 @@ pub(super) fn wire_problems(ui: &AppWindow, ctx: &Ctx) {
             .map(|g| ui.global::<Strings>().invoke_cause_title(g.cause, g.arg));
         c.model.show_only(Some(files.into_iter().collect()));
         c.model.set_filter(0);
-        ui.set_filter(0);
+        ui.global::<Files>().set_filter(0);
         problems.set_showing(title.unwrap_or_default());
         problems.set_open(false);
         c.show_counts();
     });
-    let c = ctx.clone();
-    problems.on_show_all(move || {
+    on!(ctx, problems.on_show_all, |c| {
         c.model.show_only(None);
         if let Some(ui) = c.ui() {
             ui.global::<Problems>().set_showing(SharedString::new());
@@ -44,7 +40,7 @@ pub(super) fn wire_problems(ui: &AppWindow, ctx: &Ctx) {
 /// Puts a value picked in the details panel into the name: into the
 /// selected step's template when it has one, otherwise as a new step that
 /// appends it.
-pub(super) fn use_value(c: &Ctx, token: &str) {
+fn use_value(c: &Ctx, token: &str) {
     let Some(ui) = c.ui() else { return };
     let date = edict_engine::tokens::find(token).is_some_and(|t| t.kind == edict_engine::value::ValueKind::DateTime);
     let written = if date { format!("{token}:%Y-%m-%d") } else { token.to_owned() };
@@ -71,7 +67,7 @@ pub(super) fn use_value(c: &Ctx, token: &str) {
             return;
         }
     }
-    ui.global::<crate::Details>().set_open(false);
+    ui.global::<Details>().set_open(false);
     c.recipe_changed();
     let label = ui.global::<Strings>().invoke_token_label(token.into());
     c.toast_edit(ui.global::<Strings>().invoke_value_added(label));
@@ -96,25 +92,12 @@ fn apply(c: &Ctx, group: usize, fix: usize) {
         c.toast_edit(done);
         return;
     }
-    let mut rescan = false;
     match &fix {
-        Fix::Suffix => {
-            c.st.borrow_mut().settings.policy = 2;
-            ui.set_policy(2);
-            c.save_settings();
-        }
-        Fix::PortableOff => {
-            c.st.borrow_mut().settings.portable = false;
-            ui.set_portable(false);
-            c.save_settings();
-        }
-        Fix::Exclude => c.st.borrow_mut().excluded.extend(files),
-        Fix::Drop => {
-            c.st.borrow_mut().removed.extend(files);
-            rescan = true;
-        }
+        Fix::Suffix => c.st.borrow_mut().checks.policy = 2,
+        Fix::PortableOff => c.st.borrow_mut().checks.portable = false,
+        Fix::Exclude => c.st.borrow_mut().exclude(files),
+        Fix::Drop => c.st.borrow_mut().remove(&files),
         Fix::Rescan => {
-            c.worker.fs.invalidate_all();
             c.changed(true);
             return;
         }
@@ -127,9 +110,6 @@ fn apply(c: &Ctx, group: usize, fix: usize) {
         // Handled above; reaching here means the recipe refused the edit.
         _ => return,
     }
-    debug_assert!(!fix.navigates());
-    c.checkpoint();
-    c.refresh_recipe();
-    c.changed(rescan);
+    c.checks_changed();
     c.toast_edit(done);
 }

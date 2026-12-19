@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use edict_engine::fs::RealFs;
-use edict_engine::metadata::{Family, HashAlg, MetaSource, MetaValue};
+use edict_engine::metadata::{Family, HashAlg, MetaRecord, MetaSource, MetaValue};
 use edict_engine::value::Value;
 use edict_engine::{Item, ItemKind};
 use edict_meta::{MetaCache, read_family};
@@ -154,14 +154,25 @@ fn jpeg() -> Vec<u8> {
             (0xa003, 4, le32(4000).to_vec(), 1),
         ],
     };
-    let tiff = tiff(&t);
-    let mut v = vec![0xFF, 0xD8, 0xFF, 0xE1];
-    let len = (2 + 6 + tiff.len()) as u16;
-    v.extend(len.to_be_bytes());
-    v.extend(b"Exif\0\0");
-    v.extend(tiff);
-    v.extend([0xFF, 0xD9]);
+    jpeg_with(&[segment(0xE1, &[b"Exif\0\0", &tiff(&t)[..]].concat())])
+}
+
+fn segment(marker: u8, body: &[u8]) -> Vec<u8> {
+    let mut v = vec![0xFF, marker];
+    v.extend((2 + body.len() as u16).to_be_bytes());
+    v.extend(body);
     v
+}
+
+fn jpeg_with(segments: &[Vec<u8>]) -> Vec<u8> {
+    [&[0xFF, 0xD8], &segments.concat()[..], &[0xFF, 0xD9]].concat()
+}
+
+/// A JPEG with EXIF and an XMP packet.
+fn captioned_jpeg() -> Vec<u8> {
+    let exif = jpeg();
+    let xmp = segment(0xE1, &[b"http://ns.adobe.com/xap/1.0/\0", XMP.as_bytes()].concat());
+    jpeg_with(&[exif[2..exif.len() - 2].to_vec(), segment(0xDB, &[0; 65]), xmp])
 }
 
 fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
@@ -171,10 +182,16 @@ fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
     v
 }
 
-/// MP4 with mvhd (date, duration) and one video track header (size).
+/// 2024-07-14T10:22:33Z in seconds since 1904-01-01, as MP4 headers count.
+const RECORDED: u32 = (1_720_952_553u64 + 2_082_844_800) as u32;
+
 fn mp4() -> Vec<u8> {
-    // 2024-07-14T10:22:33Z in seconds since 1904-01-01.
-    let created: u32 = (1_720_952_553u64 + 2_082_844_800) as u32;
+    mp4_with(RECORDED, &[])
+}
+
+/// MP4 with mvhd (date, duration), one video track header (size) and
+/// `extra` boxes at the end of its moov.
+fn mp4_with(created: u32, extra: &[u8]) -> Vec<u8> {
     let mut mvhd = vec![0u8; 4]; // version 0, flags
     mvhd.extend(created.to_be_bytes());
     mvhd.extend(created.to_be_bytes());
@@ -211,14 +228,19 @@ fn mp4() -> Vec<u8> {
     trak_body.extend(mdia);
     let mut moov_body = bx(b"mvhd", &mvhd);
     moov_body.extend(bx(b"trak", &trak_body));
+    moov_body.extend(extra);
     let mut v = bx(b"ftyp", b"isom\0\0\x02\0isomiso2mp41");
     v.extend(bx(b"moov", &moov_body));
     v.extend(bx(b"mdat", &[0u8; 16]));
     v
 }
 
-fn get(rec: &edict_engine::metadata::MetaRecord, k: &str) -> Value {
+fn get(rec: &MetaRecord, k: &str) -> Value {
     rec.get(k).map_or(Value::Missing, |v| v.to_value(&jiff::tz::TimeZone::UTC))
+}
+
+fn read(path: &Path, family: Family) -> Option<Arc<MetaRecord>> {
+    read_family(path, family).unwrap()
 }
 
 fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
@@ -258,7 +280,7 @@ fn audio_tags_from_mp3_and_flac() {
     {
         let p = write(dir.path(), name, &bytes);
         tag_file(&p, tag);
-        let r = read_family(&p, Family::Audio).unwrap_or_else(|| panic!("{name}: nothing read"));
+        let r = read(&p, Family::Audio).unwrap_or_else(|| panic!("{name}: nothing read"));
         assert_eq!(get(&r, "audio.title"), Value::Str("Blue in Green".into()), "{name}");
         assert_eq!(get(&r, "audio.albumartist"), Value::Str("Miles Davis Sextet".into()), "{name}");
         assert_eq!(get(&r, "audio.track"), Value::Int(3), "{name}");
@@ -275,7 +297,7 @@ fn audio_tags_from_wav() {
     let dir = tempfile::tempdir().unwrap();
     let p = write(dir.path(), "a.wav", &wav());
     tag_file(&p, TagType::Id3v2);
-    let r = read_family(&p, Family::Audio).unwrap();
+    let r = read(&p, Family::Audio).unwrap();
     assert_eq!(get(&r, "audio.title"), Value::Str("Blue in Green".into()));
     assert_eq!(get(&r, "audio.artist"), Value::Str("Miles Davis".into()));
     assert_eq!(get(&r, "audio.albumartist"), Value::Str("Miles Davis Sextet".into()));
@@ -300,14 +322,72 @@ fn audio_tags_from_wav() {
     assert_eq!(get(&r, "audio.bitdepth"), Value::Int(16));
     assert!(get(&r, "audio.mood").is_missing(), "tags the file lacks stay missing");
     // Not an image: the image reader doesn't even open it.
-    assert!(read_family(&p, Family::Image).is_none());
+    assert!(read(&p, Family::Image).is_none());
+}
+
+#[test]
+fn audio_is_told_by_its_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = write(dir.path(), "a.mp3", &mp3());
+    tag_file(&song, TagType::Id3v2);
+    let bytes = std::fs::read(&song).unwrap();
+    for name in ["no extension", "a.bin", "a.m4a"] {
+        let r = read(&write(dir.path(), name, &bytes), Family::Audio).unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(get(&r, "audio.title"), Value::Str("Blue in Green".into()), "{name}");
+        assert_eq!(get(&r, "audio.codec"), Value::Str("MP3".into()), "{name}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_read_is_an_error_and_is_tried_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("a.jpg");
+    std::os::unix::fs::symlink(dir.path().join("offline"), &link).unwrap();
+    let items = [Item::new(link.clone(), dir.path().into(), ItemKind::File)];
+    let crc = Family::Hash(HashAlg::Crc32);
+    let cache = MetaCache::new(Arc::new(RealFs));
+    assert!(cache.prefetch(&items, &[Family::Image, crc].into(), &AtomicBool::new(false), &|_, _| {}));
+    for family in [Family::Image, Family::Xmp, crc] {
+        assert_eq!(cache.read(&link, family).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    }
+    // The link itself, whose size and time the cache goes by, stays the same.
+    write(dir.path(), "offline", &captioned_jpeg());
+    for family in [Family::Image, Family::Xmp, crc] {
+        assert!(cache.read(&link, family).unwrap().is_some(), "{family:?}");
+    }
+}
+
+/// Opening a pipe waits for its other end; a device can be endless.
+#[cfg(unix)]
+#[test]
+fn pipes_and_devices_are_never_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["pipe", "pipe.mp3", "pipe.jpg", "pipe.mp4", "pipe.pdf"] {
+        assert!(std::process::Command::new("mkfifo").arg(dir.path().join(name)).status().unwrap().success());
+    }
+    std::os::unix::fs::symlink("/dev/zero", dir.path().join("zero")).unwrap();
+    let (done, finished) = std::sync::mpsc::channel();
+    let root = dir.path().to_path_buf();
+    std::thread::spawn(move || {
+        let cache = MetaCache::new(Arc::new(RealFs));
+        for entry in std::fs::read_dir(root).unwrap() {
+            let path = entry.unwrap().path();
+            let hash = Family::Hash(HashAlg::Crc32);
+            for family in [Family::Audio, Family::Image, Family::Xmp, Family::Video, Family::Document, hash] {
+                assert!(cache.read(&path, family).unwrap().is_none());
+            }
+        }
+        done.send(()).unwrap();
+    });
+    finished.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
 }
 
 #[test]
 fn exif_from_jpeg() {
     let dir = tempfile::tempdir().unwrap();
     let p = write(dir.path(), "IMG_1.JPG", &jpeg());
-    let r = read_family(&p, Family::Image).unwrap_or_else(|| panic!("no exif"));
+    let r = read(&p, Family::Image).unwrap_or_else(|| panic!("no exif"));
     assert_eq!(get(&r, "exif.make"), Value::Str("Canon".into()));
     assert_eq!(get(&r, "exif.model"), Value::Str("EOS R6".into()));
     assert_eq!(get(&r, "exif.iso"), Value::Int(400));
@@ -322,7 +402,7 @@ fn exif_from_jpeg() {
     assert_eq!(z.strftime("%Y-%m-%d %H:%M:%S").to_string(), "2024-07-14 10:22:33");
     // Unknown extension: sniffed by its first bytes.
     let q = write(dir.path(), "photo.bin", &jpeg());
-    assert!(read_family(&q, Family::Image).is_some());
+    assert!(read(&q, Family::Image).is_some());
 }
 
 const XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF>
@@ -334,13 +414,10 @@ const XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF>
 #[test]
 fn captions_keywords_and_place_from_xmp() {
     let dir = tempfile::tempdir().unwrap();
-    // A JPEG with EXIF and an XMP packet: both are read into one record.
-    let mut bytes = jpeg();
-    let end = bytes.len() - 2;
-    bytes.splice(end..end, XMP.bytes());
-    let p = write(dir.path(), "a.jpg", &bytes);
-    let r = read_family(&p, Family::Image).unwrap();
-    assert_eq!(get(&r, "exif.model"), Value::Str("EOS R6".into()));
+    let p = write(dir.path(), "a.jpg", &captioned_jpeg());
+    let r = read(&p, Family::Image).unwrap();
+    assert!(get(&r, "xmp.title").is_missing() && get(&r, "place.city").is_missing(), "EXIF alone: {r:?}");
+    let r = read(&p, Family::Xmp).unwrap();
     assert_eq!(get(&r, "xmp.title"), Value::Str("Tram 28".into()));
     assert_eq!(get(&r, "xmp.keywords"), Value::Str("tram, street".into()));
     assert_eq!(get(&r, "xmp.rating"), Value::Int(5));
@@ -351,33 +428,21 @@ fn captions_keywords_and_place_from_xmp() {
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     png.extend(XMP.bytes());
     let q = write(dir.path(), "b.png", &png);
-    let r = read_family(&q, Family::Image).unwrap();
+    let r = read(&q, Family::Xmp).unwrap();
     assert_eq!(get(&r, "xmp.title"), Value::Str("Tram 28".into()));
     // Neither EXIF nor XMP: nothing.
     let plain = write(dir.path(), "c.png", b"\x89PNG\r\n\x1a\nnothing");
-    assert!(read_family(&plain, Family::Image).is_none());
-}
-
-#[test]
-fn document_values_from_a_pdf() {
-    let dir = tempfile::tempdir().unwrap();
-    let pdf = b"%PDF-1.4\n2 0 obj << /Type /Pages /Count 3 >> endobj\n5 0 obj << /Title (Report) /Author (Ana) /CreationDate (D:20240714) >> endobj";
-    let p = write(dir.path(), "r.pdf", pdf);
-    let r = read_family(&p, Family::Document).unwrap();
-    assert_eq!(get(&r, "doc.title"), Value::Str("Report".into()));
-    assert_eq!(get(&r, "doc.author"), Value::Str("Ana".into()));
-    assert_eq!(get(&r, "doc.pages"), Value::Int(3));
-    assert_eq!(get(&r, "doc.date").to_string(), "2024-07-14");
-    // Other readers leave a document alone, and a document reader other files.
-    assert!(read_family(&p, Family::Image).is_none());
-    assert!(read_family(&write(dir.path(), "a.wav", &wav()), Family::Document).is_none());
+    assert!(read(&plain, Family::Image).is_none() && read(&plain, Family::Xmp).is_none());
+    // Picture data is not searched: a packet in there is another picture's.
+    let photo = jpeg_with(&[segment(0xDA, &[0; 10]), segment(0xE1, XMP.as_bytes())]);
+    assert!(read(&write(dir.path(), "d.jpg", &photo), Family::Xmp).is_none());
 }
 
 #[test]
 fn track_from_mp4() {
     let dir = tempfile::tempdir().unwrap();
     let p = write(dir.path(), "clip.mp4", &mp4());
-    let r = read_family(&p, Family::Video).unwrap_or_else(|| panic!("no track info"));
+    let r = read(&p, Family::Video).unwrap_or_else(|| panic!("no track info"));
     assert_eq!(get(&r, "video.duration"), Value::Int(95));
     assert_eq!(get(&r, "video.width"), Value::Int(3840));
     assert_eq!(get(&r, "video.height"), Value::Int(2160));
@@ -385,6 +450,68 @@ fn track_from_mp4() {
     assert!(get(&r, "video.codec").is_missing(), "this clip has no sample table");
     let Value::DateTime(z) = get(&r, "video.date") else { panic!("date: {r:?}") };
     assert_eq!(z.timestamp().as_second(), 1_720_952_553);
+}
+
+#[test]
+fn a_movie_header_with_64_bit_times() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut mvhd = vec![1u8, 0, 0, 0];
+    mvhd.extend(u64::from(RECORDED).to_be_bytes());
+    mvhd.extend(u64::from(RECORDED).to_be_bytes());
+    mvhd.extend(1000u32.to_be_bytes());
+    mvhd.extend(95_000u64.to_be_bytes());
+    mvhd.extend([0u8; 80]);
+    let file = [bx(b"ftyp", b"isom\0\0\x02\0isomiso2mp41"), bx(b"moov", &bx(b"mvhd", &mvhd))].concat();
+    let r = read(&write(dir.path(), "long.mp4", &file), Family::Video).unwrap();
+    assert_eq!(get(&r, "video.duration"), Value::Int(95));
+    assert_eq!(get(&r, "video.date").to_string(), "2024-07-14");
+}
+
+/// QuickTime's metadata box holding only a creation date.
+fn quicktime_date(date: &str) -> Vec<u8> {
+    let mut hdlr = vec![0u8; 8];
+    hdlr.extend(b"mdta");
+    hdlr.extend([0u8; 13]);
+    let mut keys = vec![0, 0, 0, 0, 0, 0, 0, 1];
+    keys.extend(bx(b"mdta", b"com.apple.quicktime.creationdate"));
+    let mut data = vec![0, 0, 0, 1, 0, 0, 0, 0];
+    data.extend(date.as_bytes());
+    let ilst = bx(&[0, 0, 0, 1], &bx(b"data", &data));
+    bx(b"meta", &[bx(b"hdlr", &hdlr), bx(b"keys", &keys), bx(b"ilst", &ilst)].concat())
+}
+
+#[test]
+fn video_dates_are_local_unless_they_carry_an_offset() {
+    let dir = tempfile::tempdir().unwrap();
+    let tz = jiff::tz::TimeZone::fixed(jiff::tz::offset(14));
+    let shown = |created, extra: &[u8]| {
+        let p = write(dir.path(), "clip.mov", &mp4_with(created, extra));
+        match read(&p, Family::Video).unwrap().get("video.date").map(|d| d.to_value(&tz)) {
+            Some(Value::DateTime(z)) => z.strftime("%Y-%m-%d %H:%M %:z").to_string(),
+            other => format!("{other:?}"),
+        }
+    };
+    assert_eq!(shown(RECORDED, &[]), "2024-07-15 00:22 +14:00");
+    assert_eq!(shown(RECORDED, &quicktime_date("2024-07-14T12:22:33+0200")), "2024-07-14 12:22 +02:00");
+    assert_eq!(shown(RECORDED, &quicktime_date("2024-07-14T10:22:33+0000")), "2024-07-14 10:22 +00:00");
+}
+
+#[test]
+fn a_video_without_a_recording_time_uses_the_file_date() {
+    let dir = tempfile::tempdir().unwrap();
+    let batch = edict_engine::steps::Batch {
+        tz: jiff::tz::TimeZone::UTC,
+        meta: Some(Arc::new(MetaCache::new(Arc::new(RealFs)))),
+        ..Default::default()
+    };
+    // Zero since 1904, and the Unix epoch.
+    for (name, created) in [("a.mp4", 0), ("b.mp4", 2_082_844_800)] {
+        let item = Item::new(write(dir.path(), name, &mp4_with(created, &[])), dir.path().into(), ItemKind::File);
+        let tokens = batch.tokens(&item);
+        let value = |t: &str| tokens.resolve(t, None, &batch.tz);
+        assert!(value("media.date").is_missing(), "{name}");
+        assert_eq!(value("best.date"), value("modified"), "{name}");
+    }
 }
 
 #[test]
@@ -400,7 +527,7 @@ fn cache_prefetch_and_media_tokens() {
     let seen = std::sync::Mutex::new(Vec::new());
     assert!(cache.prefetch(&items, &fams, &AtomicBool::new(false), &|d, t| seen.lock().unwrap().push((d, t))));
     assert_eq!(seen.lock().unwrap().last(), Some(&(3, 3)));
-    let crc = cache.read(&txt, Family::Hash(HashAlg::Crc32)).unwrap();
+    let crc = cache.read(&txt, Family::Hash(HashAlg::Crc32)).unwrap().unwrap();
     assert_eq!(get(&crc, "hash.crc32"), Value::Str("3610a686".into()));
 
     let batch =
@@ -414,10 +541,10 @@ fn cache_prefetch_and_media_tokens() {
 
     // A changed file is read again.
     std::fs::write(&txt, "other").unwrap();
-    let crc2 = cache.read(&txt, Family::Hash(HashAlg::Crc32)).unwrap();
+    let crc2 = cache.read(&txt, Family::Hash(HashAlg::Crc32)).unwrap().unwrap();
     assert_ne!(get(&crc2, "hash.crc32"), Value::Str("3610a686".into()));
     // Cancelled prefetch reports it.
-    cache.clear();
+    let cache = MetaCache::new(Arc::new(RealFs));
     assert!(!cache.prefetch(&items, &fams, &AtomicBool::new(true), &|_, _| {}));
 }
 
@@ -430,13 +557,14 @@ proptest! {
         bytes in proptest::collection::vec(any::<u8>(), 0..4096),
         cut in 0usize..4096,
         ext in proptest::sample::select(vec!["mp3", "flac", "wav", "jpg", "heic", "cr3", "mp4", "mov", "mkv", "bin"]),
-        prefix in proptest::sample::select(vec![0usize, 1, 2, 3]),
+        prefix in proptest::sample::select(vec![0usize, 1, 2, 3, 4]),
     ) {
         let dir = tempfile::tempdir().unwrap();
         let mut data = match prefix {
             1 => jpeg(),
             2 => mp4(),
             3 => wav(),
+            4 => captioned_jpeg(),
             _ => Vec::new(),
         };
         let keep = cut.min(data.len());
@@ -445,8 +573,8 @@ proptest! {
         let p = dir.path().join(format!("f.{ext}"));
         std::fs::write(&p, &data).unwrap();
         let start = std::time::Instant::now();
-        for f in [Family::Audio, Family::Image, Family::Video] {
-            let _ = read_family(&p, f);
+        for f in [Family::Audio, Family::Image, Family::Xmp, Family::Video] {
+            let _ = read(&p, f);
         }
         prop_assert!(start.elapsed() < std::time::Duration::from_secs(5));
     }
@@ -483,7 +611,7 @@ fn prefetch_speed() {
     assert!(cache.prefetch(&items, &fams, &AtomicBool::new(false), &|_, _| {}));
     let warm = t.elapsed();
     eprintln!("{n} files: cold {cold:?}, warm {warm:?}");
-    let r = cache.read(&items[n - 1].path, Family::Audio).unwrap();
+    let r = cache.read(&items[n - 1].path, Family::Audio).unwrap().unwrap();
     assert_eq!(get(&r, "audio.title"), Value::Str("Blue in Green".into()));
     assert!(cold.as_secs_f64() < 5.0 && warm.as_millis() < 500, "cold {cold:?}, warm {warm:?}");
 }

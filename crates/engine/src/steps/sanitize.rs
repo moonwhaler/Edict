@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::{CheckCtx, EvalCtx, FieldIssue, NameParts, Step, StepError, yes};
+use super::fields::{Field, FieldKind, unset};
+use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, choice_value, yes};
 use crate::names::{self, NameRules};
 
 fn portable() -> NameRules {
@@ -21,7 +22,7 @@ pub struct Sanitize {
     #[serde(default = "underscore")]
     pub replacement: String,
     /// Transliterate to plain ASCII first ("Ä" becomes "A").
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub ascii: bool,
     #[serde(default = "yes")]
     pub enabled: bool,
@@ -35,11 +36,17 @@ pub struct Sanitize {
 
 impl Default for Sanitize {
     fn default() -> Self {
-        Self { target: portable(), replacement: underscore(), ascii: false, enabled: true, when: None, group: None }
+        unset()
     }
 }
 
 impl Sanitize {
+    pub(super) const FIELDS: &[Field] = &[
+        Field::choice("target", &["portable", "current_os"]),
+        Field::new("replacement", FieldKind::Text),
+        Field::new("ascii", FieldKind::Switch),
+    ];
+
     fn replace_invalid(&self, s: &str) -> String {
         let mut out = String::with_capacity(s.len());
         let mut in_run = false;
@@ -135,6 +142,10 @@ impl Step for Sanitize {
         } else {
             Vec::new()
         }
+    }
+
+    fn summary(&self, label: Label<'_>) -> String {
+        label("target", &choice_value(&self.target))
     }
 }
 

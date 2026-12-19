@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::{CheckCtx, EvalCtx, FieldIssue, NameParts, Step, StepError, yes};
+use super::fields::{Field, FieldKind, unset};
+use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, yes};
 use crate::text;
 
 fn sixty_four() -> usize {
@@ -30,7 +31,7 @@ pub struct Shorten {
 
 impl Default for Shorten {
     fn default() -> Self {
-        Self { max: 64, at_word: true, ellipsis: false, enabled: true, when: None, group: None }
+        unset()
     }
 }
 
@@ -39,6 +40,12 @@ fn trim_end(s: &str) -> &str {
 }
 
 impl Shorten {
+    pub(super) const FIELDS: &[Field] = &[
+        Field::new("max", FieldKind::Number { min: 1, max: i64::MAX }),
+        Field::new("at_word", FieldKind::Switch),
+        Field::new("ellipsis", FieldKind::Switch),
+    ];
+
     pub fn shorten(&self, s: &str) -> String {
         if self.max == 0 || text::grapheme_len(s) <= self.max {
             return s.to_owned();
@@ -76,6 +83,10 @@ impl Step for Shorten {
         } else {
             Vec::new()
         }
+    }
+
+    fn summary(&self, _label: Label<'_>) -> String {
+        format!("≤ {}", self.max)
     }
 }
 

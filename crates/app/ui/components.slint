@@ -5,11 +5,128 @@ import { Strings, Util } from "strings.slint";
 export component FocusRing inherits Rectangle {
     in property <bool> show;
     border-radius: Theme.r-sm + 2px;
-    border-width: show ? 2px : 0px;
+    border-width: 2px;
     border-color: Theme.accent;
+    visible: root.show;
 }
 
-// 0 = secondary, 1 = primary, 2 = ghost, 3 = danger
+// Anything that can be clicked: Tab reaches it, Enter and Space press it,
+// and screen readers get its name. A mouse click leaves the focus alone.
+export component Pressable inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    // Off for the entries of a KeyList, which marks the one its arrow keys are on.
+    in property <bool> tab-stop: true;
+    in property <bool> marked;
+    // Draws the ring inside, for rows in a list that clips them.
+    in property <bool> inset;
+    in property <MouseCursor> cursor: MouseCursor.pointer;
+    out property <bool> has-hover: ta.has-hover;
+    out property <bool> has-focus: fs.has-focus;
+    // The last click came from the keyboard.
+    out property <bool> by-key;
+    out property <bool> held: ta.pressed;
+    out property <length> held-y: ta.pressed-y;
+    out property <length> pointer-y: ta.mouse-y;
+    callback clicked;
+    callback pointer-event <=> ta.pointer-event;
+    callback moved <=> ta.moved;
+    // Keys it has a use for besides Enter and Space; asked first.
+    callback key-pressed(KeyEvent) -> EventResult;
+    function press(by-key: bool) {
+        root.by-key = by-key;
+        root.clicked();
+    }
+    property <length> gap: root.inset ? 0px : 3px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.press(true); } }
+    forward-focus: fs;
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? root.cursor : default;
+        clicked => { root.press(false); }
+    }
+    // Without this a FocusScope that doesn't have focus yet swallows the
+    // first press (it takes focus instead), so clicks needed doing twice.
+    fs := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        focus-on-tab-navigation: root.tab-stop;
+        key-pressed(e) => {
+            if root.key-pressed(e) == EventResult.accept { return accept; }
+            if e.modifiers.control || e.modifiers.alt || e.modifiers.meta { return reject; }
+            if e.text == Key.Return || e.text == " " { root.press(true); return accept; }
+            reject
+        }
+    }
+    @children
+    FocusRing {
+        show: fs.has-focus || root.marked;
+        border-radius: root.border-radius + root.gap;
+        x: -root.gap;
+        y: -root.gap;
+        width: root.width + 2 * root.gap;
+        height: root.height + 2 * root.gap;
+    }
+}
+
+// One Tab stop for a list of entries that its arrow keys go through.
+export component KeyList inherits FocusScope {
+    property <bool> by-key;
+    // Reached or worked with the keyboard: the place in the list shows.
+    out property <bool> keyed: self.has-focus && root.by-key;
+    public function take-keys() {
+        self.focus();
+        root.by-key = true;
+    }
+    focus-on-click: false;
+    focus-gained(reason) => { root.by-key = reason == FocusReason.tab-navigation; }
+}
+
+// A card that is clicked, or dragged up and down (a short move first, so
+// clicks still select).
+export component DragCard inherits Pressable {
+    in property <bool> draggable;
+    callback select();
+    callback right-clicked();
+    // Pointer offset inside the card, the card's absolute x and width.
+    callback drag-start(length, length, length);
+    // Absolute pointer y.
+    callback drag-move(length);
+    callback drag-end(bool);
+    property <bool> dragging;
+    // Set once a press turned into a drag, so its release doesn't also select.
+    property <bool> was-drag;
+    cursor: root.dragging ? MouseCursor.grabbing : MouseCursor.pointer;
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.was-drag = false; }
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { root.right-clicked(); }
+        if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && root.dragging {
+            root.dragging = false;
+            root.drag-end(e.kind == PointerEventKind.up);
+        }
+    }
+    moved => {
+        if root.draggable && root.held {
+            if !root.dragging && abs(root.pointer-y - root.held-y) > 4px {
+                root.dragging = true;
+                root.was-drag = true;
+                root.drag-start(root.held-y, root.absolute-position.x, root.width);
+            }
+            if root.dragging { root.drag-move(root.absolute-position.y + root.pointer-y); }
+        }
+    }
+    clicked => { if root.by-key || !root.was-drag { root.select(); } }
+}
+
+// The window's size, so popups open where there is room and stay inside it.
+export global WindowSize {
+    in-out property <length> width: 1280px;
+    in-out property <length> height: 800px;
+}
+
 // A hint shown next to whatever the pointer rests on. An element sets
 // `text` and its own position when it is hovered and clears the text when
 // it is left (only if the text is still its own); the window draws it.
@@ -27,31 +144,25 @@ export global Tip {
     }
 }
 
-export component Button inherits Rectangle {
+export component Button inherits Pressable {
     in property <string> text;
     in property <image> icon;
+    // 0 = secondary, 1 = primary, 2 = ghost, 3 = danger
     in property <int> variant: 0;
-    in property <bool> enabled: true;
     in property <bool> compact: false;
     // Show only the icon (narrow windows); the text stays the accessible label.
     in property <bool> icon-only: false;
-    out property <bool> has-hover: ta.has-hover;
-    callback clicked;
+    label: root.text;
     min-height: compact ? 26px : 32px;
     min-width: content.preferred-width + (compact ? 16px : 24px);
     border-radius: Theme.r-sm;
-    opacity: enabled ? 1 : 0.5;
+    opacity: root.enabled ? 1 : 0.5;
     background: variant == 1
-        ? (ta.has-hover && enabled ? Theme.accent-hover : Theme.accent)
-        : (ta.has-hover && enabled ? Theme.surface-2 : (variant == 2 ? transparent : Theme.surface));
+        ? (root.has-hover && root.enabled ? Theme.accent-hover : Theme.accent)
+        : (root.has-hover && root.enabled ? Theme.surface-2 : (variant == 2 ? transparent : Theme.surface));
     border-width: variant == 0 ? 1px : 0px;
     border-color: Theme.border;
     animate background { duration: Theme.quick; }
-    accessible-role: button;
-    accessible-label: root.text;
-    accessible-enabled: root.enabled;
-    accessible-action-default => { if root.enabled { root.clicked(); } }
-    forward-focus: fs;
     content := HorizontalLayout {
         alignment: center;
         spacing: 6px;
@@ -61,10 +172,10 @@ export component Button inherits Rectangle {
                 source: root.icon;
                 width: 16px;
                 height: 16px;
-                colorize: label.color;
+                colorize: caption.color;
             }
         }
-        label := Text {
+        caption := Text {
             visible: !(root.icon-only && root.icon.width > 0);
             width: self.visible ? self.preferred-width : 0px;
             text: root.text;
@@ -75,22 +186,6 @@ export component Button inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
-    }
-    // Without this a FocusScope that doesn't have focus yet swallows the
-    // first press (it takes focus instead), so clicks needed doing twice.
-    fs := FocusScope {
-        enabled: root.enabled;
-        focus-on-click: false;
-        key-pressed(e) => {
-            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
-            reject
-        }
-    }
-    FocusRing { show: fs.has-focus; x: -3px; y: -3px; width: root.width + 6px; height: root.height + 6px; }
 }
 
 export component TextField inherits Rectangle {
@@ -101,14 +196,10 @@ export component TextField inherits Rectangle {
     out property <bool> focused: input.has-focus;
     callback edited(string);
     callback accepted(string);
-    // Esc was pressed in the field.
-    callback cancelled();
+    // Esc was pressed in the field; unanswered, what the field is in gets it.
+    callback cancelled() -> EventResult;
     // Arrow up (-1) or down (1) was pressed: for lists driven from the field.
     callback nav(int);
-    // The value this field edits. Typing detaches `text` from its binding,
-    // so a change made elsewhere (undo, a fix) arrives through this.
-    in property <string> bound;
-    changed bound => { if root.text != root.bound { root.text = root.bound; } }
     public function select-all() { input.select-all(); }
     // Inside a sentence: lower, and sized by its user.
     in property <bool> inline;
@@ -120,6 +211,7 @@ export component TextField inherits Rectangle {
     clip: true;
     forward-focus: input;
     accessible-role: text-input;
+    accessible-label: root.placeholder;
     accessible-value: root.text;
     accessible-placeholder-text: root.placeholder;
     animate border-color { duration: Theme.quick; }
@@ -139,7 +231,7 @@ export component TextField inherits Rectangle {
         edited => { root.edited(self.text); }
         accepted => { root.accepted(self.text); }
         key-pressed(e) => {
-            if e.text == Key.Escape { root.cancelled(); return accept; }
+            if e.text == Key.Escape { return root.cancelled(); }
             if e.text == Key.UpArrow { root.nav(-1); return accept; }
             if e.text == Key.DownArrow { root.nav(1); return accept; }
             return reject;
@@ -156,24 +248,43 @@ export component TextField inherits Rectangle {
     }
 }
 
+// A TextField for a value kept elsewhere, which may write the text its own
+// way ("jpg,png" becomes "jpg, png"). What is typed stays as typed until the
+// field is left; a change made elsewhere (undo, a fix) shows at once.
+export component ValueField inherits TextField {
+    in property <string> bound;
+    callback typed(string);
+    // What `bound` is for the text on show.
+    property <string> shown: root.bound;
+    text: root.bound;
+    edited(t) => {
+        root.typed(t);
+        root.shown = root.bound;
+    }
+    changed bound => {
+        if root.bound != root.shown {
+            root.shown = root.bound;
+            root.text = root.bound;
+        }
+    }
+    changed focused => { if !root.focused { root.text = root.bound; } }
+}
+
 // A switch. It keeps no state of its own: it shows `checked` and asks for
 // the opposite through `toggled`, so it can never disagree with its source.
-export component Toggle inherits Rectangle {
+export component Toggle inherits Pressable {
     in property <bool> checked;
-    in property <bool> enabled: true;
-    in property <string> label;
     callback toggled(bool);
     width: 34px;
     height: 20px;
     border-radius: 10px;
-    opacity: enabled ? 1 : 0.5;
+    opacity: root.enabled ? 1 : 0.5;
     // Ink, not the accent: a list of switches shouldn't shout.
     background: checked ? Theme.text : Theme.dark ? Theme.text-faint : Theme.surface-3;
     animate background { duration: Theme.quick; }
     accessible-role: switch;
     accessible-checked: root.checked;
-    accessible-label: root.label;
-    forward-focus: fs;
+    clicked => { root.toggled(!root.checked); }
     knob := Rectangle {
         x: root.checked ? parent.width - self.width - 3px : 3px;
         y: 3px;
@@ -185,38 +296,20 @@ export component Toggle inherits Rectangle {
         drop-shadow-color: #0003;
         animate x { duration: Theme.quick; easing: ease-out; }
     }
-    TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.toggled(!root.checked); }
-    }
-    // Without this a FocusScope that doesn't have focus yet swallows the
-    // first press (it takes focus instead), so clicks needed doing twice.
-    fs := FocusScope {
-        enabled: root.enabled;
-        focus-on-click: false;
-        key-pressed(e) => {
-            if e.text == " " || e.text == Key.Return { root.toggled(!root.checked); return accept; }
-            reject
-        }
-    }
-    FocusRing { show: fs.has-focus; border-radius: 12px; x: -3px; y: -3px; width: root.width + 6px; height: root.height + 6px; }
 }
 
-export component Chip inherits Rectangle {
+export component Chip inherits Pressable {
     in property <string> text;
     in property <int> count: -1;
     in property <bool> selected;
     in property <color> tone: Theme.text-muted;
-    callback clicked;
+    label: root.text;
     height: 28px;
     min-width: row.preferred-width + 20px;
     border-radius: 14px;
-    background: root.selected ? Theme.accent-soft : ta.has-hover ? Theme.surface-2 : transparent;
+    background: root.selected ? Theme.accent-soft : root.has-hover ? Theme.surface-2 : transparent;
     border-width: 1px;
     border-color: root.selected ? Theme.accent : Theme.border;
-    accessible-role: button;
-    accessible-label: root.text;
     animate background { duration: Theme.quick; }
     row := HorizontalLayout {
         alignment: center;
@@ -224,18 +317,102 @@ export component Chip inherits Rectangle {
         Text { text: root.text; color: root.selected ? Theme.accent : Theme.text; font-size: Theme.fs; vertical-alignment: center; }
         if root.count >= 0: Text { text: root.count; color: root.tone; font-size: Theme.fs-sm; font-weight: 600; vertical-alignment: center; }
     }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// A small pill.
+export component SmallChip inherits Pressable {
+    in property <string> text;
+    label: root.text;
+    height: 22px;
+    border-radius: root.height / 2;
+    background: root.has-hover ? Theme.accent-soft : Theme.surface-2;
+    border-width: 1px;
+    border-color: root.has-hover ? Theme.accent : Theme.border;
+    min-width: t.preferred-width + 12px;
+    t := Text { text: root.text; font-size: Theme.fs-sm; color: root.has-hover ? Theme.accent : Theme.text; overflow: elide; }
+}
+
+// An action written as plain text.
+export component LinkText inherits Pressable {
+    in property <string> text;
+    label: root.text;
+    width: t.preferred-width;
+    height: 20px;
+    t := Text { text: root.text; color: root.has-hover ? Theme.text : Theme.text-muted; font-size: Theme.fs-sm; }
+}
+
+// Shows or hides the rarer settings below it.
+export component MoreSettings inherits Pressable {
+    in property <bool> open;
+    label: root.open ? @tr("Fewer settings") : @tr("More settings");
+    HorizontalLayout {
+        spacing: 6px;
+        Text { text: root.open ? "▾" : "▸"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+        Text { text: root.label; color: Theme.text-muted; font-size: Theme.fs; font-weight: 500; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+    }
+}
+
+// The "…" that opens a menu.
+export component DotsButton inherits Pressable {
+    width: 28px;
+    height: 28px;
+    border-radius: Theme.r-sm;
+    background: root.has-hover ? Theme.surface-3 : transparent;
+    Image { width: 18px; height: 18px; source: @image-url("icons/ellipsis.svg"); colorize: root.has-hover ? Theme.text : Theme.text-muted; }
+}
+
+// What a menu popup shows: MenuRows on a card.
+export component MenuFrame inherits Rectangle {
+    // Opened with the keyboard; `opened` is then the moment to focus a row
+    // (focusing during creation is lost).
+    in property <bool> by-key;
+    callback opened();
+    background: Theme.surface;
+    border-radius: Theme.r-md;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-blur: 16px;
+    drop-shadow-color: Theme.shadow;
+    Timer {
+        interval: 10ms;
+        running: root.by-key;
+        triggered => { root.opened(); self.running = false; }
+    }
+    VerticalLayout {
+        padding: 4px;
+        @children
+    }
+}
+
+export component MenuRow inherits Pressable {
+    in property <string> text;
+    in property <bool> danger;
+    label: root.text;
+    inset: true;
+    height: 30px;
+    border-radius: 5px;
+    background: root.has-hover && root.enabled ? Theme.surface-2 : transparent;
+    Text {
+        x: 10px;
+        width: parent.width - 20px;
+        text: root.text;
+        color: !root.enabled ? Theme.text-faint : root.danger ? Theme.danger : Theme.text;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
 }
 
 // A dropdown over a list of values; labels come from Strings.choice-label
 // unless explicit labels are given.
-export component Select inherits Rectangle {
+export component Select inherits Pressable {
     in property <[string]> values;
     in property <[string]> labels;
     // The setting these values belong to, for setting-specific labels.
     in property <string> key;
     in property <int> current;
-    in property <bool> enabled: true;
     in property <string> placeholder;
     callback selected(int);
     // Inside a sentence: as wide as its label, with labels worded to fit.
@@ -244,24 +421,41 @@ export component Select inherits Rectangle {
     height: root.inline ? 26px : 32px;
     border-radius: Theme.r-sm;
     border-width: 1px;
-    border-color: fs.has-focus ? Theme.accent : root.inline ? transparent : Theme.border;
-    background: root.inline ? (ta.has-hover ? Theme.surface-3 : Theme.surface-2) : ta.has-hover ? Theme.surface-2 : Theme.surface;
-    opacity: enabled ? 1 : 0.5;
+    border-color: root.inline ? transparent : Theme.border;
+    background: root.inline ? (root.has-hover ? Theme.surface-3 : Theme.surface-2) : root.has-hover ? Theme.surface-2 : Theme.surface;
+    opacity: root.enabled ? 1 : 0.5;
     accessible-role: combobox;
-    forward-focus: fs;
+    accessible-label: root.label != "" ? root.label : Strings.field-label(root.key);
+    accessible-value: root.shown-text;
+    property <string> shown-text: root.current < 0 ? root.placeholder : root.label-of(root.current);
     property <int> count: max(root.values.length, root.labels.length);
     // Long lists get a search box (matching is done in Rust: Util.matches).
     property <bool> searchable: root.count > 6;
     property <string> query;
+    // The entry Enter picks.
+    property <int> at;
+    function match-from(from: int, by: int) -> int {
+        return Util.next-match(root.values, root.labels, root.key, root.query, from, by);
+    }
+    function step(by: int) {
+        if root.match-from(root.at, by) >= 0 { root.at = root.match-from(root.at, by); }
+    }
     function label-of(i: int) -> string {
         if i < 0 { return ""; }
         if root.labels.length > i { return root.labels[i]; }
         if root.values.length > i { return root.inline ? Strings.choice-inline(root.key, root.values[i]) : Strings.choice-label-for(root.key, root.values[i]); }
         return "";
     }
-    function open() {
+    clicked => {
         root.query = "";
+        root.at = root.current;
         popup.show();
+    }
+    key-pressed(e) => {
+        if e.modifiers.alt || (e.text != Key.DownArrow && e.text != Key.UpArrow) { return reject; }
+        if e.text == Key.DownArrow && root.current + 1 < root.count { root.selected(root.current + 1); }
+        if e.text == Key.UpArrow && root.current > 0 { root.selected(root.current - 1); }
+        accept
     }
     function pick(i: int) {
         root.selected(i);
@@ -272,7 +466,7 @@ export component Select inherits Rectangle {
         padding-right: root.inline ? 6px : 8px;
         spacing: root.inline ? 4px : 6px;
         Text {
-            text: root.current < 0 ? root.placeholder : root.label-of(root.current);
+            text: root.shown-text;
             color: root.current < 0 ? Theme.text-faint : Theme.text;
             font-size: Theme.fs;
             font-weight: root.inline ? 500 : 400;
@@ -281,19 +475,6 @@ export component Select inherits Rectangle {
             horizontal-stretch: 1;
         }
         Text { text: "▾"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
-    }
-    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.open(); } }
-    // Without this a FocusScope that doesn't have focus yet swallows the
-    // first press (it takes focus instead), so clicks needed doing twice.
-    fs := FocusScope {
-        enabled: root.enabled;
-        focus-on-click: false;
-        key-pressed(e) => {
-            if e.text == Key.DownArrow && root.current + 1 < root.count { root.selected(root.current + 1); return accept; }
-            if e.text == Key.UpArrow && root.current > 0 { root.selected(root.current - 1); return accept; }
-            if e.text == " " || e.text == Key.Return { root.open(); return accept; }
-            reject
-        }
     }
     popup := PopupWindow {
         x: 0;
@@ -316,45 +497,74 @@ export component Select inherits Rectangle {
                 // Focused once the popup is up (focusing during creation is lost).
                 Timer {
                     interval: 10ms;
-                    running: root.searchable;
-                    triggered => { search.focus(); self.running = false; }
+                    running: true;
+                    triggered => {
+                        if root.searchable { search.focus(); } else { entries.focus(); }
+                        self.running = false;
+                    }
                 }
                 search := TextField {
                     visible: root.searchable;
                     height: root.searchable ? 30px : 0px;
                     placeholder: @tr("Search…");
                     text <=> root.query;
-                    accepted => {
-                        if Util.first-match(root.values, root.labels, root.key, root.query) >= 0 {
-                            root.pick(Util.first-match(root.values, root.labels, root.key, root.query));
-                        }
-                    }
+                    edited => { root.at = root.match-from(-1, 1); }
+                    nav(d) => { entries.keyed-search = true; root.step(d); }
+                    accepted => { if root.at >= 0 { root.pick(root.at); } }
                 }
-                if root.searchable && Util.first-match(root.values, root.labels, root.key, root.query) < 0: Text {
+                if root.searchable && root.match-from(-1, 1) < 0: Text {
                     text: @tr("Nothing matches");
                     font-size: Theme.fs-sm;
                     color: Theme.text-muted;
                 }
-                ScrollView {
+                entries := KeyList {
+                    // The arrow keys were used in the search box.
+                    property <bool> keyed-search;
                     height: min(root.count * 30px, 330px);
-                    VerticalLayout {
-                        for _[i] in root.count: Rectangle {
-                            property <bool> shown: !root.searchable || root.query == "" || Util.matches(root.label-of(i), root.query);
-                            visible: self.shown;
-                            height: self.shown ? 30px : 0px;
-                            border-radius: 5px;
-                            background: ita.has-hover ? Theme.surface-2 : (i == root.current ? Theme.accent-soft : transparent);
-                            Text {
-                                x: 10px;
-                                width: parent.width - 20px;
-                                height: parent.height;
-                                text: root.label-of(i);
-                                color: Theme.text;
-                                font-size: Theme.fs;
-                                vertical-alignment: center;
-                                overflow: elide;
+                    focus-on-tab-navigation: !root.searchable;
+                    key-pressed(e) => {
+                        if e.text == Key.DownArrow || e.text == Key.UpArrow {
+                            self.take-keys();
+                            root.step(e.text == Key.DownArrow ? 1 : -1);
+                            return accept;
+                        }
+                        if e.text == Key.Return || e.text == " " {
+                            if root.at >= 0 { root.pick(root.at); }
+                            return accept;
+                        }
+                        reject
+                    }
+                    sv := ScrollView {
+                        VerticalLayout {
+                            for _[i] in root.count: Pressable {
+                                property <bool> shown: !root.searchable || root.query == "" || Util.matches(root.label-of(i), root.query);
+                                property <bool> at-cursor: i == root.at;
+                                changed at-cursor => {
+                                    if self.at-cursor { sv.content-y = max(sv.visible-height - self.y - self.height, min(-self.y, sv.content-y)); }
+                                }
+                                accessible-role: list-item;
+                                accessible-item-selected: i == root.current;
+                                label: root.label-of(i);
+                                tab-stop: false;
+                                inset: true;
+                                marked: self.at-cursor && (entries.keyed || entries.keyed-search);
+                                visible: self.shown;
+                                height: self.shown ? 30px : 0px;
+                                border-radius: 5px;
+                                background: self.has-hover ? Theme.surface-2 : (i == root.current ? Theme.accent-soft : transparent);
+                                clicked => { root.pick(i); }
+                                Text {
+                                    x: 10px;
+                                    width: parent.width - 20px;
+                                    height: parent.height;
+                                    text: root.label-of(i);
+                                    color: Theme.text;
+                                    font-size: Theme.fs;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    accessible-role: none;
+                                }
                             }
-                            ita := TouchArea { clicked => { root.pick(i); } }
                         }
                     }
                 }
@@ -380,25 +590,79 @@ export component SectionTitle inherits Text {
 // A dimmed full-window layer with a centred card.
 export component Modal inherits Rectangle {
     in property <length> card-width: 440px;
+    // The dialog is up and has the keyboard: the moment to focus a field.
+    callback opened();
+    // A key nothing inside the dialog uses.
+    callback key-pressed <=> keys.key-pressed;
     background: #0008;
     TouchArea { }
-    card := Rectangle {
-        width: min(root.width - 48px, root.card-width);
-        // Tall dialogs scroll instead of leaving the window.
-        height: min(inner.preferred-height, root.height - 48px);
-        clip: true;
-        background: Theme.surface;
-        border-radius: Theme.r-lg;
-        drop-shadow-blur: 30px;
-        drop-shadow-offset-y: 8px;
-        drop-shadow-color: Theme.shadow;
-        sv := ScrollView {
-            content-width: self.visible-width;
-            content-height: inner.preferred-height;
-            inner := VerticalLayout {
-                width: sv.visible-width;
-                padding: Theme.s6;
+    // Focused once the dialog is up (focusing during creation is lost).
+    Timer {
+        interval: 10ms;
+        running: true;
+        triggered => { keys.focus(); root.opened(); self.running = false; }
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        card := Rectangle {
+            width: min(root.width - 48px, root.card-width);
+            // Tall dialogs scroll instead of leaving the window.
+            height: min(inner.preferred-height, root.height - 48px);
+            clip: true;
+            background: Theme.surface;
+            border-radius: Theme.r-lg;
+            drop-shadow-blur: 30px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: Theme.shadow;
+            sv := ScrollView {
+                content-width: self.visible-width;
+                content-height: inner.preferred-height;
+                inner := VerticalLayout {
+                    width: sv.visible-width;
+                    padding: Theme.s6;
+                    spacing: Theme.s3;
+                    @children
+                }
+            }
+        }
+    }
+}
+
+// A panel over the right side of the window. Esc, its Close button or a
+// click beside it closes it.
+export component SidePanel inherits Rectangle {
+    in property <string> title;
+    in property <length> panel-width;
+    callback closed();
+    background: #0006;
+    TouchArea { clicked => { root.closed(); } }
+    // Focused once the panel is up (focusing during creation is lost).
+    Timer {
+        interval: 10ms;
+        running: true;
+        triggered => { keys.focus(); self.running = false; }
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.closed(); return accept; }
+            reject
+        }
+        Rectangle {
+            x: parent.width - self.width;
+            width: root.panel-width;
+            background: Theme.surface;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: Theme.shadow;
+            TouchArea { }
+            VerticalLayout {
+                padding: Theme.s4;
                 spacing: Theme.s3;
+                HorizontalLayout {
+                    Text { text: root.title; font-size: Theme.fs-xl; font-weight: 600; color: Theme.text; horizontal-stretch: 1; }
+                    Button { text: @tr("Close"); variant: 2; clicked => { root.closed(); } }
+                }
                 @children
             }
         }
@@ -497,8 +761,6 @@ export component DiffLine inherits Rectangle {
     in property <length> size: Theme.fs;
     in property <int> weight: 400;
     in property <color> base: Theme.text;
-    // Kept for callers; the middle cut needs no fade.
-    in property <brush> fade-to: Theme.surface;
     min-width: 0px;
     preferred-width: measure.preferred-width;
     height: measure.preferred-height;
@@ -554,23 +816,23 @@ export component Segmented inherits Rectangle {
         padding-top: 3px;
         padding-bottom: 3px;
         spacing: 2px;
-        for l[i] in root.labels: Rectangle {
+        for l[i] in root.labels: Pressable {
+            label: l;
             width: lt.preferred-width + 24px;
             border-radius: 12px;
-            background: i == root.current ? Theme.surface : sta.has-hover ? Theme.surface-3 : transparent;
+            background: i == root.current ? Theme.surface : self.has-hover ? Theme.surface-3 : transparent;
             drop-shadow-blur: i == root.current ? 3px : 0px;
             drop-shadow-color: Theme.shadow;
             accessible-role: tab;
-            accessible-label: l;
             accessible-item-selected: i == root.current;
             animate background { duration: Theme.quick; }
+            clicked => { root.selected(i); }
             lt := Text {
                 text: l;
                 font-size: Theme.fs;
                 font-weight: i == root.current ? 600 : 500;
                 color: i == root.current ? Theme.text : Theme.text-muted;
             }
-            sta := TouchArea { mouse-cursor: pointer; clicked => { root.selected(i); } }
         }
     }
 }

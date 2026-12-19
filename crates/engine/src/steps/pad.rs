@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::{CheckCtx, EvalCtx, FieldIssue, NameParts, Step, StepError, yes};
+use super::fields::{Field, FieldKind, unset};
+use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, yes};
 
 fn two() -> usize {
     2
@@ -36,11 +37,16 @@ pub struct PadNumbers {
 
 impl Default for PadNumbers {
     fn default() -> Self {
-        Self { digits: 2, which: Which::All, enabled: true, when: None, group: None }
+        unset()
     }
 }
 
 impl PadNumbers {
+    pub(super) const FIELDS: &[Field] = &[
+        Field::new("digits", FieldKind::Number { min: 1, max: 12 }),
+        Field::choice("which", &["all", "first", "last"]),
+    ];
+
     pub fn pad(&self, s: &str) -> String {
         // Byte ranges of ASCII digit runs.
         let mut runs = Vec::new();
@@ -91,6 +97,10 @@ impl Step for PadNumbers {
         } else {
             vec![FieldIssue { field: "digits".into(), message: "use 1 to 12 digits".into() }]
         }
+    }
+
+    fn summary(&self, _label: Label<'_>) -> String {
+        format!("1 → {:0w$}", 1, w = self.digits.min(12))
     }
 }
 

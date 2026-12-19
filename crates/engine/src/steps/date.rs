@@ -1,11 +1,13 @@
-use serde::{Deserialize, Serialize};
-
-use super::{CheckCtx, EvalCtx, FieldIssue, NameParts, Step, StepError, check_template, yes};
 use std::sync::OnceLock;
 
+use serde::{Deserialize, Serialize};
+
+use super::fields::{Field, FieldKind, unset};
 use super::guided::{
-    DateSource, Place, check_date_format, compiled, date_expr, default_date_format, place_start, space,
+    DATE_FORMATS, DateSource, Place, SEPARATORS, check_date_format, compiled, date_expr, default_date_format,
+    format_example, place_start, space,
 };
+use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, check_template, choice_value, yes};
 use crate::template::Template;
 
 /// Adds a date to the name: when the photo was taken, or the file's
@@ -37,21 +39,19 @@ pub struct AddDate {
 
 impl Default for AddDate {
     fn default() -> Self {
-        Self {
-            source: DateSource::Taken,
-            fallback: true,
-            format: default_date_format(),
-            position: Place::Start,
-            separator: space(),
-            enabled: true,
-            when: None,
-            group: None,
-            compiled: OnceLock::new(),
-        }
+        unset()
     }
 }
 
 impl AddDate {
+    pub(super) const FIELDS: &[Field] = &[
+        Field::choice("source", DateSource::CHOICES),
+        Field::new("fallback", FieldKind::Switch).only_if(&[("source", DateSource::WITH_FALLBACK)]),
+        Field::new("format", FieldKind::DateFormat).offers(DATE_FORMATS),
+        Field::choice("position", Place::CHOICES),
+        Field::new("separator", FieldKind::Text).offers(SEPARATORS),
+    ];
+
     fn source_template(&self) -> String {
         format!("{{{}:{}}}", date_expr(self.source, self.fallback), self.format.trim())
     }
@@ -75,5 +75,9 @@ impl Step for AddDate {
 
     fn templates(&self) -> Vec<String> {
         vec![self.source_template()]
+    }
+
+    fn summary(&self, label: Label<'_>) -> String {
+        format!("{} · {}", label("source", &choice_value(&self.source)), format_example(&self.format))
     }
 }

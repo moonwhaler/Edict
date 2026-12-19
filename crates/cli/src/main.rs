@@ -1,26 +1,48 @@
 //! Command-line front end. Dry run by default: nothing is touched without `--apply`.
 
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+
+/// `println!` that drops what can't be written. When the reader is gone
+/// (`| head`), a run still has to finish or roll back.
+macro_rules! out {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+
+/// [`out`] for standard error.
+macro_rules! err {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 mod output;
 
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use edict_engine::exec::{self, Executor, Stop};
 use edict_engine::fs::RealFs;
-use edict_engine::journal::{EndStatus, Journal, RunKind};
+use edict_engine::journal::{EndStatus, RunKind};
 use edict_engine::names::NameRules;
-use edict_engine::plan::{ConflictPolicy, build_with_policy};
-use edict_engine::scan::{KindFilter, ScanOptions, scan};
+use edict_engine::pipeline::evaluate_cancellable;
+use edict_engine::plan::{ConflictPolicy, Plan, build_with_policy};
+use edict_engine::recipe::Recipe;
+use edict_engine::scan::{KindFilter, ScanOptions, canonicalize, scan};
 use edict_engine::steps::Batch;
 use edict_engine::store::Store;
 use edict_engine::tokens::TOKENS;
 use edict_engine::value::Value;
 use edict_engine::{Item, ItemKind};
-use edict_engine::{branding, docs, evaluate, recipe, recover};
+use edict_engine::{branding, docs, recipe, recover};
 
 /// Exit codes. Documented in `--help`.
 mod code {
@@ -37,8 +59,9 @@ mod code {
     name = "edict",
     version,
     about = "Batch rename files and folders with recipes. Dry run unless --apply is given.",
-    after_help = "Exit codes: 0 ok, 1 error, 2 usage, 3 plan has problems, 4 run failed and was rolled back, \
-                  5 run partially applied, 6 an interrupted run needs recovery, 7 recipe cannot run"
+    after_help = "Exit codes: 0 ok, 1 error or a given path that cannot be read, 2 usage, 3 plan has problems, \
+                  4 run failed and was rolled back, 5 run or undo applied in part or not at all, \
+                  6 an interrupted run needs recovery, 7 recipe cannot run"
 )]
 struct Cli {
     /// Where journals are kept [default: platform data directory]
@@ -72,7 +95,7 @@ enum Cmd {
     Tokens { file: PathBuf },
     /// Print the template reference (tokens, filters)
     Docs {
-        /// Markdown output (the only format so far)
+        /// Markdown output (the only format)
         #[arg(long, default_value_t = true)]
         markdown: bool,
     },
@@ -182,61 +205,66 @@ fn main() -> ExitCode {
     match real_main(cli) {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
-            eprintln!("error: {e:#}");
+            err!("error: {e:#}");
             ExitCode::from(code::ERROR)
         }
     }
 }
 
 fn real_main(cli: Cli) -> Result<u8> {
-    let dir = match cli.data_dir {
-        Some(d) => d,
-        None => Store::default_location().context("cannot determine a data directory; pass --data-dir")?,
-    };
-    let store = Store::open(&dir).with_context(|| format!("cannot open data directory {}", dir.display()))?;
+    let data_dir = cli.data_dir;
     match cli.cmd {
-        Cmd::Run(args) => run(&store, args),
-        Cmd::History { format } => history(&store, format),
-        Cmd::Undo { run } => undo(&store, &run),
-        Cmd::Recover { resume, .. } => recover_cmd(&store, resume),
+        Cmd::Run(args) => run(data_dir, &args),
+        Cmd::History { format } => history(&open_store(data_dir)?, format),
+        Cmd::Undo { run } => undo(&open_store(data_dir)?, &run),
+        Cmd::Recover { resume, .. } => recover_cmd(&open_store(data_dir)?, resume),
         Cmd::Recipe { cmd: RecipeCmd::Validate { file } } => validate(&file),
         Cmd::Tokens { file } => tokens_cmd(&file),
         Cmd::Docs { .. } => {
-            print!("{}", docs::reference_markdown());
+            let _ = write!(std::io::stdout(), "{}", docs::reference_markdown());
             Ok(0)
         }
     }
+}
+
+/// Creates the data directory when there is none.
+fn open_store(data_dir: Option<PathBuf>) -> Result<Store> {
+    let dir = match data_dir {
+        Some(d) => d,
+        None => Store::default_location().context("cannot determine a data directory; pass --data-dir")?,
+    };
+    Store::open(&dir).with_context(|| format!("cannot open data directory {}", dir.display()))
 }
 
 fn parse_param(s: &str) -> Result<(String, String), String> {
     s.split_once('=').map(|(k, v)| (k.trim().to_owned(), v.to_owned())).ok_or_else(|| "expected ID=VALUE".to_owned())
 }
 
-fn load_recipe(path: &std::path::Path) -> Result<recipe::Loaded> {
+fn load_recipe(path: &Path) -> Result<recipe::Loaded> {
     let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
     let loaded = recipe::parse_with_base(&text, path.parent()).with_context(|| format!("in {}", path.display()))?;
     for issue in &loaded.issues {
         let level = if issue.blocks_run { "error" } else { "warning" };
-        eprintln!("{level}: {}: {}: {}", path.display(), issue.path, issue.message);
+        err!("{level}: {}: {}: {}", path.display(), issue.path, issue.message);
     }
     Ok(loaded)
 }
 
-fn validate(path: &std::path::Path) -> Result<u8> {
+fn validate(path: &Path) -> Result<u8> {
     let loaded = load_recipe(path)?;
     if loaded.runnable() {
-        eprintln!("{}: ok ({} steps)", path.display(), loaded.recipe.steps.len());
+        err!("{}: ok ({} steps)", path.display(), loaded.recipe.steps.len());
         Ok(0)
     } else {
         Ok(code::RECIPE_NOT_RUNNABLE)
     }
 }
 
-fn tokens_cmd(path: &std::path::Path) -> Result<u8> {
+fn tokens_cmd(path: &Path) -> Result<u8> {
     let abs = std::path::absolute(path)?;
     let meta = std::fs::symlink_metadata(&abs).with_context(|| format!("cannot read {}", path.display()))?;
     let kind = if meta.is_dir() { ItemKind::Dir } else { ItemKind::File };
-    let root = abs.parent().map(std::path::Path::to_path_buf).unwrap_or_else(|| abs.clone());
+    let root = abs.parent().map(Path::to_path_buf).unwrap_or_else(|| abs.clone());
     let item = Item::new(abs, root, kind);
     let fs: Arc<RealFs> = Arc::new(RealFs);
     let batch = Batch { meta: Some(Arc::new(edict_meta::MetaCache::new(fs.clone()))), fs, ..Default::default() };
@@ -247,7 +275,7 @@ fn tokens_cmd(path: &std::path::Path) -> Result<u8> {
     for t in TOKENS {
         if family != Some(t.family.title()) {
             family = Some(t.family.title());
-            println!("{}{}", if t.name == TOKENS[0].name { "" } else { "\n" }, t.family.title());
+            out!("{}{}", if t.name == TOKENS[0].name { "" } else { "\n" }, t.family.title());
         }
         let v = tokens.resolve(t.name, None, &tz);
         let shown = match &v {
@@ -255,23 +283,28 @@ fn tokens_cmd(path: &std::path::Path) -> Result<u8> {
             Value::DateTime(z) => z.strftime("%Y-%m-%d %H:%M:%S %Z").to_string(),
             other => other.to_string(),
         };
-        println!("{:<width$}  {shown}", t.name);
+        out!("{:<width$}  {shown}", t.name);
+    }
+    if let Some(problem) = tokens.read_problem() {
+        anyhow::bail!("cannot read {}: {problem}", path.display());
     }
     Ok(0)
 }
 
-fn cancel_flag() -> Arc<AtomicBool> {
-    let flag = Arc::new(AtomicBool::new(false));
-    let f = Arc::clone(&flag);
-    // If a handler is already installed (tests), Ctrl-C keeps its default behaviour.
-    let _ = ctrlc::set_handler(move || {
-        if f.swap(true, Ordering::SeqCst) {
-            eprintln!("\nstill stopping, please wait…");
-        } else {
-            eprintln!("\nstopping after the current rename…");
-        }
-    });
-    flag
+/// Set by Ctrl-C: the work stops at the next safe point.
+static CANCEL: AtomicBool = AtomicBool::new(false);
+/// Files are being renamed, so the process must not end before they are
+/// settled and journaled.
+static RENAMING: AtomicBool = AtomicBool::new(false);
+
+fn catch_ctrl_c() -> Result<()> {
+    ctrlc::set_handler(|| match (RENAMING.load(Ordering::SeqCst), CANCEL.swap(true, Ordering::SeqCst)) {
+        (true, false) => err!("\nstopping after the current rename…"),
+        (true, true) => err!("\nstill stopping, please wait…"),
+        (false, false) => err!("\nstopping… (Ctrl-C again quits at once)"),
+        (false, true) => std::process::exit(code::ERROR.into()),
+    })
+    .context("cannot handle Ctrl-C")
 }
 
 fn refuse_if_incomplete(store: &Store) -> Result<Option<u8>> {
@@ -280,13 +313,13 @@ fn refuse_if_incomplete(store: &Store) -> Result<Option<u8>> {
         return Ok(None);
     }
     for j in &incomplete {
-        eprintln!("run {} was interrupted and needs recovery", j.header.run_id);
+        err!("run {} was interrupted and needs recovery", j.header.run_id);
     }
-    eprintln!("use `edict recover --resume` or `edict recover --rollback` first");
+    err!("use `edict recover --resume` or `edict recover --rollback` first");
     Ok(Some(code::INCOMPLETE_RUN))
 }
 
-fn run(store: &Store, args: RunArgs) -> Result<u8> {
+fn run(data_dir: Option<PathBuf>, args: &RunArgs) -> Result<u8> {
     let loaded = load_recipe(&args.recipe)?;
     if !loaded.runnable() {
         return Ok(code::RECIPE_NOT_RUNNABLE);
@@ -310,10 +343,10 @@ fn run(store: &Store, args: RunArgs) -> Result<u8> {
     };
     let scanned = scan(&args.paths, &opts);
     for (p, e) in &scanned.errors {
-        eprintln!("warning: {}: {e}", p.display());
+        err!("warning: {}: {e}", p.display());
     }
     if scanned.hidden_skipped > 0 {
-        eprintln!("note: {} hidden entries skipped (use --hidden to include them)", scanned.hidden_skipped);
+        err!("note: {} hidden entries skipped (use --hidden to include them)", scanned.hidden_skipped);
     }
     let rules = if args.portable { NameRules::Portable } else { NameRules::CurrentOs };
     let override_ = match (&args.copy_to, &args.move_to) {
@@ -332,153 +365,193 @@ fn run(store: &Store, args: RunArgs) -> Result<u8> {
         fs,
         ..Default::default()
     };
-    let cancel = cancel_flag();
+    catch_ctrl_c()?;
     let tty = std::io::IsTerminal::is_terminal(&std::io::stderr());
     let progress = |done: usize, total: usize| {
         if tty && total > 0 {
-            eprint!("\rreading metadata {done}/{total}…");
+            let _ = write!(std::io::stderr(), "\rreading metadata {done}/{total}…");
             if done == total {
-                eprint!("\r\x1b[2K");
+                let _ = write!(std::io::stderr(), "\r\x1b[2K");
             }
         }
     };
-    let prepared = edict_engine::pipeline::prepare(scanned.items, r, &batch, &Default::default(), &cancel, &progress)
+    let prepared = edict_engine::pipeline::prepare(scanned.items, r, &batch, &Default::default(), &CANCEL, &progress)
         .map_err(anyhow::Error::msg)?;
     let Some(prepared) = prepared else {
-        eprintln!("cancelled");
+        err!("cancelled");
         return Ok(code::ERROR);
     };
     if prepared.not_matching > 0 {
-        eprintln!("note: {} entries do not match the recipe's filter", prepared.not_matching);
+        err!("note: {} entries do not match the recipe's filter", prepared.not_matching);
     }
     if prepared.when.not_matching > 0 {
-        eprintln!("note: {} entries do not meet the filter condition", prepared.when.not_matching);
+        err!("note: {} entries do not meet the filter condition", prepared.when.not_matching);
     }
     if prepared.when.missing > 0 {
-        eprintln!("note: {} entries lack a value the filter condition needs", prepared.when.missing);
+        err!("note: {} entries lack a value the filter condition needs", prepared.when.missing);
     }
     if prepared.discovered > 0 {
-        eprintln!("note: {} companion files (sidecars, other formats) were added", prepared.discovered);
+        err!("note: {} companion files (sidecars, other formats) were added", prepared.discovered);
     }
-    let cands = evaluate(&prepared.items, r, &batch).candidates;
+    let Some(evaluation) = evaluate_cancellable(&prepared.items, r, &batch, &CANCEL) else {
+        err!("cancelled");
+        return Ok(code::ERROR);
+    };
     let policy = match args.on_conflict {
         OnConflict::Fail => ConflictPolicy::Fail,
         OnConflict::Skip => ConflictPolicy::Skip,
         OnConflict::Suffix => ConflictPolicy::Suffix,
     };
-    let (plan, adjusted) = build_with_policy(&RealFs, &cands, policy);
+    let (plan, adjusted) = build_with_policy(&RealFs, &evaluation.candidates, policy);
 
-    match args.format {
-        Format::Table => output::plan_table(&plan, &adjusted, args.all),
-        Format::Json => output::plan_json(&plan, &adjusted)?,
+    if args.format == Format::Table {
+        output::plan_table(&plan, &adjusted, args.all);
     }
-    if !plan.is_clean() {
-        if args.apply {
-            eprintln!("nothing was renamed: fix the problems above or use --on-conflict skip|suffix");
+    let unreadable = &scanned.errors;
+    let blocked = if unreadable.iter().any(|(p, _)| is_given(p, &args.paths)) {
+        Some((code::ERROR, "a given path can't be read"))
+    } else if !plan.is_clean() {
+        Some((code::PLAN_PROBLEMS, "fix the problems above or use --on-conflict skip|suffix"))
+    } else {
+        None
+    };
+    let (code, outcome) = match blocked {
+        Some((code, why)) => {
+            if args.apply {
+                err!("nothing was renamed: {why}");
+            }
+            (code, None)
         }
-        return Ok(code::PLAN_PROBLEMS);
-    }
-    if !args.apply {
-        if plan.change_count() > 0 && args.format == Format::Table {
-            eprintln!("dry run: nothing was renamed (add --apply to rename)");
+        None if args.apply => apply(data_dir, r, &plan, args.on_error)?,
+        None => {
+            if plan.change_count() > 0 && args.format == Format::Table {
+                err!("dry run: nothing was renamed (add --apply to rename)");
+            }
+            (0, None)
         }
-        return Ok(0);
+    };
+    if args.format == Format::Json {
+        output::run_json(&plan, &adjusted, unreadable, outcome.as_ref())?;
     }
+    Ok(code)
+}
+
+/// Whether a path the scan could not read is one the user named, not an
+/// entry below it.
+fn is_given(path: &Path, given: &[PathBuf]) -> bool {
+    given.iter().any(|g| g == path || canonicalize(g).is_ok_and(|g| g == path))
+}
+
+/// Renames. Gives the exit code, and the outcome unless nothing was started.
+fn apply(data_dir: Option<PathBuf>, recipe: &Recipe, plan: &Plan, on_error: OnError) -> Result<(u8, Option<Outcome>)> {
     if plan.ops.is_empty() {
-        eprintln!("nothing to rename");
-        return Ok(0);
+        err!("nothing to rename");
+        return Ok((0, None));
+    }
+    let store = open_store(data_dir)?;
+    let _lock = store.lock()?;
+    if let Some(code) = refuse_if_incomplete(&store)? {
+        return Ok((code, None));
+    }
+    RENAMING.store(true, Ordering::SeqCst);
+    if CANCEL.load(Ordering::SeqCst) {
+        err!("cancelled");
+        return Ok((code::ERROR, None));
+    }
+    let header = exec::header(&store, RunKind::Run, None, serde_json::to_value(recipe).ok(), &plan.ops);
+    let mut ex = Executor::begin(&RealFs, &store, header, plan.ops.clone()).context("cannot write the run journal")?;
+    let outcome = execute(&mut ex, on_error, RunKind::Run)?;
+    Ok((outcome.code(), Some(outcome)))
+}
+
+/// How a run ended, with every error met on the way.
+struct Outcome {
+    summary: exec::Summary,
+    errors: Vec<String>,
+}
+
+impl Outcome {
+    /// Writes the end of the run and prints its summary.
+    fn finish(ex: &mut Executor<'_>, errors: Vec<String>, kind: RunKind) -> Result<Self> {
+        let summary = ex.finish().context("cannot finish the run journal")?;
+        output::summary(&summary, kind);
+        Ok(Self { summary, errors })
     }
 
-    let _lock = store.lock()?;
-    if let Some(code) = refuse_if_incomplete(store)? {
-        return Ok(code);
+    fn code(&self) -> u8 {
+        match self.summary.status {
+            EndStatus::Complete => 0,
+            EndStatus::RolledBack => code::ROLLED_BACK,
+            EndStatus::Partial | EndStatus::Abandoned => code::PARTIAL,
+        }
     }
-    let recipe_json = serde_json::to_value(r).ok();
-    let header = exec::header(store, RunKind::Run, None, recipe_json, &plan.ops);
-    let mut ex = Executor::begin(&RealFs, store, header, plan.ops.clone()).context("cannot write the run journal")?;
-    execute(&mut ex, &cancel, args.on_error, RunKind::Run)
 }
 
 /// Drives the executor according to the error policy and prints the outcome.
-fn execute(ex: &mut Executor<'_>, cancel: &AtomicBool, on_error: OnError, kind: RunKind) -> Result<u8> {
+fn execute(ex: &mut Executor<'_>, on_error: OnError, kind: RunKind) -> Result<Outcome> {
     let mut progress = output::Progress::new(ex.ops().len());
-    let status = loop {
-        match ex.run(cancel, &mut |done, total| progress.tick(done, total)) {
-            Stop::Finished => break ex.natural_status(),
+    let mut errors = Vec::new();
+    loop {
+        match ex.run(&CANCEL, &mut |done, total| progress.tick(done, total)) {
+            Stop::Finished => break,
             Stop::Failed { index, error } => {
-                eprintln!("failed: {}: {error}", output::describe(&ex.ops()[index]));
-                match on_error {
-                    OnError::Skip => {
-                        for issue in ex.skip(&error.to_string()) {
-                            eprintln!("warning: could not revert {}: {}", output::describe(&issue.op), issue.error);
-                        }
-                    }
-                    OnError::Stop => break EndStatus::Partial,
-                    OnError::Rollback => break rollback(ex),
+                let failed = format!("{}: {error}", output::describe(&ex.ops()[index]));
+                err!("failed: {failed}");
+                errors.push(failed);
+                if on_error == OnError::Skip {
+                    let issues = ex.skip(&error.to_string());
+                    warn_issues(&issues, &mut errors);
+                    continue;
                 }
             }
-            Stop::Cancelled => match on_error {
-                OnError::Rollback => break rollback(ex),
-                _ => break EndStatus::Partial,
-            },
+            Stop::Cancelled => {}
         }
-    };
-    progress.finish();
-    let run_id = ex.run_id().to_owned();
-    let summary = finish(ex, status)?;
-    output::summary(&run_id, &summary, kind);
-    Ok(match summary.status {
-        EndStatus::Complete => 0,
-        EndStatus::RolledBack => code::ROLLED_BACK,
-        EndStatus::Partial | EndStatus::Abandoned => code::PARTIAL,
-    })
-}
-
-fn finish(ex: &mut Executor<'_>, status: EndStatus) -> Result<exec::Summary> {
-    ex.finish(status).context("cannot finish the run journal")
-}
-
-fn rollback(ex: &mut Executor<'_>) -> EndStatus {
-    eprintln!("rolling back…");
-    let issues = ex.rollback();
-    for issue in &issues {
-        eprintln!("warning: could not revert {}: {}", output::describe(&issue.op), issue.error);
+        if on_error == OnError::Rollback {
+            rollback(ex, &mut errors);
+        } else {
+            warn_issues(&ex.settle(), &mut errors);
+        }
+        break;
     }
-    if issues.is_empty() { EndStatus::RolledBack } else { EndStatus::Partial }
+    progress.finish();
+    Outcome::finish(ex, errors, kind)
+}
+
+fn rollback(ex: &mut Executor<'_>, errors: &mut Vec<String>) {
+    err!("rolling back…");
+    warn_issues(&ex.rollback(), errors);
+}
+
+fn warn_issues(issues: &[exec::Issue], errors: &mut Vec<String>) {
+    for issue in issues {
+        let message = format!("could not revert {}: {}", output::describe(&issue.op), issue.error);
+        err!("warning: {message}");
+        errors.push(message);
+    }
 }
 
 fn history(store: &Store, format: Format) -> Result<u8> {
     let undone = store.undone()?;
-    let mut journals = Vec::new();
-    for j in store.journals()? {
-        match j {
-            Ok(j) => journals.push(j),
-            Err((p, e)) => eprintln!("warning: unreadable journal {}: {e}", p.display()),
+    let mut runs = Vec::new();
+    for r in store.runs()? {
+        match r {
+            Ok(r) => runs.push(r),
+            Err((p, e)) => err!("warning: unreadable journal {}: {e}", p.display()),
         }
     }
     match format {
-        Format::Table => output::history_table(&journals, &undone),
-        Format::Json => output::history_json(&journals, &undone)?,
+        Format::Table => output::history_table(&runs, &undone),
+        Format::Json => output::history_json(&runs, &undone)?,
     }
     Ok(0)
 }
 
-fn pick_run(store: &Store, which: &str) -> Result<Journal> {
+fn pick_run(store: &Store, which: &str) -> Result<String> {
     if which != "last" {
-        return store.find(which).with_context(|| format!("no run with id {which}"));
+        store.find(which).with_context(|| format!("no run with id {which}"))?;
+        return Ok(which.to_owned());
     }
-    let undone = store.undone()?;
-    let mut journals: Vec<Journal> = store.journals()?.into_iter().filter_map(Result::ok).collect();
-    journals.reverse();
-    journals
-        .into_iter()
-        .find(|j| {
-            j.header.kind == RunKind::Run
-                && j.end.is_some()
-                && !j.applied().is_empty()
-                && !undone.contains(&j.header.run_id)
-        })
-        .context("there is no run to undo")
+    store.last_undoable()?.context("there is no run to undo")
 }
 
 fn undo(store: &Store, which: &str) -> Result<u8> {
@@ -486,46 +559,46 @@ fn undo(store: &Store, which: &str) -> Result<u8> {
     if let Some(code) = refuse_if_incomplete(store)? {
         return Ok(code);
     }
-    let journal = pick_run(store, which)?;
-    let id = journal.header.run_id.clone();
-    if store.undone()?.contains(&id) {
-        bail!("run {id} is already undone (undo the undo run to redo it)");
-    }
-    let ops = recover::undo_ops(&journal)?;
-    eprintln!("undoing run {id} ({} operations)", ops.len());
+    catch_ctrl_c()?;
+    RENAMING.store(true, Ordering::SeqCst);
+    let id = pick_run(store, which)?;
+    let ops = store.undo_ops(&id)?;
+    err!("undoing run {id} ({} operations)", ops.len());
     let header = exec::header(store, RunKind::Undo, Some(id), None, &ops);
     let mut ex = Executor::begin(&RealFs, store, header, ops).context("cannot write the undo journal")?;
     // Files changed since the run are skipped and reported, never forced.
-    execute(&mut ex, &cancel_flag(), OnError::Skip, RunKind::Undo)
+    Ok(execute(&mut ex, OnError::Skip, RunKind::Undo)?.code())
 }
 
 fn recover_cmd(store: &Store, resume: bool) -> Result<u8> {
     let _lock = store.lock()?;
     let incomplete = store.incomplete()?;
     if incomplete.is_empty() {
-        eprintln!("no interrupted runs");
+        err!("no interrupted runs");
         return Ok(0);
     }
+    catch_ctrl_c()?;
+    RENAMING.store(true, Ordering::SeqCst);
     let mut worst = 0;
     for journal in incomplete {
-        let id = journal.header.run_id.clone();
-        if !journal.ready {
-            // The op list never became durable, so no rename ran.
-            edict_engine::journal::Writer::append(&journal.path)?.end(EndStatus::Abandoned)?;
-            eprintln!("run {id}: never started, closed");
+        let id = &journal.header.run_id;
+        if CANCEL.load(Ordering::SeqCst) {
+            err!("run {id} still needs recovery");
+            worst = worst.max(code::INCOMPLETE_RUN);
             continue;
         }
         let status = recover::analyse(&RealFs, &journal)?;
         let done = status.iter().filter(|s| **s == exec::OpStatus::Done).count();
-        eprintln!("run {id}: {done} of {} operations had been applied", status.len());
+        err!("run {id}: {done} of {} operations had been applied", status.len());
         let mut ex = Executor::resume(&RealFs, &journal, status)?;
-        let code = if resume {
-            execute(&mut ex, &cancel_flag(), OnError::Stop, journal.header.kind)?
+        // A rollback that was interrupted can only be finished.
+        let code = if resume && !journal.rolled_back {
+            execute(&mut ex, OnError::Stop, journal.header.kind)?.code()
         } else {
-            let st = rollback(&mut ex);
-            let summary = finish(&mut ex, st)?;
-            output::summary(&id, &summary, journal.header.kind);
-            if summary.status == EndStatus::RolledBack { 0 } else { code::PARTIAL }
+            let mut errors = Vec::new();
+            rollback(&mut ex, &mut errors);
+            let outcome = Outcome::finish(&mut ex, errors, journal.header.kind)?;
+            if outcome.summary.status == EndStatus::RolledBack { 0 } else { code::PARTIAL }
         };
         worst = worst.max(code);
     }

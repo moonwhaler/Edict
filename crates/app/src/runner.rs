@@ -11,10 +11,12 @@ use std::time::{Duration, Instant};
 
 use edict_engine::exec::{self, Executor, Stop};
 use edict_engine::fs::RealFs;
-use edict_engine::journal::{EndStatus, RunKind, Writer};
+use edict_engine::journal::{EndStatus, Journal, RunKind};
 use edict_engine::plan::Op;
 use edict_engine::recover;
 use edict_engine::store::Store;
+
+use crate::persist::KEEP_DAYS;
 
 pub enum Work {
     Run { ops: Vec<Op>, recipe: Option<serde_json::Value> },
@@ -37,8 +39,27 @@ pub struct Outcome {
     pub done: usize,
     pub skipped: usize,
     pub error: Option<String>,
-    /// Renames that took effect, in order (to update paths the app holds).
+    /// Renames and moves that took effect, in order (to update paths the app
+    /// holds).
     pub moves: Vec<(PathBuf, PathBuf)>,
+    /// What stays as it is although it was to be undone: (what, why).
+    pub not_reverted: Vec<(String, String)>,
+}
+
+impl Outcome {
+    /// This outcome followed by `later`, as one.
+    fn then(mut self, later: Outcome) -> Outcome {
+        self.moves.extend(later.moves);
+        self.not_reverted.extend(later.not_reverted);
+        Outcome {
+            status: if self.status == later.status { self.status } else { EndStatus::Partial },
+            done: self.done + later.done,
+            skipped: self.skipped + later.skipped,
+            moves: self.moves,
+            not_reverted: self.not_reverted,
+            ..later
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -67,7 +88,8 @@ pub fn describe(op: &Op) -> String {
     }
 }
 
-pub fn start(store_dir: PathBuf, work: Work, on_event: impl Fn(Event) + Send + 'static) -> Handle {
+/// Old journals are deleted before "done" is reported.
+pub fn start(store_dir: PathBuf, keep_runs: usize, work: Work, on_event: impl Fn(Event) + Send + 'static) -> Handle {
     let cancel = Arc::new(AtomicBool::new(false));
     let (tx, rx) = channel();
     let c = cancel.clone();
@@ -78,8 +100,14 @@ pub fn start(store_dir: PathBuf, work: Work, on_event: impl Fn(Event) + Send + '
                 Work::Undo { .. } => RunKind::Undo,
                 _ => RunKind::Run,
             };
-            if let Err(e) = body(&store_dir, work, &c, &rx, &on_event) {
-                on_event(Event::Done(Outcome {
+            // The store's lock is released before "done" is reported, so a
+            // follow-up (an undo right after a run) never finds it still held.
+            let outcome = locked(&store_dir, work, &c, &rx, &on_event);
+            prune(&store_dir, keep_runs);
+            match outcome {
+                Ok(Some(outcome)) => on_event(Event::Done(outcome)),
+                Ok(None) => {}
+                Err(e) => on_event(Event::Done(Outcome {
                     kind,
                     run_id: String::new(),
                     status: EndStatus::Abandoned,
@@ -87,41 +115,48 @@ pub fn start(store_dir: PathBuf, work: Work, on_event: impl Fn(Event) + Send + '
                     skipped: 0,
                     error: Some(e),
                     moves: Vec::new(),
-                }));
+                    not_reverted: Vec::new(),
+                })),
             }
         })
         .expect("spawn rename thread");
     Handle { cancel, choices: tx }
 }
 
-/// Runs the work, and reports "done" only after the store's lock is released,
-/// so a follow-up (an undo right after a run) never finds it still held.
-fn body(
-    dir: &Path,
-    work: Work,
-    cancel: &AtomicBool,
-    choices: &Receiver<Choice>,
-    on_event: &dyn Fn(Event),
-) -> Result<(), String> {
-    let done = std::cell::RefCell::new(Vec::new());
-    let hold = |e: Event| match e {
-        Event::Done(_) => done.borrow_mut().push(e),
-        other => on_event(other),
-    };
-    let result = locked(dir, work, cancel, choices, &hold);
-    for e in done.into_inner() {
-        on_event(e);
+fn prune(dir: &Path, keep_runs: usize) {
+    if let Ok(store) = Store::open(dir) {
+        let _ = store.prune(keep_runs, KEEP_DAYS);
     }
-    result
 }
 
+/// An interrupted run: how many of its changes were applied, of how many.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Interrupted {
+    pub applied: usize,
+    pub total: usize,
+}
+
+/// Deletes old journals and looks for an interrupted run. A run in progress in
+/// another window is none.
+pub fn check(dir: &Path, keep_runs: usize) -> Option<Interrupted> {
+    prune(dir, keep_runs);
+    let store = Store::open(dir).ok()?;
+    let _lock = store.lock().ok()?;
+    let journal = store.incomplete().ok()?.into_iter().next()?;
+    let applied =
+        recover::analyse(&RealFs, &journal).map_or(0, |s| s.iter().filter(|s| **s == exec::OpStatus::Done).count());
+    Some(Interrupted { applied, total: journal.ops.len() })
+}
+
+/// Runs the work while holding the store's lock. `None` when the app went away
+/// while a failed run waited for a choice.
 fn locked(
     dir: &Path,
     work: Work,
     cancel: &AtomicBool,
     choices: &Receiver<Choice>,
     on_event: &dyn Fn(Event),
-) -> Result<(), String> {
+) -> Result<Option<Outcome>, String> {
     let store = Store::open(dir).map_err(|e| e.to_string())?;
     let _lock = store.lock().map_err(|e| e.to_string())?;
     match work {
@@ -137,54 +172,66 @@ fn locked(
             if !store.incomplete().map_err(|e| e.to_string())?.is_empty() {
                 return Err("an interrupted rename must be finished or rolled back first".into());
             }
-            if store.undone().map_err(|e| e.to_string())?.contains(&run_id) {
-                return Err("this run is already undone".into());
-            }
-            let journal = store.find(&run_id).map_err(|e| e.to_string())?;
-            let ops = recover::undo_ops(&journal).map_err(|e| e.to_string())?;
+            let ops = store.undo_ops(&run_id).map_err(|e| e.to_string())?;
             let header = exec::header(&store, RunKind::Undo, Some(run_id), None, &ops);
             let mut ex = Executor::begin(&RealFs, &store, header, ops).map_err(|e| e.to_string())?;
             // Files changed since the run are skipped and reported, never forced.
             drive(&mut ex, RunKind::Undo, cancel, None, on_event)
         }
         Work::Recover { resume } => {
+            let mut all: Option<Outcome> = None;
             for journal in store.incomplete().map_err(|e| e.to_string())? {
-                if !journal.ready {
-                    Writer::append(&journal.path)
-                        .and_then(|mut w| w.end(EndStatus::Abandoned))
-                        .map_err(|e| e.to_string())?;
-                    continue;
-                }
-                let status = recover::analyse(&RealFs, &journal).map_err(|e| e.to_string())?;
-                let mut ex = Executor::resume(&RealFs, &journal, status).map_err(|e| e.to_string())?;
-                if resume {
-                    drive(&mut ex, journal.header.kind, cancel, Some(choices), on_event)?;
-                } else {
-                    let st = rollback(&mut ex);
-                    finish(&mut ex, st, journal.header.kind, on_event)?;
-                }
+                all = match (recover(&journal, resume, cancel, choices, on_event), all) {
+                    (Ok(Some(outcome)), Some(earlier)) => Some(earlier.then(outcome)),
+                    (Ok(Some(outcome)), None) => Some(outcome),
+                    (Ok(None), _) => return Ok(None),
+                    // The runs before this one did end.
+                    (Err(e), Some(earlier)) => return Ok(Some(Outcome { error: Some(e), ..earlier })),
+                    (Err(e), None) => return Err(e),
+                };
             }
-            Ok(())
+            all.map(Some).ok_or_else(|| "there is no interrupted rename".into())
         }
     }
 }
 
-fn rollback(ex: &mut Executor<'_>) -> EndStatus {
-    if ex.rollback().is_empty() { EndStatus::RolledBack } else { EndStatus::Partial }
+/// Finishes an interrupted run or rolls it back. One whose rollback had begun
+/// can only go back.
+fn recover(
+    journal: &Journal,
+    resume: bool,
+    cancel: &AtomicBool,
+    choices: &Receiver<Choice>,
+    on_event: &dyn Fn(Event),
+) -> Result<Option<Outcome>, String> {
+    let kind = journal.header.kind;
+    let status = recover::analyse(&RealFs, journal).map_err(|e| e.to_string())?;
+    let mut ex = Executor::resume(&RealFs, journal, status).map_err(|e| e.to_string())?;
+    if resume && !journal.rolled_back {
+        return drive(&mut ex, kind, cancel, Some(choices), on_event);
+    }
+    let not_reverted = reasons(ex.rollback());
+    finish(&mut ex, kind, not_reverted).map(Some)
 }
 
-fn finish(ex: &mut Executor<'_>, status: EndStatus, kind: RunKind, on_event: &dyn Fn(Event)) -> Result<(), String> {
-    let s = ex.finish(status).map_err(|e| e.to_string())?;
+fn reasons(issues: Vec<exec::Issue>) -> Vec<(String, String)> {
+    issues.into_iter().map(|i| (describe(&i.op), i.error.to_string())).collect()
+}
+
+fn finish(ex: &mut Executor<'_>, kind: RunKind, not_reverted: Vec<(String, String)>) -> Result<Outcome, String> {
+    let s = ex.finish().map_err(|e| e.to_string())?;
     let moves = ex
         .ops()
         .iter()
         .zip(ex.status())
         .filter_map(|(op, st)| match (op, st) {
-            (Op::Rename { from, to, .. }, exec::OpStatus::Done) => Some((from.clone(), to.clone())),
+            (Op::Rename { from, to, .. } | Op::Transfer { from, to, .. }, exec::OpStatus::Done) => {
+                Some((from.clone(), to.clone()))
+            }
             _ => None,
         })
         .collect();
-    on_event(Event::Done(Outcome {
+    Ok(Outcome {
         kind,
         run_id: s.run_id,
         status: s.status,
@@ -192,8 +239,8 @@ fn finish(ex: &mut Executor<'_>, status: EndStatus, kind: RunKind, on_event: &dy
         skipped: s.skipped,
         error: None,
         moves,
-    }));
-    Ok(())
+        not_reverted,
+    })
 }
 
 /// Runs to the end. `choices` = None skips failures automatically (undo).
@@ -203,9 +250,10 @@ fn drive(
     cancel: &AtomicBool,
     choices: Option<&Receiver<Choice>>,
     on_event: &dyn Fn(Event),
-) -> Result<(), String> {
+) -> Result<Option<Outcome>, String> {
     let mut last = Instant::now();
-    let status = loop {
+    let mut not_reverted = Vec::new();
+    loop {
         let stop = ex.run(cancel, &mut |done, total| {
             if last.elapsed() >= Duration::from_millis(50) || done == total {
                 last = Instant::now();
@@ -213,11 +261,15 @@ fn drive(
             }
         });
         match stop {
-            Stop::Finished => break ex.natural_status(),
-            Stop::Cancelled => break rollback(ex),
+            Stop::Finished => break,
+            Stop::Cancelled => {
+                not_reverted.extend(reasons(ex.rollback()));
+                break;
+            }
             Stop::Failed { index, error } => {
                 let Some(choices) = choices else {
-                    ex.skip(&error.to_string());
+                    not_reverted.push((describe(&ex.ops()[index]), error.to_string()));
+                    not_reverted.extend(reasons(ex.skip(&error.to_string())));
                     continue;
                 };
                 let changed = error.kind() == std::io::ErrorKind::InvalidData;
@@ -225,16 +277,19 @@ fn drive(
                 match choices.recv() {
                     Ok(Choice::Retry) => continue,
                     Ok(Choice::Skip) => {
-                        ex.skip(&error.to_string());
+                        not_reverted.extend(reasons(ex.skip(&error.to_string())));
                     }
-                    Ok(Choice::Rollback) => break rollback(ex),
+                    Ok(Choice::Rollback) => {
+                        not_reverted.extend(reasons(ex.rollback()));
+                        break;
+                    }
                     // The app went away: leave the journal incomplete for recovery.
-                    Err(_) => return Ok(()),
+                    Err(_) => return Ok(None),
                 }
             }
         }
-    };
-    finish(ex, status, kind, on_event)
+    }
+    finish(ex, kind, not_reverted).map(Some)
 }
 
 #[cfg(test)]
@@ -253,6 +308,82 @@ mod tests {
     }
 
     #[test]
+    fn recovery_always_reports_done() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let recover = || {
+            let (tx, rx) = channel();
+            start(data.clone(), 50, Work::Recover { resume: true }, move |e| {
+                let _ = tx.send(e);
+            });
+            wait_done(&rx)
+        };
+        assert!(recover().error.is_some(), "nothing to recover");
+
+        // A journal cut off before its op list was complete: nothing ran.
+        std::fs::write(dir.path().join("a"), "x").unwrap();
+        let plan = plan::build(
+            &RealFs,
+            &[Candidate::new(dir.path().join("a"), edict_engine::ItemKind::File, Ok(dir.path().join("b")))],
+        );
+        let store = Store::open(&data).unwrap();
+        let header = exec::header(&store, RunKind::Run, None, None, &plan.ops);
+        let path = store.journal_path(&header.run_id);
+        drop(Executor::begin(&RealFs, &store, header, plan.ops.clone()).unwrap());
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, &text[..text.find("ready").unwrap()]).unwrap();
+        assert!(recover().error.is_some());
+        let (tx, rx) = channel();
+        start(data.clone(), 50, Work::Run { ops: plan.ops, recipe: None }, move |e| {
+            let _ = tx.send(e);
+        });
+        assert_eq!(wait_done(&rx).status, EndStatus::Complete, "the cut journal blocks no run");
+    }
+
+    #[test]
+    fn old_journals_are_gone_when_a_run_is_done() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let store = Store::open(&data).unwrap();
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        std::fs::write(&a, "x").unwrap();
+        let plan = |from: &Path, to: &Path| {
+            let item = Candidate::new(from.to_path_buf(), edict_engine::ItemKind::File, Ok(to.to_path_buf()));
+            plan::build(&RealFs, &[item]).ops
+        };
+        // A run of long ago.
+        let mut old = exec::header(&store, RunKind::Run, None, None, &[]);
+        old.created = jiff::Timestamp::UNIX_EPOCH;
+        let path = store.journal_path(&old.run_id);
+        edict_engine::journal::Writer::create(&path, &old, &[]).unwrap().end(EndStatus::Complete).unwrap();
+        let (tx, rx) = channel();
+        start(data.clone(), 1, Work::Run { ops: plan(&a, &b), recipe: None }, move |e| {
+            let _ = tx.send((path.exists(), e));
+        });
+        let (old_exists, _) = rx.iter().find(|(_, e)| matches!(e, Event::Done(_))).unwrap();
+        assert!(!old_exists);
+        assert_eq!(store.runs().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn check_finds_an_interrupted_run_but_not_one_in_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        assert_eq!(check(&data, 50), None);
+        let store = Store::open(&data).unwrap();
+        std::fs::write(dir.path().join("a"), "x").unwrap();
+        let to = Ok(dir.path().join("b"));
+        let item = Candidate::new(dir.path().join("a"), edict_engine::ItemKind::File, to);
+        let ops = plan::build(&RealFs, &[item]).ops;
+        let header = exec::header(&store, RunKind::Run, None, None, &ops);
+        drop(Executor::begin(&RealFs, &store, header, ops).unwrap());
+        let lock = store.lock().unwrap();
+        assert_eq!(check(&data, 50), None);
+        drop(lock);
+        assert_eq!(check(&data, 50), Some(Interrupted { applied: 0, total: 1 }));
+    }
+
+    #[test]
     fn run_then_undo() {
         let dir = tempfile::tempdir().unwrap();
         let a = dir.path().join("a");
@@ -262,16 +393,22 @@ mod tests {
         let data = dir.path().join("data");
         let (tx, rx) = channel();
         let tx2 = tx.clone();
-        start(data.clone(), Work::Run { ops: plan.ops, recipe: None }, move |e| {
+        start(data.clone(), 50, Work::Run { ops: plan.ops, recipe: None }, move |e| {
             let _ = tx2.send(e);
         });
         let o = wait_done(&rx);
         assert_eq!(o.status, EndStatus::Complete, "{o:?}");
         assert!(dir.path().join("b").exists());
-        start(data, Work::Undo { run_id: o.run_id }, move |e| {
-            let _ = tx.send(e);
-        });
-        let u = wait_done(&rx);
+        let undo = |work| {
+            let tx = tx.clone();
+            start(data.clone(), 50, work, move |e| {
+                let _ = tx.send(e);
+            });
+            wait_done(&rx)
+        };
+        let u = undo(Work::Undo { run_id: o.run_id.clone() });
+        assert!(!u.run_id.is_empty());
+        assert!(undo(Work::Undo { run_id: o.run_id }).error.is_some(), "already undone");
         assert_eq!(u.status, EndStatus::Complete, "{u:?}");
         assert!(a.exists());
     }

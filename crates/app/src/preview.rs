@@ -25,7 +25,7 @@ pub fn problem_code(p: &Problem) -> (i32, String) {
         Problem::PathTooLong { len, max } => (7, format!("{len}/{max}")),
         Problem::EscapesRoot => (8, String::new()),
         Problem::DirMove => (9, String::new()),
-        Problem::DuplicateTarget { with } => (10, with.len().to_string()),
+        Problem::DuplicateTarget { others, .. } => (10, others.to_string()),
         Problem::TargetExists => (11, String::new()),
         Problem::ParentIsFile => (12, String::new()),
         Problem::OtherDevice => (13, String::new()),
@@ -90,33 +90,54 @@ fn file_name(p: &Path) -> String {
     p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
+/// Rows `i` of preview `a` and rows `k` of preview `b` are the same files.
+fn same_files(a: Option<&Preview>, i: &[usize], b: Option<&Preview>, k: &[usize]) -> bool {
+    let (Some(a), Some(b)) = (a, b) else { return false };
+    i.len() == k.len()
+        && i.iter().zip(k).all(|(&i, &k)| a.plan.rows[i].source.as_os_str() == b.plan.rows[k].source.as_os_str())
+}
+
 impl PreviewModel {
     pub fn set(&self, p: Arc<Preview>) {
         let first = p.plan.rows.first().and_then(|r| r.source.parent().map(Path::to_path_buf));
         self.multi_dir.set(p.plan.rows.iter().any(|r| r.source.parent() != first.as_deref()));
-        *self.data.borrow_mut() = Some(p);
-        self.refilter();
+        let listed: HashSet<&PathBuf> = p.plan.rows.iter().map(|r| &r.source).collect();
+        self.selected.borrow_mut().retain(|f| listed.contains(f));
+        let shown = self.data.replace(Some(p));
+        self.show(shown);
+    }
+
+    /// Files were renamed: the selection and the listed group go with them.
+    pub fn follow(&self, moved: &dyn Fn(&Path) -> PathBuf) {
+        let follow = |files: &mut HashSet<PathBuf>| *files = files.iter().map(|f| moved(f)).collect();
+        follow(&mut self.selected.borrow_mut());
+        if let Some(only) = self.only.borrow_mut().as_mut() {
+            follow(only);
+        }
     }
 
     pub fn clear(&self) {
-        *self.data.borrow_mut() = None;
         self.selected.borrow_mut().clear();
-        self.refilter();
+        let shown = self.data.take();
+        self.show(shown);
     }
 
     /// Lists only `files` (on top of the filter), or everything again.
     pub fn show_only(&self, files: Option<HashSet<PathBuf>>) {
         *self.only.borrow_mut() = files;
-        self.refilter();
+        self.show(self.latest());
     }
 
     pub fn set_filter(&self, f: i32) {
         self.filter.set(f);
-        self.refilter();
+        self.show(self.latest());
     }
 
-    fn refilter(&self) {
-        let v = match self.data.borrow().as_ref() {
+    /// Lists the rows that pass the filter. The list so far is one of `shown`;
+    /// while it has the same files, its rows are updated in place and a button
+    /// in a row keeps the keyboard focus.
+    fn show(&self, shown: Option<Arc<Preview>>) {
+        let v: Vec<usize> = match self.data.borrow().as_ref() {
             None => Vec::new(),
             Some(p) => (0..p.plan.rows.len())
                 .filter(|&i| self.only.borrow().as_ref().is_none_or(|o| o.contains(&p.plan.rows[i].source)))
@@ -131,8 +152,18 @@ impl PreviewModel {
                 })
                 .collect(),
         };
-        *self.visible.borrow_mut() = v;
-        self.notify.reset();
+        let before = self.visible.replace(v);
+        if same_files(shown.as_deref(), &before, self.latest().as_deref(), &self.visible.borrow()) {
+            self.update_rows();
+        } else {
+            self.notify.reset();
+        }
+    }
+
+    fn update_rows(&self) {
+        for i in 0..self.row_count() {
+            self.notify.row_changed(i);
+        }
     }
 
     pub fn counts(&self) -> Counts {
@@ -190,19 +221,19 @@ impl PreviewModel {
                 sel.insert(path);
             }
         }
-        self.notify.reset();
+        self.update_rows();
     }
 
     pub fn select_all(&self) {
         let all = self.visible_sources();
         *self.selected.borrow_mut() = all.into_iter().collect();
-        self.notify.reset();
+        self.update_rows();
     }
 
     /// Unselects every row.
     pub fn clear_selection(&self) {
         self.selected.borrow_mut().clear();
-        self.notify.reset();
+        self.update_rows();
     }
 
     pub fn deselect(&self, paths: &[PathBuf]) {

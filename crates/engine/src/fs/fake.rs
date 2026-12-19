@@ -148,6 +148,15 @@ impl FakeFs {
         }
     }
 
+    /// Changes a file's size and modification time in place.
+    pub fn edit_file(&self, path: impl AsRef<Path>, len: u64, mtime: i64) {
+        let mut st = self.lock();
+        let key = st.key(path.as_ref());
+        if let Some(e) = st.entries.get_mut(&key) {
+            (e.len, e.mtime) = (len, mtime);
+        }
+    }
+
     /// Free space reported for every volume.
     pub fn set_space(&self, bytes: u64) {
         self.lock().space = bytes;
@@ -164,10 +173,6 @@ impl FakeFs {
     pub fn fail_after(&self, n: usize) {
         let mut st = self.lock();
         st.fail_at = Some(st.mutations + n);
-    }
-
-    pub fn mutation_count(&self) -> usize {
-        self.read().mutations
     }
 
     /// Snapshot: every entry's exact path with its inode, sorted.

@@ -2,7 +2,12 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use super::{CheckCtx, EvalCtx, FieldIssue, NameParts, Scope, Step, StepError, check_template, edit_scope, yes};
+use super::fields::{Field, FieldKind};
+use super::guided::compiled;
+use super::{
+    CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Scope, Step, StepError, check_template, choice_value, edit_scope,
+    yes,
+};
 use crate::template::Template;
 use crate::text;
 
@@ -38,17 +43,17 @@ pub struct Insert {
 }
 
 impl Insert {
-    fn template(&self) -> Result<&Template, StepError> {
-        self.compiled
-            .get_or_init(|| Template::parse(&self.text).map_err(|e| e.message))
-            .as_ref()
-            .map_err(|e| StepError::Other(e.clone()))
-    }
+    pub(super) const FIELDS: &[Field] = &[
+        Field::new("text", FieldKind::Template).required(),
+        Field::choice("position", &["end", "start"]),
+        Field::new("index", FieldKind::Number { min: i64::MIN, max: i64::MAX }),
+        Field::choice("scope", Scope::CHOICES),
+    ];
 }
 
 impl Step for Insert {
     fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
-        let ins = ctx.render(self.template()?, parts)?;
+        let ins = ctx.render(compiled(&self.compiled, || self.text.clone())?, parts)?;
         edit_scope(parts, ctx.item(), self.scope, |t| {
             let at = match (self.index, self.position) {
                 (Some(i), _) => i,
@@ -64,6 +69,17 @@ impl Step for Insert {
 
     fn check(&self, ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
         check_template("text", &self.text, ctx)
+    }
+
+    fn templates(&self) -> Vec<String> {
+        vec![self.text.clone()]
+    }
+
+    fn summary(&self, label: Label<'_>) -> String {
+        match self.index {
+            Some(i) => format!("+ “{}” @ {i}", self.text),
+            None => format!("+ “{}” · {}", self.text, label("", &choice_value(&self.position))),
+        }
     }
 }
 

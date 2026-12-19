@@ -1,9 +1,9 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Example } from "example.slint";
-import { Strings, Util } from "strings.slint";
-import { Button, TextField, Toggle, Select, Card, SectionTitle } from "components.slint";
-import { Dates, DateField } from "datepick.slint";
+import { Strings } from "strings.slint";
+import { Button, Card, DotsButton, DragCard, MenuFrame, MenuRow, Pressable, SectionTitle, Select, TextField, Toggle } from "components.slint";
+import { OptionsEditor, OptionsForm, StepEditor, StepForm } from "fields.slint";
 
 // group: the named block the step belongs to ("" for none). head: it is the
 // block's first step, which shows the group's header. members, group-on and
@@ -27,696 +27,62 @@ export global Groups {
     callback action(int, string);
     callback toggled(int, bool);
 }
-export struct Span { text: string, kind: int }
-// kind: 0 text, 1 switch, 2 choice, 3 number, 4 template
-// One row of a condition: value, comparison, text. ops are the comparisons
-// that fit the value; hint is the selected file's own value.
-export struct CondRow { token: string, token-index: int, op: string, op-index: int, value: string, ops: [string], hint: string, date: bool }
-export global Conditions {
-    // Every value a condition can test, in picker order.
-    in property <[string]> tokens;
-    // "applies to 37 of 412 files", for a step's condition and the recipe's filter.
-    in property <string> step-note;
-    in property <string> filter-note;
-    callback set-token(string, int, string);
-    callback set-op(string, int, string);
-    callback set-value(string, int, string);
-    callback add(string);
-    callback remove(string, int);
-    callback set-any(string, bool);
-    // With rows selected in the list: conditions that hold for every
-    // selected file and for no other ("extension is cr3"), as texts.
-    in property <[string]> likes;
-    // How many rows are selected (to say so when nothing sets them apart).
-    in property <int> selected;
-    callback use-like(string, int);
-}
-
-export struct Field {
-    cond: [CondRow],
-    cond-any: bool,
-    // The condition can be shown as rows (otherwise only as text).
-    cond-simple: bool,
-    key: string,
-    kind: int,
-    value: string,
-    checked: bool,
-    choices: [string],
-    current: int,
-    spans: [Span],
-    error: string,
-}
+// A value the recipe asks for before it runs.
 export struct ParamField { id: string, prompt: string, value: string }
-export struct QuickAction { id: string, title: string, hint: string }
-// group: file, dates, numbering, music, photo, video, checksum; kind: text, number, date
-export struct TokenChip { name: string, value: string, group: string, kind: string }
+// The recipe being edited: its steps, and the saved ones it can be.
+export global CurrentRecipe {
+    in property <string> name;
+    in property <bool> dirty;
+    in property <[string]> issues;
+    in property <[ParamField]> params;
+    callback param-edited(string, string);
+    // The saved recipes by name, and which of them this one is (-1: none).
+    in property <[string]> saved;
+    in property <int> saved-index: -1;
+    callback open(int);
+    callback new();
+    callback save();
+    callback save-as();
+
+    in property <[StepCard]> steps;
+    in property <int> selected: -1;
+    callback select-step(int);
+    callback toggle-step(int, bool);
+    callback move-step(int, int);
+    // Drag and drop: move step `from` into gap `slot` (0 = before the first step).
+    callback move-step-to(int, int);
+    callback delete-step(int);
+    callback duplicate-step(int);
+    callback save-preset(int);
+    callback inspect-step(int);
+}
 export struct LibraryItem { group: string, kind: string }
-struct FormatChoice { label: string, spec: string }
-
-component SmallChip inherits Rectangle {
-    in property <string> text;
-    callback clicked;
-    height: 22px;
-    width: t.preferred-width + 12px;
-    border-radius: 11px;
-    background: ta.has-hover ? Theme.accent-soft : Theme.surface-2;
-    border-width: 1px;
-    border-color: ta.has-hover ? Theme.accent : Theme.border;
-    t := Text { text: root.text; font-size: Theme.fs-sm; color: ta.has-hover ? Theme.accent : Theme.text; }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+// What "Add step" offers: the kinds of steps that match the search, and the
+// saved presets.
+export global Library {
+    in property <[LibraryItem]> items;
+    // The items are narrowed by a search.
+    in property <bool> filtered;
+    in property <[string]> presets;
+    callback search(string);
+    callback add-step(string);
+    callback add-preset(int);
 }
 
-// Search in the "Insert value" list (done in Rust, like Util.matches).
-export global TokenSearch {
-    // The name of the first value that matches, or "".
-    pure callback first([TokenChip], string) -> string;
-}
-
-// "Insert value": every value grouped, with what it is for the selected
-// file; dates and numbers offer their formats, so no syntax is needed.
-component InsertPicker inherits HorizontalLayout {
-    in property <[TokenChip]> tokens;
-    in property <length> win-width: 1280px;
-    in property <length> win-height: 800px;
-    in-out property <bool> help;
-    callback insert(string);
-    property <string> query;
-    property <[FormatChoice]> date-formats: [
-        { label: "2024-07-15", spec: "%Y-%m-%d" },
-        { label: "20240715", spec: "%Y%m%d" },
-        { label: "15.07.2024", spec: "%d.%m.%Y" },
-        { label: "2024-07", spec: "%Y-%m" },
-        { label: "2024", spec: "%Y" },
-        { label: "14.30", spec: "%H.%M" },
-    ];
-    spacing: Theme.s2;
-    alignment: start;
-    Button {
-        text: @tr("Insert value…");
-        icon: @image-url("icons/plus.svg");
-        compact: true;
-        clicked => { root.query = ""; popup.show(); }
-    }
-    Button {
-        text: root.help ? @tr("Hide syntax") : @tr("Syntax help");
-        compact: true;
-        variant: 2;
-        clicked => { root.help = !root.help; }
-    }
-    popup := PopupWindow {
-        // Stays inside the window, whatever its size.
-        width: min(360px, root.win-width - 16px);
-        height: max(160px, min(440px, root.win-height - root.absolute-position.y - 48px));
-        x: min(0px, root.win-width - 8px - self.width - root.absolute-position.x);
-        y: 30px;
-        close-policy: close-on-click-outside;
-        Rectangle {
-            background: Theme.surface;
-            border-radius: Theme.r-md;
-            border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 16px;
-            drop-shadow-offset-y: 4px;
-            drop-shadow-color: Theme.shadow;
-            clip: true;
-            // Focused once the popup is up (focusing during creation is lost).
-            Timer {
-                interval: 10ms;
-                running: true;
-                triggered => { search.focus(); self.running = false; }
-            }
-            search := TextField {
-                x: 6px;
-                y: 6px;
-                width: parent.width - 12px;
-                height: 30px;
-                placeholder: @tr("Search…");
-                text <=> root.query;
-                // Enter takes the first match.
-                accepted => {
-                    if TokenSearch.first(root.tokens, root.query) != "" {
-                        root.insert(TokenSearch.first(root.tokens, root.query));
-                        popup.close();
-                    }
-                }
-            }
-            if root.query != "" && TokenSearch.first(root.tokens, root.query) == "": Text {
-                x: 14px;
-                y: 46px;
-                text: @tr("Nothing matches");
-                font-size: Theme.fs-sm;
-                color: Theme.text-muted;
-            }
-            ScrollView {
-                y: 40px;
-                height: parent.height - 40px;
-                VerticalLayout {
-                    padding: 6px;
-                    for t[i] in root.tokens: VerticalLayout {
-                        property <bool> shown: root.query == "" || Util.matches(Strings.token-label(t.name) + " " + t.name + " " + t.value + " " + Strings.token-group(t.group), root.query);
-                        visible: self.shown;
-                        // Group titles only for the whole list.
-                        if root.query == "" && (i == 0 || root.tokens[i - 1].group != t.group): Rectangle {
-                            height: 26px;
-                            Text {
-                                x: 8px;
-                                y: parent.height - self.height - 2px;
-                                text: Strings.token-group(t.group);
-                                font-size: Theme.fs-sm;
-                                font-weight: 600;
-                                color: Theme.text-faint;
-                            }
-                        }
-                        if self.shown: Rectangle {
-                            height: entry.preferred-height + 10px;
-                            border-radius: 6px;
-                            background: eta.has-hover ? Theme.surface-2 : transparent;
-                            accessible-role: button;
-                            accessible-label: Strings.token-label(t.name);
-                            eta := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.insert(t.name); popup.close(); }
-                            }
-                            entry := VerticalLayout {
-                                x: 8px;
-                                y: 5px;
-                                width: parent.width - 16px;
-                                spacing: 3px;
-                                HorizontalLayout {
-                                    spacing: Theme.s2;
-                                    Text { text: Strings.token-label(t.name); font-size: Theme.fs; font-weight: 500; color: Theme.text; horizontal-stretch: 1; overflow: elide; }
-                                    Text {
-                                        text: t.group == "checksum" ? "" : t.value == "" ? "—" : t.value;
-                                        font-size: Theme.fs-sm;
-                                        color: Theme.text-muted;
-                                        overflow: elide;
-                                        max-width: 150px;
-                                        horizontal-alignment: right;
-                                    }
-                                }
-                                Text { text: "{" + t.name + "}"; font-family: Theme.mono; font-size: 11px; color: Theme.text-faint; }
-                                if t.kind == "date": HorizontalLayout {
-                                    spacing: 4px;
-                                    alignment: start;
-                                    for f in root.date-formats: SmallChip {
-                                        text: f.label;
-                                        clicked => { root.insert(t.name + ":" + f.spec); popup.close(); }
-                                    }
-                                }
-                                if t.kind == "number" && (t.name == "n" || t.name == "audio.track" || t.name == "audio.disc"): HorizontalLayout {
-                                    spacing: 4px;
-                                    alignment: start;
-                                    SmallChip { text: "1"; clicked => { root.insert(t.name); popup.close(); } }
-                                    SmallChip { text: "01"; clicked => { root.insert(t.name + ":02"); popup.close(); } }
-                                    SmallChip { text: "001"; clicked => { root.insert(t.name + ":03"); popup.close(); } }
-                                    if t.name == "n": SmallChip { text: @tr("as needed"); clicked => { root.insert("n:auto"); popup.close(); } }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// The coloured template text under a template or condition field. Long
-// lines are cut at the right edge under a fade (they never widen the panel).
-component TemplateLine inherits Rectangle {
-    in property <[Span]> spans;
-    clip: true;
-    min-width: 0px;
-    height: row.preferred-height;
-    row := HorizontalLayout {
-        x: 0;
-        width: max(self.preferred-width, root.width);
-        spacing: 0;
-        alignment: start;
-        for s in root.spans: Text {
-            text: s.text;
-            font-family: Theme.mono;
-            font-size: Theme.fs-sm;
-            color: s.kind == 1 ? Theme.token : s.kind == 2 ? Theme.danger : Theme.text-muted;
-            font-weight: s.kind == 1 ? 600 : 400;
-        }
-    }
-    if row.preferred-width > root.width + 0.5px: Rectangle {
-        x: root.width - self.width;
-        width: min(40px, root.width);
-        background: @linear-gradient(90deg, Theme.surface.with-alpha(0) 0%, Theme.surface 60%);
-        Text { x: parent.width - self.width; text: "…"; font-size: Theme.fs-sm; color: Theme.text-muted; }
-    }
-}
-
-// A condition as rows of pickers, or as text for those who want it.
-component ConditionEditor inherits VerticalLayout {
-    in property <Field> field;
-    callback edited(string);
-    property <bool> want-text;
-    property <bool> as-text: root.want-text || !root.field.cond-simple;
-    property <bool> help;
-    property <string> note: root.field.key == "filter.when" ? Conditions.filter-note : Conditions.step-note;
-    spacing: 6px;
-    if !root.as-text: VerticalLayout {
-        spacing: Theme.s2;
-        for r[i] in root.field.cond: VerticalLayout {
-            spacing: 4px;
-            HorizontalLayout {
-                spacing: 4px;
-                Select {
-                    horizontal-stretch: 1;
-                    key: "cond.token";
-                    values: Conditions.tokens;
-                    current: r.token-index;
-                    placeholder: r.token;
-                    accessible-label: @tr("Value to test");
-                    selected(n) => { Conditions.set-token(root.field.key, i, Conditions.tokens[n]); }
-                }
-                Select {
-                    width: 150px;
-                    key: r.date ? "cond.op.date" : "cond.op";
-                    values: r.ops;
-                    current: r.op-index;
-                    accessible-label: @tr("Comparison");
-                    selected(n) => { Conditions.set-op(root.field.key, i, r.ops[n]); }
-                }
-            }
-            HorizontalLayout {
-                spacing: 4px;
-                if r.op != "has" && r.op != "has_not" && r.date: DateField {
-                    horizontal-stretch: 1;
-                    value: r.value;
-                    placeholder: r.hint != "" ? r.hint : "2024-07-15";
-                    edited(t) => { Conditions.set-value(root.field.key, i, t); }
-                }
-                if r.op != "has" && r.op != "has_not" && !r.date: TextField {
-                    horizontal-stretch: 1;
-                    mono: true;
-                    text: r.value;
-                    bound: r.value;
-                    placeholder: r.op == "one_of" ? @tr("jpg, png, …") : r.hint != "" ? r.hint : "…";
-                    accessible-label: @tr("Compare with");
-                    edited(t) => { Conditions.set-value(root.field.key, i, t); }
-                }
-                if r.op == "has" || r.op == "has_not": Rectangle { horizontal-stretch: 1; }
-                Button { icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { Conditions.remove(root.field.key, i); } }
-            }
-            if r.date && r.op != "has" && r.op != "has_not" && r.value != "" && !Dates.parse(r.value).valid: Text {
-                text: @tr("Write a day as 2024-07-15, a month as 2024-07, a year as 2024, or a time as 2024-07-15 14:30.");
-                color: Theme.danger;
-                font-size: Theme.fs-sm;
-                wrap: word-wrap;
-            }
-        }
-        HorizontalLayout {
-            spacing: Theme.s2;
-            Button { text: root.field.cond.length == 0 ? @tr("Add a condition") : @tr("Add another"); icon: @image-url("icons/plus.svg"); compact: true; clicked => { Conditions.add(root.field.key); } }
-            if root.field.cond.length > 1: Select {
-                width: 170px;
-                key: "cond.any";
-                values: ["all", "any"];
-                current: root.field.cond-any ? 1 : 0;
-                selected(n) => { Conditions.set-any(root.field.key, n == 1); }
-            }
-            Rectangle { horizontal-stretch: 1; }
-        }
-    }
-    if !root.as-text && Conditions.selected > 1: VerticalLayout {
-        spacing: 4px;
-        Text {
-            text: Conditions.likes.length > 0
-                ? @tr("True for the {} selected files and no others:", Conditions.selected)
-                : @tr("Nothing simple sets the {} selected files apart from the rest.", Conditions.selected);
-            color: Theme.text-muted;
-            font-size: Theme.fs-sm;
-            wrap: word-wrap;
-        }
-        for l[li] in Conditions.likes: HorizontalLayout {
-            alignment: start;
-            Button { text: l; compact: true; clicked => { Conditions.use-like(root.field.key, li); } }
-        }
-    }
-    if root.as-text: TextField {
-        text: root.field.value;
-        bound: root.field.value;
-        mono: true;
-        invalid: root.field.error != "";
-        placeholder: "ext in ['jpg', 'png']";
-        edited(t) => { root.edited(t); }
-    }
-    if root.as-text && root.field.spans.length > 0: TemplateLine { spans: root.field.spans; }
-    if root.field.value != "" && root.note != "" && root.field.error == "": Text { text: root.note; color: Theme.text-muted; font-size: Theme.fs-sm; }
-    HorizontalLayout {
-        spacing: Theme.s3;
-        alignment: start;
-        if root.field.cond-simple: Rectangle {
-            width: sw.preferred-width;
-            height: 20px;
-            sw := Text { text: root.as-text ? @tr("Use the builder") : @tr("Write it myself"); color: sta.has-hover ? Theme.text : Theme.text-muted; font-size: Theme.fs-sm; }
-            sta := TouchArea { mouse-cursor: pointer; clicked => { root.want-text = !root.want-text; } }
-        }
-        if !root.field.cond-simple: Text { text: @tr("This condition is too detailed for the builder."); color: Theme.text-faint; font-size: Theme.fs-sm; }
-        if root.as-text: Rectangle {
-            width: hl.preferred-width;
-            height: 20px;
-            hl := Text { text: root.help ? @tr("Hide help") : @tr("? How to write conditions"); color: hta.has-hover ? Theme.text : Theme.text-muted; font-size: Theme.fs-sm; }
-            hta := TouchArea { mouse-cursor: pointer; clicked => { root.help = !root.help; } }
-        }
-    }
-    if root.as-text && root.help: VerticalLayout {
-        spacing: 4px;
-        Text {
-            text: @tr("Compare a value with ==  !=  <  <=  >  >=, test it against a pattern with ~, or against a list with in. Join with and, or, not, and group with ( ). exists(value) is true when the file has that value. Text goes in 'quotes'; values are the same as in templates, without the braces. Click an example to use it:");
-            color: Theme.text-muted;
-            font-size: Theme.fs-sm;
-            wrap: word-wrap;
-        }
-        for ex in [
-            { code: "ext in ['jpg', 'png', 'heic']", what: @tr("only these file types") },
-            { code: "exists(audio.artist)", what: @tr("only files that have an artist") },
-            { code: "audio.year >= 2000 and audio.year < 2010", what: @tr("released in the 2000s") },
-            { code: "stem ~ '^IMG_'", what: @tr("name starts with IMG_") },
-            { code: "not (ext in ['txt', 'nfo'])", what: @tr("everything but these types") },
-            { code: "size > 10000000", what: @tr("larger than 10 MB") },
-            { code: "exif.date >= '2024-01-01'", what: @tr("taken in 2024 or later") },
-            { code: "kind == 'folder'", what: @tr("folders only") },
-        ]: Rectangle {
-            height: 24px;
-            border-radius: 4px;
-            background: eta.has-hover ? Theme.surface-2 : transparent;
-            HorizontalLayout {
-                padding-left: 6px;
-                padding-right: 6px;
-                spacing: Theme.s2;
-                Text { text: ex.code; font-family: Theme.mono; font-size: 11px; color: Theme.token; vertical-alignment: center; }
-                Text { text: ex.what; font-size: Theme.fs-sm; color: Theme.text-muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-            }
-            eta := TouchArea { mouse-cursor: pointer; clicked => { root.edited(ex.code); } }
-        }
-    }
-}
-
-export component FieldEditor inherits VerticalLayout {
-    in property <Field> field;
-    in property <length> win-width: 1280px;
-    in property <length> win-height: 800px;
-    property <bool> help;
-    // Under a sentence that already says what the field is: no label.
-    in property <bool> bare;
-    in property <[TokenChip]> tokens;
-    callback insert(string, string);
-    callback edited(string, string);
-    callback toggled(string, bool);
-    callback chosen(string, int);
-    callback pick(string);
-    spacing: 6px;
-    if root.field.kind != 1 && !root.bare: Text { text: Strings.field-label(root.field.key); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
-    if root.field.kind == 6: ConditionEditor {
-        field: root.field;
-        edited(t) => { root.edited(root.field.key, t); }
-    }
-    if root.field.kind == 0 || root.field.kind == 3 || root.field.kind == 4: TextField {
-        text: root.field.value;
-        bound: root.field.value;
-        mono: root.field.kind == 4;
-        invalid: root.field.error != "";
-        placeholder: root.field.kind == 3 ? "—" : "";
-        edited(t) => { root.edited(root.field.key, t); }
-    }
-    if root.field.kind == 5: HorizontalLayout {
-        spacing: Theme.s2;
-        TextField {
-            horizontal-stretch: 1;
-            text: root.field.value;
-        bound: root.field.value;
-            invalid: root.field.error != "";
-            placeholder: root.field.key == "lookup.file" ? @tr("No file: only the entries above") : @tr("Each file's own folder");
-            edited(t) => { root.edited(root.field.key, t); }
-        }
-        Button { text: root.field.key == "lookup.file" ? @tr("Use file…") : @tr("Choose…"); compact: true; variant: 2; clicked => { root.pick(root.field.key); } }
-    }
-    if root.field.kind == 4 && root.field.spans.length > 0: TemplateLine { spans: root.field.spans; }
-    if root.field.kind == 4: InsertPicker {
-        tokens: root.tokens;
-        win-width: root.win-width;
-        win-height: root.win-height;
-        insert(t) => { root.insert(root.field.key, t); }
-        help <=> root.help;
-    }
-    if root.field.kind == 4 && root.help: Text {
-        text: @tr("Values: {{stem}} name, {{modified:%Y-%m-%d}} date with a format, {{n:03}} number with 3 digits. Change them: {{stem|lower}}, |upper, |title, |replace('a','b'), {{stem[0..8]}} first 8 characters. Fallback when missing: {{audio.artist ?? 'Unknown'}}. Text outside {{ }} is kept as typed.");
-        color: Theme.text-muted;
-        font-size: Theme.fs-sm;
-        wrap: word-wrap;
-    }
-    if root.field.kind == 1: HorizontalLayout {
-        spacing: Theme.s2;
-        Toggle { checked: root.field.checked; label: Strings.field-label(root.field.key); toggled(v) => { root.toggled(root.field.key, v); } }
-        Text { text: Strings.field-label(root.field.key); color: Theme.text; font-size: Theme.fs; vertical-alignment: center; wrap: word-wrap; }
-    }
-    if root.field.kind == 2: Select {
-        key: root.field.key;
-        placeholder: root.field.value;
-        values: root.field.choices;
-        current: root.field.current;
-        selected(i) => { root.chosen(root.field.key, i); }
-    }
-    if Strings.field-help(root.field.key) != "": Text { text: Strings.field-help(root.field.key); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
-    if root.field.error != "": Text { text: root.field.error; color: Theme.danger; font-size: Theme.fs-sm; wrap: word-wrap; }
-}
-
-// A step's settings as a sentence. Rust lays the fields out (see
-// recipe_edit::form) and sets them here; both pages show the same form.
-export struct SentencePart { text: string, tail: string, field: Field, is-field: bool }
-export global StepForm {
-    in property <[SentencePart]> sentence;
-    in property <[Field]> blocks;
-    in property <[Field]> more;
-    // Problems of the fields in the sentence ("Start at: not a number").
-    in property <[string]> errors;
-    in-out property <bool> more-open;
-    // One line for the recipe's settings: files, order, output, conflicts.
-    in property <string> options-summary;
-}
-
-component SentenceItem inherits HorizontalLayout {
-    in property <SentencePart> part;
-    callback edited(string, string);
-    callback toggled(string, bool);
-    callback chosen(string, int);
-    height: 28px;
-    spacing: 0;
-    if !root.part.is-field: Text {
-        text: root.part.text;
-        color: Theme.text;
-        font-size: Theme.fs-md;
-        vertical-alignment: center;
-        accessible-role: none;
-    }
-    if root.part.is-field && root.part.field.kind == 2: VerticalLayout {
-        alignment: center;
-        Select {
-            inline: true;
-            key: root.part.field.key;
-            placeholder: root.part.field.value;
-            values: root.part.field.choices;
-            current: root.part.field.current;
-            accessible-label: Strings.field-label(root.part.field.key);
-            selected(i) => { root.chosen(root.part.field.key, i); }
-        }
-    }
-    if root.part.is-field && (root.part.field.kind == 0 || root.part.field.kind == 3): Rectangle {
-        property <string> hint: root.part.field.kind == 3 ? "0" : root.part.field.key == "custom_format" ? "%Y-%m-%d" : root.part.field.key == "filter.extensions" ? "jpg, png" : "…";
-        width: max(root.part.field.kind == 3 ? 44px : 64px, min(220px, measure.preferred-width + 26px));
-        measure := Text { visible: false; text: root.part.field.value == "" ? parent.hint : root.part.field.value; font-family: Theme.mono; font-size: Theme.fs; }
-        TextField {
-            y: (parent.height - self.height) / 2;
-            width: parent.width;
-            height: 26px;
-            inline: true;
-            mono: true;
-            text: root.part.field.value;
-            bound: root.part.field.value;
-            invalid: root.part.field.error != "";
-            placeholder: parent.hint;
-            accessible-label: Strings.field-label(root.part.field.key);
-            edited(t) => { root.edited(root.part.field.key, t); }
-        }
-    }
-    if root.part.is-field && root.part.field.kind == 1: HorizontalLayout {
-        spacing: 6px;
-        VerticalLayout { alignment: center; Toggle { checked: root.part.field.checked; label: Strings.field-label(root.part.field.key); toggled(v) => { root.toggled(root.part.field.key, v); } } }
-        Text { text: Strings.field-label(root.part.field.key); color: Theme.text; font-size: Theme.fs-md; vertical-alignment: center; }
-    }
-    if root.part.tail != "": Text { text: root.part.tail; color: Theme.text; font-size: Theme.fs-md; vertical-alignment: center; accessible-role: none; }
-}
-
-// The recipe's own settings, in sections, each a sentence like a step's.
-export struct OptionSection { id: string, sentence: [SentencePart], blocks: [Field], more: [Field] }
-export global OptionsForm {
-    in property <[OptionSection]> sections;
-}
-
-component SectionForm inherits VerticalLayout {
-    in property <OptionSection> section;
-    property <bool> more-open;
-    callback edited(string, string);
-    callback toggled(string, bool);
-    callback chosen(string, int);
-    callback pick(string);
-    spacing: Theme.s2;
-    Text { text: Strings.option-section(root.section.id); font-size: 11px; font-weight: 700; letter-spacing: 0.4px; color: Theme.text-faint; }
-    if root.section.sentence.length > 0: FlexboxLayout {
-        spacing: 5px;
-        for p in root.section.sentence: SentenceItem {
-            part: p;
-            edited(k, v) => { root.edited(k, v); }
-            toggled(k, v) => { root.toggled(k, v); }
-            chosen(k, i) => { root.chosen(k, i); }
-        }
-    }
-    for f in root.section.blocks: FieldEditor {
-        field: f;
-        edited(k, v) => { root.edited(k, v); }
-        toggled(k, v) => { root.toggled(k, v); }
-        chosen(k, i) => { root.chosen(k, i); }
-        pick(k) => { root.pick(k); }
-    }
-    if root.section.more.length > 0: Rectangle {
-        height: 22px;
-        HorizontalLayout {
-            spacing: 6px;
-            Text { text: root.more-open ? "▾" : "▸"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
-            Text { text: root.more-open ? @tr("Fewer settings") : @tr("More settings"); color: Theme.text-muted; font-size: Theme.fs; font-weight: 500; vertical-alignment: center; }
-            Rectangle { horizontal-stretch: 1; }
-        }
-        TouchArea { mouse-cursor: pointer; clicked => { root.more-open = !root.more-open; } }
-    }
-    if root.section.more.length > 0 && root.more-open: VerticalLayout {
-        spacing: Theme.s3;
-        for f in root.section.more: FieldEditor {
-            field: f;
-            edited(k, v) => { root.edited(k, v); }
-            toggled(k, v) => { root.toggled(k, v); }
-            chosen(k, i) => { root.chosen(k, i); }
-            pick(k) => { root.pick(k); }
-        }
-    }
-}
-
-export component OptionsEditor inherits VerticalLayout {
-    callback edited(string, string);
-    callback toggled(string, bool);
-    callback chosen(string, int);
-    callback pick(string);
-    spacing: Theme.s4;
-    for s in OptionsForm.sections: SectionForm {
-        section: s;
-        edited(k, v) => { root.edited(k, v); }
-        toggled(k, v) => { root.toggled(k, v); }
-        chosen(k, i) => { root.chosen(k, i); }
-        pick(k) => { root.pick(k); }
-    }
-}
-
-export component StepEditor inherits VerticalLayout {
-    in property <length> win-width: 1280px;
-    in property <length> win-height: 800px;
-    in property <[TokenChip]> tokens;
-    callback insert(string, string);
-    callback edited(string, string);
-    callback toggled(string, bool);
-    callback chosen(string, int);
-    spacing: Theme.s3;
-    if StepForm.sentence.length > 0: FlexboxLayout {
-        spacing: 5px;
-        for p in StepForm.sentence: SentenceItem {
-            part: p;
-            edited(k, v) => { root.edited(k, v); }
-            toggled(k, v) => { root.toggled(k, v); }
-            chosen(k, i) => { root.chosen(k, i); }
-        }
-    }
-    for e in StepForm.errors: Text { text: e; color: Theme.danger; font-size: Theme.fs-sm; wrap: word-wrap; }
-    for f in StepForm.blocks: FieldEditor {
-        field: f;
-        bare: StepForm.sentence.length > 0;
-        tokens: root.tokens;
-        win-width: root.win-width;
-        win-height: root.win-height;
-        insert(k, t) => { root.insert(k, t); }
-        edited(k, v) => { root.edited(k, v); }
-        toggled(k, v) => { root.toggled(k, v); }
-        chosen(k, i) => { root.chosen(k, i); }
-    }
-    if StepForm.more.length > 0: Rectangle {
-        height: 26px;
-        HorizontalLayout {
-            spacing: 6px;
-            Text { text: StepForm.more-open ? "▾" : "▸"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
-            Text { text: StepForm.more-open ? @tr("Fewer settings") : @tr("More settings"); color: Theme.text-muted; font-size: Theme.fs; font-weight: 500; vertical-alignment: center; }
-            Rectangle { horizontal-stretch: 1; }
-        }
-        TouchArea {
-            mouse-cursor: pointer;
-            accessible-role: button;
-            accessible-label: @tr("More settings");
-            accessible-action-default => { self.clicked(); }
-            clicked => { StepForm.more-open = !StepForm.more-open; }
-        }
-    }
-    if StepForm.more.length > 0 && StepForm.more-open: VerticalLayout {
-        spacing: Theme.s3;
-        for f in StepForm.more: FieldEditor {
-            field: f;
-            tokens: root.tokens;
-            win-width: root.win-width;
-            win-height: root.win-height;
-            insert(k, t) => { root.insert(k, t); }
-            edited(k, v) => { root.edited(k, v); }
-            toggled(k, v) => { root.toggled(k, v); }
-            chosen(k, i) => { root.chosen(k, i); }
-        }
-    }
-}
-
-export component MenuRow inherits Rectangle {
-    in property <string> text;
-    in property <bool> enabled: true;
-    in property <bool> danger;
-    callback clicked;
-    height: 30px;
-    border-radius: 5px;
-    background: ta.has-hover && root.enabled ? Theme.surface-2 : transparent;
-    Text {
-        x: 10px;
-        width: parent.width - 20px;
-        text: root.text;
-        color: !root.enabled ? Theme.text-faint : root.danger ? Theme.danger : Theme.text;
-        font-size: Theme.fs;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-    ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
-}
-
-// One step in the list. Drag anywhere on it to reorder (a short move
-// first, so clicks still select); the switch turns the step off without
-// removing it.
 // The header of a group of steps: fold, name, one switch for all, actions.
 component GroupHeader inherits Rectangle {
     in property <StepCard> card;
     in property <int> index;
+    out property <bool> holds-focus: fold.has-focus || dots.has-focus;
     height: 30px;
     HorizontalLayout {
         spacing: 6px;
-        Rectangle {
+        fold := Pressable {
+            label: root.card.group;
             horizontal-stretch: 1;
             border-radius: Theme.r-sm;
-            background: fta.has-hover ? Theme.surface-2 : transparent;
-            accessible-role: button;
-            accessible-label: root.card.group;
-            accessible-action-default => { Groups.action(root.index, "fold"); }
+            background: self.has-hover ? Theme.surface-2 : transparent;
+            clicked => { Groups.action(root.index, "fold"); }
             HorizontalLayout {
                 padding-left: 4px;
                 spacing: 6px;
@@ -732,68 +98,50 @@ component GroupHeader inherits Rectangle {
                     accessible-role: none;
                 }
             }
-            fta := TouchArea { mouse-cursor: pointer; clicked => { Groups.action(root.index, "fold"); } }
         }
         VerticalLayout { alignment: center; Toggle { checked: root.card.group-on; label: root.card.group; toggled(v) => { Groups.toggled(root.index, v); } } }
         Rectangle {
             width: 28px;
-            accessible-role: button;
-            accessible-label: @tr("Group actions");
-            accessible-action-default => { gmenu.show(); }
-            Rectangle { width: 28px; height: 28px; border-radius: Theme.r-sm; background: gta.has-hover ? Theme.surface-3 : transparent; }
-            Image { width: 18px; height: 18px; source: @image-url("icons/ellipsis.svg"); colorize: gta.has-hover ? Theme.text : Theme.text-muted; }
-            gta := TouchArea { mouse-cursor: pointer; clicked => { gmenu.show(); } }
+            dots := DotsButton { label: @tr("Group actions"); clicked => { gmenu.show(); } }
             gmenu := PopupWindow {
                 x: -180px;
                 y: 28px;
                 width: 200px;
-                Rectangle {
-                    background: Theme.surface;
-                    border-radius: Theme.r-md;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    drop-shadow-blur: 16px;
-                    drop-shadow-color: Theme.shadow;
-                    VerticalLayout {
-                        padding: 4px;
-                        MenuRow { text: @tr("Rename group…"); clicked => { Groups.action(root.index, "rename"); } }
-                        MenuRow { text: @tr("Move group up"); clicked => { Groups.action(root.index, "up"); } }
-                        MenuRow { text: @tr("Move group down"); clicked => { Groups.action(root.index, "down"); } }
-                        MenuRow { text: @tr("Duplicate group"); clicked => { Groups.action(root.index, "duplicate"); } }
-                        MenuRow { text: @tr("Ungroup (keep the steps)"); clicked => { Groups.action(root.index, "ungroup"); } }
-                        MenuRow { text: @tr("Delete group and steps"); danger: true; clicked => { Groups.action(root.index, "delete"); } }
-                    }
+                MenuFrame {
+                    by-key: dots.by-key;
+                    opened => { first.focus(); }
+                    first := MenuRow { text: @tr("Rename group…"); clicked => { gmenu.close(); Groups.action(root.index, "rename"); } }
+                    MenuRow { text: @tr("Move group up"); clicked => { gmenu.close(); Groups.action(root.index, "up"); } }
+                    MenuRow { text: @tr("Move group down"); clicked => { gmenu.close(); Groups.action(root.index, "down"); } }
+                    MenuRow { text: @tr("Duplicate group"); clicked => { gmenu.close(); Groups.action(root.index, "duplicate"); } }
+                    MenuRow { text: @tr("Ungroup (keep the steps)"); clicked => { gmenu.close(); Groups.action(root.index, "ungroup"); } }
+                    MenuRow { text: @tr("Delete group and steps"); danger: true; clicked => { gmenu.close(); Groups.action(root.index, "delete"); } }
                 }
             }
         }
     }
 }
 
-component StepCardView inherits Rectangle {
+component StepCardView inherits DragCard {
     in property <StepCard> card;
     in property <int> index;
     in property <bool> selected;
-    in property <bool> readonly;
-    in property <bool> first;
-    in property <bool> last;
     // The floating copy that follows the pointer while dragging.
     in property <bool> ghost;
     // This step is the one being dragged: only its outline stays behind.
     in property <bool> lifted;
-    callback select();
-    callback toggled(bool);
-    callback move(int);
-    callback remove();
-    callback duplicate();
-    callback save-preset();
-    callback open-workbench();
-    // Pointer offset inside the card, the card's absolute x and width.
-    callback drag-start(length, length, length);
-    // Absolute pointer y.
-    callback drag-move(length);
-    callback drag-end(bool);
-    property <bool> hover: ta.has-hover || root.ghost;
-    property <bool> draggable: !root.readonly && !root.ghost;
+    out property <bool> holds-focus: root.has-focus || switch.has-focus || dots.has-focus;
+    property <bool> hover: root.has-hover || root.ghost;
+    label: Strings.step-title(root.card.kind);
+    tab-stop: !root.ghost;
+    draggable: !root.ghost;
+    right-clicked => { if root.draggable { menu.show(); } }
+    // Space switches the step, as it does for the selected one.
+    key-pressed(e) => {
+        if e.text != " " { return reject; }
+        CurrentRecipe.toggle-step(root.index, !root.card.enabled);
+        accept
+    }
     height: Theme.card-h;
     border-radius: Theme.r-md;
     background: root.lifted ? transparent
@@ -806,47 +154,13 @@ component StepCardView inherits Rectangle {
     drop-shadow-offset-y: root.ghost ? 8px : 0px;
     drop-shadow-color: Theme.shadow;
     animate background, border-color { duration: Theme.quick; }
-    ta := TouchArea {
-        // Set once a press turned into a drag, so its release doesn't also select.
-        property <bool> dragging;
-        property <bool> was-drag;
-        mouse-cursor: root.readonly ? MouseCursor.pointer : self.dragging ? MouseCursor.grabbing : MouseCursor.pointer;
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                self.was-drag = false;
-            }
-            // A right-click opens the step's actions, like the "…" button.
-            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right && !root.readonly && !root.ghost {
-                menu.show();
-            }
-            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && self.dragging {
-                self.dragging = false;
-                root.drag-end(e.kind == PointerEventKind.up);
-            }
-        }
-        moved => {
-            if root.draggable && self.pressed {
-                if !self.dragging && abs(self.mouse-y - self.pressed-y) > 4px {
-                    self.dragging = true;
-                    self.was-drag = true;
-                    root.drag-start(self.pressed-y, root.absolute-position.x, root.width);
-                }
-                if self.dragging {
-                    root.drag-move(self.absolute-position.y + self.mouse-y);
-                }
-            }
-        }
-        clicked => {
-            if !self.was-drag { root.select(); }
-        }
-    }
     content := HorizontalLayout {
         padding: Theme.s3;
-        padding-left: root.readonly ? Theme.s3 : 4px;
+        padding-left: 4px;
         spacing: Theme.s3;
         opacity: root.lifted ? 0 : root.card.enabled ? 1 : 0.55;
         animate opacity { duration: Theme.quick; }
-        if !root.readonly: VerticalLayout {
+        VerticalLayout {
             alignment: center;
             Image {
                 width: 14px;
@@ -903,66 +217,52 @@ component StepCardView inherits Rectangle {
         }
         VerticalLayout {
             alignment: center;
-            Toggle {
+            switch := Toggle {
                 checked: root.card.enabled;
-                enabled: !root.readonly;
                 label: Strings.step-title(root.card.kind);
-                toggled(v) => { root.toggled(v); }
+                toggled(v) => { CurrentRecipe.toggle-step(root.index, v); }
             }
         }
         Rectangle {
             width: 28px;
-            accessible-role: button;
-            accessible-label: @tr("Step actions");
-            accessible-action-default => { menu.show(); }
-            Rectangle {
-                width: 28px;
-                height: 28px;
-                border-radius: Theme.r-sm;
-                background: mta.has-hover ? Theme.surface-3 : transparent;
-            }
-            Image { width: 18px; height: 18px; source: @image-url("icons/ellipsis.svg"); colorize: mta.has-hover ? Theme.text : Theme.text-muted; }
-            mta := TouchArea { enabled: !root.readonly && !root.ghost; mouse-cursor: pointer; clicked => { menu.show(); } }
+            dots := DotsButton { label: @tr("Step actions"); enabled: !root.ghost; clicked => { menu.show(); } }
             menu := PopupWindow {
                 x: -180px;
                 y: 24px;
                 width: 200px;
-                Rectangle {
-                    background: Theme.surface;
-                    border-radius: Theme.r-md;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    drop-shadow-blur: 16px;
-                    drop-shadow-color: Theme.shadow;
-                    VerticalLayout {
-                        padding: 4px;
-                        MenuRow { text: root.card.enabled ? @tr("Turn off") : @tr("Turn on"); clicked => { root.toggled(!root.card.enabled); } }
-                        MenuRow { text: @tr("Move up"); enabled: !root.first; clicked => { root.move(-1); } }
-                        MenuRow { text: @tr("Move down"); enabled: !root.last; clicked => { root.move(1); } }
-                        MenuRow { text: @tr("Duplicate") + "   Ctrl+D"; clicked => { root.duplicate(); } }
-                        if root.card.group == "": MenuRow { text: @tr("Put in a new group…"); clicked => { Groups.action(root.index, "group"); } }
-                        if root.card.group == "" && root.card.above != "": MenuRow { text: @tr("Add to “{}”", root.card.above); clicked => { Groups.action(root.index, "join"); } }
-                        if root.card.group != "": MenuRow { text: @tr("Take out of the group"); clicked => { Groups.action(root.index, "leave"); } }
-                        MenuRow { text: @tr("Save as preset…"); clicked => { root.save-preset(); } }
-                        MenuRow { text: @tr("Inspect this step"); clicked => { root.open-workbench(); } }
-                        MenuRow { text: @tr("Delete"); danger: true; clicked => { root.remove(); } }
-                    }
+                MenuFrame {
+                    by-key: dots.by-key;
+                    opened => { first.focus(); }
+                    first := MenuRow { text: root.card.enabled ? @tr("Turn off") : @tr("Turn on"); clicked => { menu.close(); CurrentRecipe.toggle-step(root.index, !root.card.enabled); } }
+                    MenuRow { text: @tr("Move up"); enabled: root.index > 0; clicked => { menu.close(); CurrentRecipe.move-step(root.index, -1); } }
+                    MenuRow { text: @tr("Move down"); enabled: root.index + 1 < CurrentRecipe.steps.length; clicked => { menu.close(); CurrentRecipe.move-step(root.index, 1); } }
+                    MenuRow { text: @tr("Duplicate") + "   Ctrl+D"; clicked => { menu.close(); CurrentRecipe.duplicate-step(root.index); } }
+                    if root.card.group == "": MenuRow { text: @tr("Put in a new group…"); clicked => { menu.close(); Groups.action(root.index, "group"); } }
+                    if root.card.group == "" && root.card.above != "": MenuRow { text: @tr("Add to “{}”", root.card.above); clicked => { menu.close(); Groups.action(root.index, "join"); } }
+                    if root.card.group != "": MenuRow { text: @tr("Take out of the group"); clicked => { menu.close(); Groups.action(root.index, "leave"); } }
+                    MenuRow { text: @tr("Save as preset…"); clicked => { menu.close(); CurrentRecipe.save-preset(root.index); } }
+                    MenuRow { text: @tr("Inspect this step"); clicked => { menu.close(); CurrentRecipe.inspect-step(root.index); } }
+                    MenuRow { text: @tr("Delete"); danger: true; clicked => { menu.close(); CurrentRecipe.delete-step(root.index); } }
                 }
             }
         }
     }
 }
 
+// The parameters the recipe asks for, each with its question.
+export component ParamFields inherits VerticalLayout {
+    for p in CurrentRecipe.params: VerticalLayout {
+        spacing: 4px;
+        Text { text: p.prompt; color: Theme.text-muted; font-size: Theme.fs-sm; }
+        TextField { accessible-label: p.prompt; text: p.value; edited(t) => { CurrentRecipe.param-edited(p.id, t); } }
+    }
+}
 
 // The steps library shown by "Add step": a search box (filtered live in
 // Rust) above the grouped list. Enter adds the first match.
 export component StepLibrary inherits Rectangle {
-    in property <[LibraryItem]> library;
-    in property <[string]> preset-names;
-    in property <bool> filtered;
-    callback search(string);
-    callback add-step(string);
-    callback add-preset(int);
+    // A step was added.
+    callback added();
     background: Theme.surface;
     border-radius: Theme.r-md;
     border-width: 1px;
@@ -982,10 +282,10 @@ export component StepLibrary inherits Rectangle {
         search := TextField {
             height: 34px;
             placeholder: @tr("Search steps: number, date, folder, case…");
-            edited(t) => { root.search(t); }
-            accepted(t) => { if root.library.length > 0 { root.add-step(root.library[0].kind); } }
+            edited(t) => { Library.search(t); }
+            accepted(t) => { if Library.items.length > 0 { Library.add-step(Library.items[0].kind); root.added(); } }
         }
-        if root.library.length == 0: Text {
+        if Library.items.length == 0: Text {
             text: @tr("No step matches. Try other words, or “Custom name” for anything else.");
             font-size: Theme.fs-sm;
             color: Theme.text-muted;
@@ -994,15 +294,19 @@ export component StepLibrary inherits Rectangle {
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                for item[li] in root.library: VerticalLayout {
-                    if li == 0 || root.library[li - 1].group != item.group: Rectangle {
+                for item[li] in Library.items: VerticalLayout {
+                    if li == 0 || Library.items[li - 1].group != item.group: Rectangle {
                         height: li == 0 ? 22px : 30px;
                         Text { x: 10px; y: parent.height - self.height - 4px; text: Strings.group-title(item.group); font-size: 11px; font-weight: 700; letter-spacing: 0.4px; color: Theme.text-faint; }
                     }
-                    Rectangle {
+                    Pressable {
+                        label: Strings.step-title(item.kind);
+                        inset: true;
                         height: Theme.list-h;
                         border-radius: 6px;
-                        background: lta.has-hover || (root.filtered && li == 0) ? Theme.surface-2 : transparent;
+                        cursor: default;
+                        clicked => { Library.add-step(item.kind); root.added(); }
+                        background: self.has-hover || (Library.filtered && li == 0) ? Theme.surface-2 : transparent;
                         HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 10px;
@@ -1011,12 +315,11 @@ export component StepLibrary inherits Rectangle {
                             Text { text: Strings.step-title(item.kind); font-size: Theme.fs; font-weight: 600; color: Theme.text; vertical-alignment: center; }
                             Text { text: Strings.step-example(item.kind); font-family: Theme.mono; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; }
                         }
-                        lta := TouchArea { clicked => { root.add-step(item.kind); } }
                     }
                 }
-                if !root.filtered && root.preset-names.length > 0: Rectangle { height: 1px; background: Theme.border; }
-                if !root.filtered: VerticalLayout {
-                    for p[pi] in root.preset-names: MenuRow { text: "★ " + p; clicked => { root.add-preset(pi); } }
+                if !Library.filtered && Library.presets.length > 0: Rectangle { height: 1px; background: Theme.border; }
+                if !Library.filtered: VerticalLayout {
+                    for p[pi] in Library.presets: MenuRow { text: "★ " + p; clicked => { Library.add-preset(pi); root.added(); } }
                 }
             }
         }
@@ -1024,72 +327,6 @@ export component StepLibrary inherits Rectangle {
 }
 
 export component RecipePanel inherits Rectangle {
-    in property <string> recipe-name;
-    in property <bool> dirty;
-    in property <bool> readonly;
-    in property <[StepCard]> steps;
-    in property <int> selected: -1;
-    in property <[Field]> fields;
-    in property <[ParamField]> params;
-    in property <[string]> issues;
-    in property <[string]> preset-names;
-    in property <[TokenChip]> tokens;
-    in property <[LibraryItem]> library;
-    // The library is narrowed by a search.
-    in property <bool> library-filtered;
-    callback library-search(string);
-    // The window's size, so popups stay inside it.
-    in property <length> win-width: 1280px;
-    in property <length> win-height: 800px;
-    // What the selected step does to the selected file: 0 hidden, 1 done,
-    // 2 skipped (condition), 3 turned off, 4 failed, 5 not reached,
-    // 6 companion (named like another file).
-    in property <int> result-state;
-    in property <string> result-before;
-    in property <string> result-after;
-    // The new folder when the step changed it.
-    in property <string> result-folder;
-    in property <[string]> library-names;
-    in property <int> library-current: -1;
-    callback library-selected(int);
-    callback new-recipe();
-    callback save-recipe();
-    callback save-recipe-as();
-    in property <[Field]> options;
-    in property <bool> options-open;
-    callback toggle-options();
-    callback option-edited(string, string);
-    callback option-toggled(string, bool);
-    callback option-chosen(string, int);
-    callback option-pick(string);
-    callback insert-token(string, string);
-    property <[QuickAction]> quick-actions: [
-        { id: "number", title: @tr("Number them"), hint: @tr("01 - holiday.jpg, 02 - beach.jpg, …") },
-        { id: "replace", title: @tr("Replace text"), hint: @tr("Swap underscores for spaces, or any text") },
-        { id: "case", title: @tr("Fix capitalisation"), hint: @tr("The Dark Side Of The Moon.flac") },
-        { id: "date", title: @tr("Date in front"), hint: @tr("2024-07-15 holiday.jpg") },
-        { id: "photos", title: @tr("Sort photos into day folders"), hint: @tr("2024/2024-07-15/IMG_0042.jpg · RAW and sidecars follow") },
-        { id: "music", title: @tr("Organise music"), hint: @tr("Artist/Album/03 Title.flac from the tags") },
-        { id: "clean", title: @tr("Clean up names"), hint: @tr("Drop (1), [HD], underscores; plain ASCII") },
-        { id: "hash", title: @tr("Add a checksum"), hint: @tr("holiday [3610a686].jpg") },
-    ];
-    callback select-step(int);
-    callback toggle-step(int, bool);
-    callback move-step(int, int);
-    // Drag and drop: move step `from` into gap `slot` (0 = before the first step).
-    callback move-step-to(int, int);
-    callback delete-step(int);
-    callback duplicate-step(int);
-    callback save-preset(int);
-    callback open-workbench(int);
-    callback add-step(string);
-    callback add-preset(int);
-    callback field-edited(string, string);
-    callback field-toggled(string, bool);
-    callback field-chosen(string, int);
-    callback param-edited(string, string);
-    callback quick-action(string);
-    callback duplicate-recipe();
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
@@ -1104,267 +341,241 @@ export component RecipePanel inherits Rectangle {
     property <length> ghost-w;
     // The gap to highlight; none when dropping would change nothing.
     property <int> shown-slot: root.drag-from < 0 || root.drop-slot == root.drag-from || root.drop-slot == root.drag-from + 1 ? -1 : root.drop-slot;
+    // How many cards hold the focus. New cards replace them when steps come,
+    // go or move, and the keys stay with the panel then.
+    property <int> focused-cards;
+    function card-focus(on: bool) { root.focused-cards = max(0, root.focused-cards + (on ? 1 : -1)); }
+    property <[StepCard]> steps: CurrentRecipe.steps;
+    changed steps => {
+        if root.focused-cards > 0 { keys.focus(); }
+        root.focused-cards = 0;
+    }
     function end-drag(commit: bool) {
-        if commit && root.shown-slot >= 0 { root.move-step-to(root.drag-from, root.shown-slot); }
+        if commit && root.shown-slot >= 0 { CurrentRecipe.move-step-to(root.drag-from, root.shown-slot); }
         root.drag-from = -1;
         root.drop-slot = -1;
     }
     keys := FocusScope {
+        focus-on-tab-navigation: false;
         key-pressed(e) => {
             if e.text == Key.Escape && root.drag-from >= 0 { root.end-drag(false); return accept; }
-            if e.text == " " && !root.readonly && root.selected >= 0 && root.selected < root.steps.length { root.toggle-step(root.selected, !root.steps[root.selected].enabled); return accept; }
-            if e.modifiers.alt && e.text == Key.UpArrow && root.selected > 0 { root.move-step(root.selected, -1); return accept; }
-            if e.modifiers.alt && e.text == Key.DownArrow && root.selected >= 0 && root.selected + 1 < root.steps.length { root.move-step(root.selected, 1); return accept; }
+            if e.text == " " && CurrentRecipe.selected >= 0 && CurrentRecipe.selected < root.steps.length { CurrentRecipe.toggle-step(CurrentRecipe.selected, !root.steps[CurrentRecipe.selected].enabled); return accept; }
+            if e.modifiers.alt && e.text == Key.UpArrow && CurrentRecipe.selected > 0 { CurrentRecipe.move-step(CurrentRecipe.selected, -1); return accept; }
+            if e.modifiers.alt && e.text == Key.DownArrow && CurrentRecipe.selected >= 0 && CurrentRecipe.selected + 1 < root.steps.length { CurrentRecipe.move-step(CurrentRecipe.selected, 1); return accept; }
             reject
         }
-    }
-    sv := ScrollView {
-        VerticalLayout {
-            padding: Theme.s4;
-            spacing: Theme.s3;
-            alignment: start;
-            HorizontalLayout {
-                spacing: Theme.s2;
-                Select {
-                    horizontal-stretch: 1;
-                    labels: root.library-names;
-                    current: root.library-current;
-                    placeholder: @tr("Open a recipe…");
-                    selected(i) => { root.library-selected(i); }
-                }
-                Button { text: @tr("New"); variant: 2; clicked => { root.new-recipe(); } }
-            }
-            HorizontalLayout {
-                spacing: Theme.s2;
-                Text {
-                    text: root.recipe-name + (root.dirty ? " •" : "");
-                    font-size: Theme.fs-lg;
-                    font-weight: 600;
-                    color: Theme.text;
-                    overflow: elide;
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
-                }
-                if root.readonly: Button { text: @tr("Duplicate to edit"); compact: true; clicked => { root.duplicate-recipe(); } }
-                if !root.readonly: Button { text: @tr("Save"); compact: true; enabled: root.dirty; clicked => { root.save-recipe(); } }
-                Button { text: @tr("Save as…"); compact: true; variant: 2; clicked => { root.save-recipe-as(); } }
-            }
-            for issue in root.issues: Rectangle {
-                background: Theme.danger-soft;
-                border-radius: Theme.r-sm;
-                height: it.preferred-height + 12px;
-                it := Text { x: 8px; width: parent.width - 16px; text: issue; color: Theme.danger; font-size: Theme.fs-sm; wrap: word-wrap; }
-            }
-            if root.params.length > 0: VerticalLayout {
-                spacing: Theme.s2;
-                SectionTitle { text: @tr("ASKS FOR"); }
-                for p in root.params: VerticalLayout {
-                    spacing: 4px;
-                    Text { text: p.prompt; color: Theme.text-muted; font-size: Theme.fs-sm; }
-                    TextField { text: p.value; edited(t) => { root.param-edited(p.id, t); } }
-                }
-            }
-            Rectangle {
-                height: 28px;
-                border-radius: Theme.r-sm;
-                background: ota.has-hover ? Theme.surface-2 : transparent;
+        sv := ScrollView {
+            VerticalLayout {
+                padding: Theme.s4;
+                spacing: Theme.s3;
+                alignment: start;
                 HorizontalLayout {
-                    padding-left: 6px;
-                    padding-right: 6px;
-                    spacing: 6px;
-                    Text { text: root.options-open ? "▾" : "▸"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
-                    // What the recipe works on and how it writes, at a glance.
-                    Text { text: StepForm.options-summary; color: Theme.text-muted; font-size: Theme.fs; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                }
-                ota := TouchArea {
-                    mouse-cursor: pointer;
-                    accessible-role: button;
-                    accessible-label: @tr("Recipe settings");
-                    accessible-action-default => { self.clicked(); }
-                    clicked => { root.toggle-options(); }
-                }
-            }
-            if root.options-open: Card {
-                height: opts.preferred-height;
-                opts := VerticalLayout {
-                    padding: Theme.s3;
-                    spacing: Theme.s3;
-                    OptionsEditor {
-                        edited(k, v) => { root.option-edited(k, v); }
-                        toggled(k, v) => { root.option-toggled(k, v); }
-                        chosen(k, i) => { root.option-chosen(k, i); }
-                        pick(k) => { root.option-pick(k); }
-                    }
-                }
-            }
-            SectionTitle { text: @tr("STEPS"); }
-            // The goal cards beside the list are the way to start; no second list here.
-            if root.steps.length == 0: Text {
-                text: @tr("No steps yet. Pick a goal on the left, or add a step.");
-                color: Theme.text-muted;
-                font-size: Theme.fs;
-                wrap: word-wrap;
-            }
-            for s[i] in root.steps: row := Rectangle {
-                // A folded group's steps take no room; its first step still
-                // shows the group's header.
-                property <bool> shown: !s.hidden;
-                property <length> header: s.head ? 30px + Theme.s2 : 0px;
-                // Which gap the pointer is over: the upper half of a card means
-                // before it, the lower half (or its open editor) after it.
-                property <length> top: self.absolute-position.y;
-                property <int> slot: root.drag-from < 0 || !self.shown ? -1
-                    : root.drag-y < self.top + self.header + 29px ? (i == 0 || root.drag-y >= self.top - Theme.s3 ? i : -1)
-                    : (i + 1 == root.steps.length || root.drag-y < self.top + self.height + Theme.s3 ? i + 1 : -1);
-                changed slot => {
-                    if self.slot >= 0 { root.drop-slot = self.slot; }
-                }
-                height: col.preferred-height;
-                // Steps of a group are set in, with a line down their side.
-                if s.group != "" && self.shown: Rectangle {
-                    x: 4px;
-                    y: row.header;
-                    width: 2px;
-                    height: row.height - row.header + (i + 1 < root.steps.length && root.steps[i + 1].group == s.group ? Theme.s3 : 0px);
-                    background: Theme.border;
-                }
-                col := VerticalLayout {
                     spacing: Theme.s2;
-                    padding-left: s.group != "" && !s.head ? 14px : s.group != "" ? 0px : 0px;
-                    if s.head: GroupHeader { card: s; index: i; }
-                    if row.shown: HorizontalLayout {
-                      padding-left: s.group != "" && s.head ? 14px : 0px;
-                      StepCardView {
-                        card: s;
-                        index: i;
-                        selected: i == root.selected;
-                        readonly: root.readonly;
-                        first: i == 0;
-                        last: i + 1 == root.steps.length;
-                        lifted: i == root.drag-from;
-                        select => { keys.focus(); root.select-step(i == root.selected ? -1 : i); }
-                        toggled(v) => { root.toggle-step(i, v); }
-                        move(d) => { root.move-step(i, d); }
-                        remove => { root.delete-step(i); }
-                        duplicate => { root.duplicate-step(i); }
-                        save-preset => { root.save-preset(i); }
-                        open-workbench => { root.open-workbench(i); }
-                        drag-start(grab, x, w) => {
-                            keys.focus();
-                            root.grab-y = grab;
-                            root.ghost-x = x;
-                            root.ghost-w = w;
-                            root.drop-slot = i;
-                            root.drag-from = i;
+                    Select {
+                        horizontal-stretch: 1;
+                        label: @tr("Saved recipes");
+                        labels: CurrentRecipe.saved;
+                        current: CurrentRecipe.saved-index;
+                        placeholder: @tr("Open a recipe…");
+                        selected(i) => { CurrentRecipe.open(i); }
+                    }
+                    Button { text: @tr("New"); variant: 2; clicked => { CurrentRecipe.new(); } }
+                }
+                HorizontalLayout {
+                    spacing: Theme.s2;
+                    Text {
+                        text: CurrentRecipe.name + (CurrentRecipe.dirty ? " •" : "");
+                        font-size: Theme.fs-lg;
+                        font-weight: 600;
+                        color: Theme.text;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    Button { text: @tr("Save"); compact: true; enabled: CurrentRecipe.dirty; clicked => { CurrentRecipe.save(); } }
+                    Button { text: @tr("Save as…"); compact: true; variant: 2; clicked => { CurrentRecipe.save-as(); } }
+                }
+                for issue in CurrentRecipe.issues: Rectangle {
+                    background: Theme.danger-soft;
+                    border-radius: Theme.r-sm;
+                    height: it.preferred-height + 12px;
+                    it := Text { x: 8px; width: parent.width - 16px; text: issue; color: Theme.danger; font-size: Theme.fs-sm; wrap: word-wrap; }
+                }
+                if CurrentRecipe.params.length > 0: VerticalLayout {
+                    spacing: Theme.s2;
+                    SectionTitle { text: @tr("ASKS FOR"); }
+                    ParamFields { spacing: Theme.s2; }
+                }
+                Pressable {
+                    label: @tr("Recipe settings");
+                    height: 28px;
+                    border-radius: Theme.r-sm;
+                    background: self.has-hover ? Theme.surface-2 : transparent;
+                    clicked => { OptionsForm.toggle(); }
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 6px;
+                        spacing: 6px;
+                        Text { text: OptionsForm.open ? "▾" : "▸"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+                        // What the recipe works on and how it writes, at a glance.
+                        Text { text: OptionsForm.summary; color: Theme.text-muted; font-size: Theme.fs; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    }
+                }
+                if OptionsForm.open: Card {
+                    height: opts.preferred-height;
+                    opts := VerticalLayout {
+                        padding: Theme.s3;
+                        spacing: Theme.s3;
+                        OptionsEditor { }
+                    }
+                }
+                SectionTitle { text: @tr("STEPS"); }
+                // The goal cards beside the list are the way to start; no second list here.
+                if root.steps.length == 0: Text {
+                    text: @tr("No steps yet. Pick a goal on the left, or add a step.");
+                    color: Theme.text-muted;
+                    font-size: Theme.fs;
+                    wrap: word-wrap;
+                }
+                for s[i] in root.steps: row := Rectangle {
+                    // A folded group's steps take no room; its first step still
+                    // shows the group's header.
+                    property <bool> shown: !s.hidden;
+                    property <length> header: s.head ? 30px + Theme.s2 : 0px;
+                    // Which gap the pointer is over: the upper half of a card means
+                    // before it, the lower half (or its open editor) after it.
+                    property <length> top: self.absolute-position.y;
+                    property <int> slot: root.drag-from < 0 || !self.shown ? -1
+                        : root.drag-y < self.top + self.header + 29px ? (i == 0 || root.drag-y >= self.top - Theme.s3 ? i : -1)
+                        : (i + 1 == root.steps.length || root.drag-y < self.top + self.height + Theme.s3 ? i + 1 : -1);
+                    changed slot => {
+                        if self.slot >= 0 { root.drop-slot = self.slot; }
+                    }
+                    height: col.preferred-height;
+                    // Steps of a group are set in, with a line down their side.
+                    if s.group != "" && self.shown: Rectangle {
+                        x: 4px;
+                        y: row.header;
+                        width: 2px;
+                        height: row.height - row.header + (i + 1 < root.steps.length && root.steps[i + 1].group == s.group ? Theme.s3 : 0px);
+                        background: Theme.border;
+                    }
+                    col := VerticalLayout {
+                        spacing: Theme.s2;
+                        padding-left: s.group != "" && !s.head ? 14px : 0px;
+                        if s.head: GroupHeader { card: s; index: i; changed holds-focus => { root.card-focus(self.holds-focus); } }
+                        if row.shown: HorizontalLayout {
+                            padding-left: s.head ? 14px : 0px;
+                            card := StepCardView {
+                                card: s;
+                                index: i;
+                                selected: i == CurrentRecipe.selected;
+                                lifted: i == root.drag-from;
+                                changed holds-focus => { root.card-focus(self.holds-focus); }
+                                select => { if !card.by-key { keys.focus(); } CurrentRecipe.select-step(i == CurrentRecipe.selected ? -1 : i); }
+                                drag-start(grab, x, w) => {
+                                    keys.focus();
+                                    root.grab-y = grab;
+                                    root.ghost-x = x;
+                                    root.ghost-w = w;
+                                    root.drop-slot = i;
+                                    root.drag-from = i;
+                                }
+                                drag-move(y) => { root.drag-y = y; }
+                                drag-end(commit) => { if root.drag-from >= 0 { root.end-drag(commit); } }
+                            }
                         }
-                        drag-move(y) => { root.drag-y = y; }
-                        drag-end(commit) => { if root.drag-from >= 0 { root.end-drag(commit); } }
-                    }
-                    }
-                    if i == root.selected && row.shown: Card {
-                        height: editor.preferred-height;
-                        editor := VerticalLayout {
-                            padding: Theme.s3;
-                            spacing: Theme.s3;
-                            Text { text: Strings.step-hint(s.kind); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
-                            if root.result-state != 0: Rectangle {
-                                border-radius: Theme.r-sm;
-                                background: root.result-state == 4 ? Theme.danger-soft : Theme.surface-2;
-                                VerticalLayout {
-                                    padding-left: 10px;
-                                    padding-right: 10px;
-                                    padding-top: 7px;
-                                    padding-bottom: 8px;
-                                    spacing: 2px;
-                                    Text {
-                                        text: @tr("For the selected file");
-                                        font-size: 11px;
-                                        font-weight: 600;
-                                        color: Theme.text-faint;
-                                    }
-                                    Text { text: root.result-before; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
-                                    HorizontalLayout {
-                                        spacing: 6px;
-                                        Text { text: "→"; font-size: Theme.fs-sm; color: Theme.accent; vertical-alignment: center; }
+                        if i == CurrentRecipe.selected && row.shown: Card {
+                            height: editor.preferred-height;
+                            editor := VerticalLayout {
+                                padding: Theme.s3;
+                                spacing: Theme.s3;
+                                Text { text: Strings.step-hint(s.kind); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
+                                if StepForm.result-state != 0: Rectangle {
+                                    border-radius: Theme.r-sm;
+                                    background: StepForm.result-state == 4 ? Theme.danger-soft : Theme.surface-2;
+                                    VerticalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        padding-top: 7px;
+                                        padding-bottom: 8px;
+                                        spacing: 2px;
                                         Text {
-                                            horizontal-stretch: 1;
-                                            text: root.result-state == 1 || root.result-state == 4 ? root.result-after
-                                                : root.result-state == 2 ? @tr("unchanged (the condition doesn't match)")
-                                                : root.result-state == 3 ? @tr("unchanged (step turned off)")
-                                                : root.result-state == 5 ? @tr("not reached (an earlier step has a problem)")
-                                                : @tr("named like {}", root.result-after);
+                                            text: @tr("For the selected file");
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: Theme.text-faint;
+                                        }
+                                        Text { text: StepForm.result-before; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            Text { text: "→"; font-size: Theme.fs-sm; color: Theme.accent; vertical-alignment: center; }
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: StepForm.result-state == 1 || StepForm.result-state == 4 ? StepForm.result-after
+                                                    : StepForm.result-state == 2 ? @tr("unchanged (the condition doesn't match)")
+                                                    : StepForm.result-state == 3 ? @tr("unchanged (step turned off)")
+                                                    : StepForm.result-state == 5 ? @tr("not reached (an earlier step has a problem)")
+                                                    : @tr("named like {}", StepForm.result-after);
+                                                font-size: Theme.fs-sm;
+                                                font-weight: StepForm.result-state == 1 ? 600 : 400;
+                                                color: StepForm.result-state == 1 ? Theme.text : StepForm.result-state == 4 ? Theme.danger : Theme.text-muted;
+                                                overflow: elide;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        if StepForm.result-state == 1 && StepForm.result-folder != "": Text {
+                                            text: "📁 " + StepForm.result-folder;
                                             font-size: Theme.fs-sm;
-                                            font-weight: root.result-state == 1 ? 600 : 400;
-                                            color: root.result-state == 1 ? Theme.text : root.result-state == 4 ? Theme.danger : Theme.text-muted;
+                                            color: Theme.ok;
                                             overflow: elide;
-                                            vertical-alignment: center;
                                         }
                                     }
-                                    if root.result-state == 1 && root.result-folder != "": Text {
-                                        text: "📁 " + root.result-folder;
-                                        font-size: Theme.fs-sm;
-                                        color: Theme.ok;
-                                        overflow: elide;
-                                    }
                                 }
-                            }
-                            StepEditor {
-                                tokens: root.tokens;
-                                win-width: root.win-width;
-                                win-height: root.win-height;
-                                insert(k, t) => { root.insert-token(k, t); }
-                                edited(k, v) => { root.field-edited(k, v); }
-                                toggled(k, v) => { root.field-toggled(k, v); }
-                                chosen(k, i) => { root.field-chosen(k, i); }
+                                StepEditor { }
                             }
                         }
                     }
+                    // Drop marker in the gap above (or, for the last step, below).
+                    for at in [i, i + 1]: Rectangle {
+                        visible: root.shown-slot == at && (at == i || i + 1 == root.steps.length);
+                        x: 0;
+                        y: at == i ? -Theme.s3 / 2 - 1px : row.height + Theme.s3 / 2 - 1px;
+                        width: row.width;
+                        height: 2px;
+                        background: Theme.accent;
+                        border-radius: 1px;
+                        Rectangle { x: -3px; y: -2px; width: 6px; height: 6px; border-radius: 3px; background: Theme.accent; }
+                    }
                 }
-                // Drop marker in the gap above (or, for the last step, below).
-                for at in [i, i + 1]: Rectangle {
-                    visible: root.shown-slot == at && (at == i || i + 1 == root.steps.length);
-                    x: 0;
-                    y: at == i ? -Theme.s3 / 2 - 1px : row.height + Theme.s3 / 2 - 1px;
-                    width: row.width;
-                    height: 2px;
-                    background: Theme.accent;
-                    border-radius: 1px;
-                    Rectangle { x: -3px; y: -2px; width: 6px; height: 6px; border-radius: 3px; background: Theme.accent; }
+                // Instead of picking steps: show one name as it should be.
+                HorizontalLayout {
+                    alignment: center;
+                    Button { text: @tr("…or rename by example"); variant: 2; compact: true; clicked => { Example.changed(""); Example.open = true; } }
                 }
-            }
-            // Instead of picking steps: show one name as it should be.
-            HorizontalLayout {
-                alignment: center;
-                Button { text: @tr("…or rename by example"); variant: 2; compact: true; clicked => { Example.changed(""); Example.open = true; } }
-            }
-            Rectangle {
-                visible: !root.readonly;
-                height: root.readonly ? 0px : 34px;
-                addbtn := Button {
-                    width: parent.width;
-                    height: parent.height;
-                    text: @tr("Add step");
-                    icon: @image-url("icons/plus.svg");
-                    clicked => { root.library-search(""); addmenu.show(); }
+                Rectangle {
+                    height: 34px;
+                    addbtn := Button {
+                        width: parent.width;
+                        height: parent.height;
+                        text: @tr("Add step");
+                        icon: @image-url("icons/plus.svg");
+                        clicked => { Library.search(""); addmenu.show(); }
+                    }
+                    addmenu := PopupWindow {
+                        close-policy: close-on-click-outside;
+                        // Below the button when it fits, otherwise above it (or as
+                        // high as the panel allows).
+                        property <length> btn-y: parent.absolute-position.y - root.absolute-position.y;
+                        x: 0;
+                        height: min(500px, root.height - 16px);
+                        y: self.btn-y + parent.height + 4px + self.height <= root.height ? parent.height + 4px : max(8px - self.btn-y, -self.height - 4px);
+                        width: parent.width;
+                        StepLibrary {
+                            added => { addmenu.close(); }
+                        }
+                    }
                 }
-            addmenu := PopupWindow {
-                close-policy: close-on-click-outside;
-                // Below the button when it fits, otherwise above it (or as
-                // high as the panel allows).
-                property <length> btn-y: parent.absolute-position.y - root.absolute-position.y;
-                x: 0;
-                height: min(500px, root.height - 16px);
-                y: self.btn-y + parent.height + 4px + self.height <= root.height ? parent.height + 4px : max(8px - self.btn-y, -self.height - 4px);
-                width: parent.width;
-                StepLibrary {
-                    library: root.library;
-                    preset-names: root.preset-names;
-                    filtered: root.library-filtered;
-                    search(q) => { root.library-search(q); }
-                    add-step(k) => { root.add-step(k); addmenu.close(); }
-                    add-preset(i) => { root.add-preset(i); addmenu.close(); }
-                }
-            }
             }
         }
     }
@@ -1389,4 +600,3 @@ export component RecipePanel inherits Rectangle {
         }
     }
 }
-

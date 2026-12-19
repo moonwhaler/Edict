@@ -1,3 +1,4 @@
+use std::io::{BufReader, Seek};
 use std::path::Path;
 
 use edict_engine::metadata::{MetaRecord, MetaValue};
@@ -6,6 +7,8 @@ use lofty::config::ParseOptions;
 use lofty::file::{AudioFile, FileType, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey};
+
+use crate::source::Source;
 
 fn text(s: impl AsRef<str>) -> Option<MetaValue> {
     let s = s.as_ref().trim();
@@ -34,10 +37,16 @@ fn codec(t: FileType) -> &'static str {
     }
 }
 
-/// Tags and stream properties. Cover art is never loaded.
-pub fn read(path: &Path) -> Option<MetaRecord> {
+/// Tags and stream properties. Cover art is never loaded. The content tells
+/// the format; the extension counts only where it doesn't.
+pub fn read(src: &mut Source, path: &Path) -> Option<MetaRecord> {
     let opts = ParseOptions::new().read_cover_art(false);
-    let file = Probe::open(path).ok()?.options(opts).read().ok()?;
+    src.rewind().ok()?;
+    let mut probe = Probe::new(BufReader::new(src)).options(opts);
+    if let Some(t) = FileType::from_path(path) {
+        probe = probe.set_file_type(t);
+    }
+    let file = probe.guess_file_type().ok()?.read().ok()?;
     let mut r = MetaRecord::new();
     if let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) {
         let mut put = |k: &'static str, v: Option<MetaValue>| {

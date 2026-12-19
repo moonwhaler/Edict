@@ -178,7 +178,7 @@ The line under the recipe's name sums them up; click it to open them.
 | Key | Does |
 |---|---|
 | Ctrl+K | Command palette: every command, step, goal and saved recipe by name |
-| Ctrl+Z, Ctrl+Shift+Z (or Ctrl+Y) | Undo and redo an edit (with none left: undo the last rename) |
+| Ctrl+Z, Ctrl+Shift+Z (or Ctrl+Y) | Undo and redo an edit (with none left: undo the last rename made since the app was started) |
 | Ctrl+Enter | Rename |
 | Ctrl+O | Add files |
 | Ctrl+V | Add the files whose paths are on the clipboard |
@@ -198,14 +198,29 @@ In Inspect: R random file, P pin, / search, S stop here, T recipe as text, ? all
 
 On macOS, use Cmd where this table says Ctrl.
 
+Everything that can be clicked also works from the keyboard. A ring shows where the keys go. Ctrl+K, Ctrl+Z, Ctrl+Enter, Ctrl+O, Ctrl+S and Ctrl+D work wherever it is.
+
+| Key | Does |
+|---|---|
+| Tab, Shift+Tab | Go to the next or previous control |
+| Enter or Space | Press the button, open the menu or dropdown |
+| ↑ / ↓ in the file list | Select the next or previous file; Shift extends the selection |
+| Page Up / Page Down, Home / End in the file list | Go a page, or to the first or last file |
+| Tab from a selected file | Go to the buttons of its row: type a name, show the fixes, file details, leave out |
+| Menu key in the file list | Open the menu of the selected file |
+| Enter, Space on a step card | Select the step; turn it on or off |
+| ↑ / ↓ on a dropdown | Pick the next or previous entry; in an open one, Enter picks the marked entry |
+| Arrow keys, Page Up / Page Down in the calendar | Go to another day or month; Enter picks the day |
+| Esc | Close the open menu, dropdown, calendar or panel |
+
 ## Settings
 
-Light or dark, how dense the lists are, the language (the system's, English or German), and how many past runs the history keeps. **About** at the bottom shows the version.
+Light or dark, how dense the lists are, the language (the system's, English, German, Spanish, French, Croatian, Italian, Japanese, Polish, Portuguese or Russian), and how many past runs the history keeps. **About** at the bottom shows the version.
 
 ## Safety
 
 - Every run is written to a journal before a file is touched, so it can be undone, also after a crash or power cut.
-- Files changed since a run are skipped when undoing, never overwritten.
+- Files changed since a run are skipped when undoing, never overwritten. A copy whose original is gone is kept.
 - Copies can be verified against the original.
 - Nothing leaves your computer.
 
@@ -214,10 +229,23 @@ Light or dark, how dense the lists are, the language (the system's, English or G
 The same recipes run without the window:
 
 ```
-edict run -r recipe.toml FOLDER            # preview
-edict run -r recipe.toml FOLDER --apply    # rename
+edict run recipe.toml FOLDER               # preview
+edict run recipe.toml FOLDER --apply       # rename
 edict history
 edict undo RUN
 ```
+
+`edict run --help` lists the options, `edict --help` the exit codes. When a given path can't be read, nothing is renamed and the exit code is 1.
+
+With `--format json`, `edict run` prints one object when it ends:
+
+| Field | Content |
+|---|---|
+| `version` | `1` |
+| `plan` | `rows` (each with `source`, `target`, `final_path`, `status` and its `problems`), `adjusted_rows` (row numbers changed by `--on-conflict`), and the counts `changes`, `problems` and `operations` |
+| `unreadable` | Paths that can't be read: `path` and `error` |
+| `result` | With `--apply`: `run_id`, `status` (`complete`, `rolled_back`, or `partial`, also when nothing was applied), the number of operations `applied`, `skipped` and `reverted`, and `errors`. `null` when nothing was started |
+
+An error that keeps the plan from being made is printed as text only.
 
 See [recipe-format.md](recipe-format.md) for recipe files and [reference.md](reference.md) for every value and filter a template can use.

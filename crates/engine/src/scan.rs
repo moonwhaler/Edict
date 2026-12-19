@@ -4,16 +4,19 @@
 //! - a directory argument is a container: its entries become items with that
 //!   directory as root (unless `dirs_as_items` treats it as an item itself)
 //! - symlinks are listed as items but never followed
+//! - named pipes, sockets and devices are listed as files; nothing is opened
 //! - no ignore files are honoured: nothing is dropped silently; hidden
 //!   entries are skipped unless requested, and counted
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
+use crate::fs::{Fs, RealFs};
 use crate::model::{Item, ItemKind};
 use crate::natural;
 
@@ -59,13 +62,61 @@ fn is_hidden(path: &Path, meta: Option<&std::fs::Metadata>) -> bool {
     false
 }
 
-/// Absolute path with `.` and `..` resolved through the real parent directory,
-/// while the last component itself (possibly a symlink) is kept as given.
-fn resolve_input(input: &Path) -> std::io::Result<PathBuf> {
+/// The path a typed path stands for: absolute, with `.` and `..` resolved
+/// through the real parent directory. The last component is kept (it may be a
+/// symlink), in the spelling it has on disk.
+fn resolve_spelled(input: &Path, spelling: &mut Spelling<'_>) -> std::io::Result<PathBuf> {
     let abs = std::path::absolute(input)?;
     match (abs.parent(), abs.components().next_back()) {
-        (Some(parent), Some(Component::Normal(name))) => Ok(canonicalize(parent)?.join(name)),
+        (Some(parent), Some(Component::Normal(name))) => Ok(spelling.on_disk(canonicalize(parent)?.join(name))),
         _ => canonicalize(&abs),
+    }
+}
+
+/// The paths that typed or dropped ones stand for, as [`scan`] reports them.
+/// One that leads nowhere is only made absolute.
+pub fn resolve_inputs(inputs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut spelling = Spelling::new(&RealFs);
+    let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_owned());
+    inputs.iter().map(|p| resolve_spelled(p, &mut spelling).unwrap_or_else(|_| absolute(p))).collect()
+}
+
+/// Finds how names are written on disk, where `img.jpg` also opens `IMG.JPG`.
+struct Spelling<'a> {
+    fs: &'a dyn Fs,
+    /// Names in a folder by their lower-case form.
+    dirs: HashMap<PathBuf, HashMap<String, Vec<OsString>>>,
+}
+
+impl<'a> Spelling<'a> {
+    fn new(fs: &'a dyn Fs) -> Self {
+        Self { fs, dirs: HashMap::new() }
+    }
+
+    fn on_disk(&mut self, path: PathBuf) -> PathBuf {
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else { return path };
+        let lower = name.to_lowercase();
+        let other_case = if lower == name { name.to_uppercase() } else { lower.clone() };
+        let fs = self.fs;
+        let same_file = match (fs.stat(&path), fs.stat(&dir.join(&other_case))) {
+            (Ok(a), Ok(b)) => a.same_file(&b),
+            _ => false,
+        };
+        // Most folders tell the two spellings apart: no need to list them.
+        if other_case == name || !same_file {
+            return path;
+        }
+        let names = self.dirs.entry(dir.to_path_buf()).or_insert_with(|| {
+            let mut names: HashMap<String, Vec<OsString>> = HashMap::new();
+            for n in fs.read_dir(dir).unwrap_or_default() {
+                names.entry(n.to_string_lossy().to_lowercase()).or_default().push(n);
+            }
+            names
+        });
+        match names.get(&lower).map(Vec::as_slice) {
+            Some([only]) => dir.join(only),
+            _ => path,
+        }
     }
 }
 
@@ -110,8 +161,9 @@ pub fn scan(inputs: &[PathBuf], opts: &ScanOptions) -> ScanResult {
 pub fn scan_cancellable(inputs: &[PathBuf], opts: &ScanOptions, cancel: &AtomicBool) -> Option<ScanResult> {
     let mut out = ScanResult::default();
     let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut spelling = Spelling::new(&RealFs);
     for input in inputs {
-        let path = match resolve_input(input) {
+        let path = match resolve_spelled(input, &mut spelling) {
             Ok(p) => p,
             Err(e) => {
                 out.errors.push((input.clone(), e.to_string()));
@@ -183,4 +235,54 @@ fn walk_container(
     }
     out.hidden_skipped += hidden.get();
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fs::FakeFs;
+
+    #[test]
+    fn typed_names_get_the_spelling_on_disk() {
+        let fs = FakeFs::new(true);
+        fs.add_file("/r/IMG_1.JPG", 1);
+        fs.add_file("/r/plain.txt", 1);
+        let mut s = Spelling::new(&fs);
+        for (typed, on_disk) in [
+            ("/r/img_1.jpg", "/r/IMG_1.JPG"),
+            ("/r/IMG_1.jpg", "/r/IMG_1.JPG"),
+            ("/r/IMG_1.JPG", "/r/IMG_1.JPG"),
+            ("/r/Plain.TXT", "/r/plain.txt"),
+            ("/r/gone.txt", "/r/gone.txt"),
+        ] {
+            assert_eq!(s.on_disk(typed.into()), PathBuf::from(on_disk), "{typed}");
+        }
+    }
+
+    #[test]
+    fn names_that_differ_in_case_stay_apart_where_they_are_two_files() {
+        let fs = FakeFs::new(false);
+        fs.add_file("/r/A.txt", 1);
+        fs.add_file("/r/a.txt", 1);
+        let mut s = Spelling::new(&fs);
+        assert_eq!(s.on_disk("/r/a.txt".into()), PathBuf::from("/r/a.txt"));
+        assert_eq!(s.on_disk("/r/A.txt".into()), PathBuf::from("/r/A.txt"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inputs_resolve_as_the_scan_resolves_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = canonicalize(dir.path()).unwrap();
+        std::fs::create_dir(root.join("real")).unwrap();
+        std::fs::write(root.join("real/a"), "").unwrap();
+        std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
+        std::os::unix::fs::symlink(root.join("real/a"), root.join("real/to-a")).unwrap();
+        let given = ["link/a", "link/../real/./to-a", "gone/x"].map(|p| root.join(p));
+        let resolved = resolve_inputs(&given);
+        assert_eq!(resolved, ["real/a", "real/to-a", "gone/x"].map(|p| root.join(p)));
+        assert!(resolve_inputs(&["src".into()])[0].is_absolute());
+        let scanned: Vec<PathBuf> = scan(&given, &ScanOptions::default()).items.into_iter().map(|i| i.path).collect();
+        assert_eq!(scanned, resolved[..2]);
+    }
 }

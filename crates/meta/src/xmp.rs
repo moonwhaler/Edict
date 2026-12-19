@@ -28,14 +28,50 @@ pub fn packet(bytes: &[u8]) -> Option<&str> {
     std::str::from_utf8(&bytes[start..start + len]).ok()
 }
 
-fn decode(s: &str) -> String {
-    s.trim()
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&#39;", "'")
-        .replace("&amp;", "&")
+/// The character an entity such as `&amp;` or `&#xFC;` at the start of `s`
+/// stands for, and the entity's length.
+fn entity(s: &str) -> Option<(char, usize)> {
+    let end = s.bytes().take(12).position(|b| b == b';')?;
+    let c = match &s[1..end] {
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        "amp" => '&',
+        name => {
+            let digits = name.strip_prefix('#')?;
+            let code = match digits.strip_prefix(['x', 'X']) {
+                Some(hex) => u32::from_str_radix(hex, 16),
+                None => digits.parse(),
+            };
+            char::from_u32(code.ok()?)?
+        }
+    };
+    Some((c, end + 1))
+}
+
+/// Character data with its entities and CDATA sections resolved. `None` when
+/// it holds elements.
+fn text(xml: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = xml;
+    while let Some(at) = rest.find(['&', '<']) {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        if let Some(cdata) = rest.strip_prefix("<![CDATA[") {
+            let (raw, after) = cdata.split_once("]]>")?;
+            out.push_str(raw);
+            rest = after;
+        } else if rest.starts_with('<') {
+            return None;
+        } else {
+            let (c, len) = entity(rest).unwrap_or(('&', 1));
+            out.push(c);
+            rest = &rest[len..];
+        }
+    }
+    out.push_str(rest);
+    Some(out.trim().to_owned())
 }
 
 /// The inside of the first `<name …>…</name>` element.
@@ -62,30 +98,33 @@ fn items(inner: &str) -> Vec<String> {
         let after = &rest[at..];
         let (Some(open), Some(close)) = (after.find('>'), after.find("</rdf:li>")) else { break };
         if open < close {
-            let text = decode(&after[open + 1..close]);
-            if !text.is_empty() {
-                out.push(text);
-            }
+            out.extend(text(&after[open + 1..close]).filter(|t| !t.is_empty()));
         }
         rest = &after[close + 9..];
     }
     out
 }
 
+/// The raw value of the first attribute `name`, in either kind of quotes.
+fn attribute<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
+    xml.match_indices(name).find_map(|(at, _)| {
+        if !xml[..at].ends_with(|c: char| c.is_ascii_whitespace()) {
+            return None;
+        }
+        let value = xml[at + name.len()..].trim_start().strip_prefix('=')?.trim_start();
+        let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        value[1..].split_once(quote).map(|(v, _)| v)
+    })
+}
+
 /// A property written as an element (plain text or a list: the first item)
 /// or as an attribute.
 pub(crate) fn property(xml: &str, name: &str) -> Option<String> {
-    if let Some(inner) = element(xml, name) {
-        let list = items(inner);
-        let text = if inner.contains('<') { list.into_iter().next() } else { Some(decode(inner)) };
-        if let Some(t) = text.filter(|t| !t.is_empty()) {
-            return Some(t);
-        }
-    }
-    let key = format!("{name}=\"");
-    let at = xml.find(&key)? + key.len();
-    let value = decode(&xml[at..at + xml[at..].find('"')?]);
-    (!value.is_empty()).then_some(value)
+    let filled = |t: &String| !t.is_empty();
+    element(xml, name)
+        .and_then(|inner| text(inner).or_else(|| items(inner).into_iter().next()))
+        .filter(filled)
+        .or_else(|| attribute(xml, name).and_then(text).filter(filled))
 }
 
 /// Picks the properties out of a packet.
@@ -129,6 +168,20 @@ mod tests {
             (x.city.as_deref(), x.region.as_deref(), x.country.as_deref()),
             (Some("Lisboa"), None, Some("Portugal"))
         );
+    }
+
+    #[test]
+    fn entities_cdata_and_both_kinds_of_quotes() {
+        let title = |s: &str| property(&format!("<dc:title>{s}</dc:title>"), "dc:title");
+        assert_eq!(title("M&#252;nchen &#x2013; &lt;Gr&#xFC;&#XDF;e&gt;").as_deref(), Some("München – <Grüße>"));
+        assert_eq!(title("&amp;lt; R&D &nope; &#xD800; &").as_deref(), Some("&lt; R&D &nope; &#xD800; &"));
+        assert_eq!(title("A <![CDATA[<b> &amp; ]]>&amp; C").as_deref(), Some("A <b> &amp; & C"));
+        assert_eq!(title("<![CDATA[open"), None);
+        let list = "<rdf:Alt><rdf:li><![CDATA[First]]></rdf:li><rdf:li>Second</rdf:li></rdf:Alt>";
+        assert_eq!(title(list).as_deref(), Some("First"));
+        let path = |s: &str| property(s, "full-path");
+        assert_eq!(path("<rootfile full-path='a.opf'/>").as_deref(), Some("a.opf"));
+        assert_eq!(path("<rootfile x-full-path=\"no\" full-path = \"it's.opf\"/>").as_deref(), Some("it's.opf"));
     }
 
     #[test]

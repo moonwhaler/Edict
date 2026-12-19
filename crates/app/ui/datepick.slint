@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Button, TextField, Toggle, Segmented } from "components.slint";
+import { Button, KeyList, Pressable, Segmented, Toggle, ValueField, WindowSize } from "components.slint";
 
 // level: how exact the text is (0 a year, 1 a month, 2 a day, 3 a time).
 export struct DateParts { valid: bool, year: int, month: int, day: int, hour: int, minute: int, timed: bool, level: int }
@@ -20,8 +20,6 @@ export global Dates {
     callback preset(string) -> DateParts;
     // First day of the week: 0 Monday … 6 Sunday.
     in property <int> week-start;
-    // The window's height, so the calendar opens where there is room.
-    in-out property <length> win-height: 800px;
     pure public function month-name(m: int) -> string {
         if m == 1 { return @tr("January"); }
         if m == 2 { return @tr("February"); }
@@ -36,6 +34,8 @@ export global Dates {
         if m == 11 { return @tr("November"); }
         return @tr("December");
     }
+    // The heading of a calendar sheet, such as "July 2024".
+    pure public function month-of-year(m: int, year: int) -> string { return @tr("{} {}", root.month-name(m), year); }
     // 0 = Monday
     pure public function weekday(d: int) -> string {
         if d == 0 { return @tr("Mo"); }
@@ -48,38 +48,47 @@ export global Dates {
     }
 }
 
-component Arrow inherits Rectangle {
+component Arrow inherits Pressable {
     in property <string> glyph;
-    in property <string> label;
-    callback clicked;
     width: 28px;
     height: 28px;
     border-radius: 14px;
-    background: ta.has-hover ? Theme.surface-2 : transparent;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
+    background: root.has-hover ? Theme.surface-2 : transparent;
     Text { text: root.glyph; font-size: Theme.fs-lg; color: Theme.text-muted; }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-component Quick inherits Rectangle {
+component Quick inherits Pressable {
     in property <string> text;
-    callback clicked;
+    label: root.text;
     height: 24px;
     horizontal-stretch: 1;
     border-radius: 12px;
-    background: ta.has-hover ? Theme.accent-soft : Theme.surface-2;
-    accessible-role: button;
-    accessible-label: root.text;
-    accessible-action-default => { root.clicked(); }
+    background: root.has-hover ? Theme.accent-soft : Theme.surface-2;
     animate background { duration: Theme.quick; }
-    Text { text: root.text; font-size: Theme.fs-sm; color: ta.has-hover ? Theme.accent : Theme.text; overflow: elide; }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    Text { text: root.text; font-size: Theme.fs-sm; color: root.has-hover ? Theme.accent : Theme.text; overflow: elide; }
+}
+
+// A month or year in the calendar's grid.
+component Cell inherits Pressable {
+    in property <bool> picked;
+    in property <bool> current;
+    width: 80px;
+    border-radius: Theme.r-md;
+    background: root.picked ? Theme.accent : root.has-hover ? Theme.surface-2 : transparent;
+    border-width: root.current && !root.picked ? 1px : 0px;
+    border-color: Theme.accent;
+    accessible-item-selected: root.picked;
+    Text {
+        text: root.label;
+        font-size: Theme.fs;
+        font-weight: root.picked || root.current ? 600 : 400;
+        color: root.picked ? Theme.on-accent : root.current ? Theme.accent : Theme.text;
+        overflow: elide;
+    }
 }
 
 // Hours or minutes: typed, or stepped with the arrow keys and the wheel.
-component Clock inherits TextField {
+component Clock inherits ValueField {
     in property <int> value;
     in property <int> top;
     callback changed-to(int);
@@ -87,10 +96,8 @@ component Clock inherits TextField {
     width: 46px;
     inline: true;
     mono: true;
-    // Two digits at rest; as typed while typing, so the caret stays put.
-    text: (root.value < 10 ? "0" : "") + root.value;
-    bound: (root.value < 10 && !self.focused ? "0" : "") + root.value;
-    edited(t) => { root.changed-to(max(0, min(root.top, t.to-float()))); }
+    bound: (root.value < 10 ? "0" : "") + root.value;
+    typed(t) => { root.changed-to(max(0, min(root.top, t.to-float()))); }
     nav(d) => { root.changed-to(root.wrap(root.value - d)); }
     TouchArea {
         // Only the wheel: clicks go on to the text.
@@ -121,13 +128,16 @@ export component DateField inherits HorizontalLayout {
     // The first of the twelve years on show.
     property <int> decade: root.year - Math.mod(root.year, 12);
     property <MonthGrid> grid: Dates.grid(root.year, root.month);
+    // The day of that month the arrow keys are on.
+    property <int> cursor;
     property <length> sheet-height: 402px;
-    property <bool> fits-below: root.absolute-position.y + root.height + 4px + root.sheet-height <= Dates.win-height - 8px;
+    property <bool> fits-below: root.absolute-position.y + root.height + 4px + root.sheet-height <= WindowSize.height - 8px;
     spacing: 4px;
     function open() {
         root.now = Dates.today();
         root.year = root.sel.valid ? root.sel.year : root.now.year;
         root.month = root.sel.valid ? root.sel.month : root.now.month;
+        root.cursor = root.sel.valid && root.sel.level >= 2 ? root.sel.day : root.now.day;
         root.months = false;
         root.mode = !root.sel.valid || root.sel.level >= 2 ? 0 : root.sel.level == 1 ? 1 : 2;
         popup.show();
@@ -169,6 +179,18 @@ export component DateField inherits HorizontalLayout {
             root.month += by;
         }
     }
+    // Moves the arrow keys' day, into the months beside when it leaves this one.
+    function step(by: int) {
+        if root.cursor + by < 1 {
+            root.turn(-1);
+            root.cursor += by + root.grid.days;
+        } else if root.cursor + by > root.grid.days {
+            root.cursor += by - root.grid.days;
+            root.turn(1);
+        } else {
+            root.cursor += by;
+        }
+    }
     function shortcut(id: string) {
         root.now = Dates.preset(id);
         if root.mode == 0 {
@@ -191,15 +213,14 @@ export component DateField inherits HorizontalLayout {
             root.months = false;
         }
     }
-    field := TextField {
+    field := ValueField {
         horizontal-stretch: 1;
         mono: true;
-        text: root.value;
         bound: root.value;
         invalid: self.text != "" && !root.sel.valid;
         placeholder: root.placeholder;
         accessible-label: @tr("Compare with");
-        edited(t) => { root.edited(t); }
+        typed(t) => { root.edited(t); }
     }
     Button {
         text: @tr("Pick a date");
@@ -239,20 +260,19 @@ export component DateField inherits HorizontalLayout {
                 HorizontalLayout {
                     height: 28px;
                     Arrow { glyph: "‹"; label: root.mode == 2 ? @tr("Years before") : root.months || root.mode == 1 ? @tr("Year before") : @tr("Month before"); clicked => { root.turn(-1); } }
-                    Rectangle {
+                    title := Pressable {
+                        label: root.mode == 2 ? root.decade + " – " + (root.decade + 11) : root.months || root.mode == 1 ? root.year : Dates.month-of-year(root.month, root.year);
+                        enabled: root.mode == 0;
                         horizontal-stretch: 1;
                         border-radius: 14px;
-                        background: tta.has-hover && root.mode == 0 ? Theme.surface-2 : transparent;
-                        accessible-role: button;
-                        accessible-label: title.text;
-                        accessible-action-default => { if root.mode == 0 { root.months = !root.months; } }
-                        title := Text {
-                            text: root.mode == 2 ? root.decade + " – " + (root.decade + 11) : root.months || root.mode == 1 ? root.year : Dates.month-name(root.month) + " " + root.year;
+                        background: self.has-hover && root.mode == 0 ? Theme.surface-2 : transparent;
+                        clicked => { root.months = !root.months; }
+                        Text {
+                            text: title.label;
                             font-size: Theme.fs-md;
                             font-weight: 600;
                             color: Theme.text;
                         }
-                        tta := TouchArea { enabled: root.mode == 0; mouse-cursor: pointer; clicked => { root.months = !root.months; } }
                     }
                     Arrow { glyph: "›"; label: root.mode == 2 ? @tr("Years after") : root.months || root.mode == 1 ? @tr("Year after") : @tr("Month after"); clicked => { root.turn(1); } }
                 }
@@ -269,38 +289,59 @@ export component DateField inherits HorizontalLayout {
                             vertical-alignment: center;
                         }
                     }
-                    for week in 6: HorizontalLayout {
-                        height: 30px;
-                        for col in 7: Rectangle {
-                            // Days before the 1st and after the last belong to the months beside.
-                            property <int> n: week * 7 + col - root.grid.offset + 1;
-                            property <int> side: n < 1 ? -1 : n > root.grid.days ? 1 : 0;
-                            property <int> d: side < 0 ? root.grid.before + n : side > 0 ? n - root.grid.days : n;
-                            property <int> cm: root.month + side < 1 ? 12 : root.month + side > 12 ? 1 : root.month + side;
-                            property <int> cy: root.month + side < 1 ? root.year - 1 : root.month + side > 12 ? root.year + 1 : root.year;
-                            property <bool> picked: root.sel.valid && root.sel.level >= 2 && root.sel.year == cy && root.sel.month == cm && root.sel.day == d;
-                            property <bool> is-today: root.now.year == cy && root.now.month == cm && root.now.day == d;
-                            width: 36px;
-                            accessible-role: button;
-                            accessible-label: Dates.text(cy, cm, d, 0, 0, false);
-                            accessible-item-selected: picked;
-                            accessible-action-default => { root.pick(cy, cm, d); }
-                            Rectangle {
-                                width: 28px;
-                                height: 28px;
-                                border-radius: 14px;
-                                background: picked ? Theme.accent : dta.has-hover ? Theme.surface-2 : transparent;
-                                border-width: is-today && !picked ? 1px : 0px;
-                                border-color: Theme.accent;
-                                animate background { duration: Theme.quick; }
-                                Text {
-                                    text: d;
-                                    font-size: Theme.fs;
-                                    font-weight: picked || is-today ? 600 : 400;
-                                    color: picked ? Theme.on-accent : is-today ? Theme.accent : side != 0 ? Theme.text-faint : Theme.text;
+                    days := KeyList {
+                        key-pressed(e) => {
+                            if e.modifiers.control || e.modifiers.alt || e.modifiers.meta { return reject; }
+                            if e.text == Key.Return || e.text == " " { root.pick(root.year, root.month, root.cursor); return accept; }
+                            if e.text == Key.LeftArrow { self.take-keys(); root.step(-1); return accept; }
+                            if e.text == Key.RightArrow { self.take-keys(); root.step(1); return accept; }
+                            if e.text == Key.UpArrow { self.take-keys(); root.step(-7); return accept; }
+                            if e.text == Key.DownArrow { self.take-keys(); root.step(7); return accept; }
+                            if e.text == Key.PageUp || e.text == Key.PageDown {
+                                self.take-keys();
+                                root.turn(e.text == Key.PageUp ? -1 : 1);
+                                root.cursor = min(root.cursor, root.grid.days);
+                                return accept;
+                            }
+                            reject
+                        }
+                        VerticalLayout {
+                            for week in 6: HorizontalLayout {
+                                height: 30px;
+                                for col in 7: Pressable {
+                                    // Days before the 1st and after the last belong to the months beside.
+                                    property <int> n: week * 7 + col - root.grid.offset + 1;
+                                    property <int> side: n < 1 ? -1 : n > root.grid.days ? 1 : 0;
+                                    property <int> d: side < 0 ? root.grid.before + n : side > 0 ? n - root.grid.days : n;
+                                    property <int> cm: root.month + side < 1 ? 12 : root.month + side > 12 ? 1 : root.month + side;
+                                    property <int> cy: root.month + side < 1 ? root.year - 1 : root.month + side > 12 ? root.year + 1 : root.year;
+                                    property <bool> picked: root.sel.valid && root.sel.level >= 2 && root.sel.year == cy && root.sel.month == cm && root.sel.day == d;
+                                    property <bool> is-today: root.now.year == cy && root.now.month == cm && root.now.day == d;
+                                    width: 36px;
+                                    tab-stop: false;
+                                    inset: true;
+                                    border-radius: 15px;
+                                    marked: days.keyed && side == 0 && d == root.cursor;
+                                    label: Dates.text(cy, cm, d, 0, 0, false);
+                                    accessible-item-selected: picked;
+                                    clicked => { root.pick(cy, cm, d); }
+                                    Rectangle {
+                                        width: 28px;
+                                        height: 28px;
+                                        border-radius: 14px;
+                                        background: picked ? Theme.accent : parent.has-hover ? Theme.surface-2 : transparent;
+                                        border-width: is-today && !picked ? 1px : 0px;
+                                        border-color: Theme.accent;
+                                        animate background { duration: Theme.quick; }
+                                        Text {
+                                            text: d;
+                                            font-size: Theme.fs;
+                                            font-weight: picked || is-today ? 600 : 400;
+                                            color: picked ? Theme.on-accent : is-today ? Theme.accent : side != 0 ? Theme.text-faint : Theme.text;
+                                        }
+                                    }
                                 }
                             }
-                            dta := TouchArea { mouse-cursor: pointer; clicked => { root.pick(cy, cm, d); } }
                         }
                     }
                 }
@@ -311,25 +352,12 @@ export component DateField inherits HorizontalLayout {
                     spacing: 6px;
                     for r in 4: HorizontalLayout {
                         spacing: 6px;
-                        for c in 3: Rectangle {
+                        for c in 3: Cell {
                             property <int> yr: root.decade + r * 3 + c;
-                            property <bool> picked: root.sel.valid && root.sel.year == yr;
-                            property <bool> current: root.now.year == yr;
-                            width: 80px;
-                            border-radius: Theme.r-md;
-                            background: picked ? Theme.accent : yta.has-hover ? Theme.surface-2 : transparent;
-                            border-width: current && !picked ? 1px : 0px;
-                            border-color: Theme.accent;
-                            accessible-role: button;
-                            accessible-label: yr;
-                            accessible-action-default => { root.year = yr; root.coarse(yr, 1); }
-                            Text {
-                                text: yr;
-                                font-size: Theme.fs;
-                                font-weight: picked || current ? 600 : 400;
-                                color: picked ? Theme.on-accent : current ? Theme.accent : Theme.text;
-                            }
-                            yta := TouchArea { mouse-cursor: pointer; clicked => { root.year = yr; root.coarse(yr, 1); } }
+                            label: yr;
+                            picked: root.sel.valid && root.sel.year == yr;
+                            current: root.now.year == yr;
+                            clicked => { root.year = yr; root.coarse(yr, 1); }
                         }
                     }
                 }
@@ -340,26 +368,16 @@ export component DateField inherits HorizontalLayout {
                     spacing: 6px;
                     for r in 4: HorizontalLayout {
                         spacing: 6px;
-                        for c in 3: Rectangle {
+                        for c in 3: Cell {
                             property <int> m: r * 3 + c + 1;
-                            property <bool> picked: root.sel.valid && root.sel.level >= 1 && root.sel.year == root.year && root.sel.month == m;
-                            property <bool> current: root.now.year == root.year && root.now.month == m;
-                            width: 80px;
-                            border-radius: Theme.r-md;
-                            background: picked ? Theme.accent : mta.has-hover ? Theme.surface-2 : transparent;
-                            border-width: current && !picked ? 1px : 0px;
-                            border-color: Theme.accent;
-                            accessible-role: button;
-                            accessible-label: Dates.month-name(m);
-                            accessible-action-default => { root.month-clicked(m); }
-                            Text {
-                                text: Dates.month-name(m);
-                                font-size: Theme.fs;
-                                font-weight: picked || current ? 600 : 400;
-                                color: picked ? Theme.on-accent : current ? Theme.accent : Theme.text;
-                                overflow: elide;
+                            label: Dates.month-name(m);
+                            picked: root.sel.valid && root.sel.level >= 1 && root.sel.year == root.year && root.sel.month == m;
+                            current: root.now.year == root.year && root.now.month == m;
+                            clicked => {
+                                // The days take the place of the months, and of their focus.
+                                if self.by-key { title.focus(); }
+                                root.month-clicked(m);
                             }
-                            mta := TouchArea { mouse-cursor: pointer; clicked => { root.month-clicked(m); } }
                         }
                     }
                 }

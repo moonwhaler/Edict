@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::{EvalCtx, NameParts, Scope, Step, StepError, edit_scope, yes};
+use super::fields::{Field, FieldKind, unset};
+use super::{EvalCtx, Label, NameParts, Scope, Step, StepError, edit_scope, yes};
 use crate::text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,7 +30,7 @@ impl CharClass {
 
 /// Removes characters. Settings combine, applied in this order: `first` /
 /// `last`, `from` + `count`, `bracketed`, `classes`, `trim`, `collapse_spaces`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Remove {
     /// Remove this many characters at the start.
     #[serde(default)]
@@ -67,6 +68,12 @@ pub struct Remove {
     pub group: Option<String>,
 }
 
+impl Default for Remove {
+    fn default() -> Self {
+        unset()
+    }
+}
+
 fn remove_bracketed(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut stack: Vec<char> = Vec::new();
@@ -99,6 +106,19 @@ fn remove_bracketed(s: &str) -> String {
 }
 
 impl Remove {
+    pub(super) const FIELDS: &[Field] = &[
+        Field::new("first", FieldKind::Number { min: 0, max: i64::MAX }),
+        Field::new("last", FieldKind::Number { min: 0, max: i64::MAX }),
+        Field::new("from", FieldKind::Number { min: i64::MIN, max: i64::MAX }),
+        Field::new("count", FieldKind::Number { min: 0, max: i64::MAX }),
+        Field::new("bracketed", FieldKind::Switch),
+        Field::new("classes", FieldKind::List).offers(&["digits", "letters", "whitespace", "punctuation", "non_ascii"]),
+        Field::new("trim", FieldKind::Switch),
+        Field::new("trim_chars", FieldKind::Text),
+        Field::new("collapse_spaces", FieldKind::Switch),
+        Field::choice("scope", Scope::CHOICES),
+    ];
+
     fn edit(&self, t: &str) -> String {
         let mut s = t.to_owned();
         if self.first > 0 || self.last > 0 {
@@ -137,6 +157,28 @@ impl Remove {
 impl Step for Remove {
     fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
         edit_scope(parts, ctx.item(), self.scope, |t| Ok(self.edit(t)))
+    }
+
+    fn summary(&self, _label: Label<'_>) -> String {
+        let mut parts = Vec::new();
+        if self.first > 0 {
+            parts.push(format!("−{}…", self.first));
+        }
+        if self.last > 0 {
+            parts.push(format!("…−{}", self.last));
+        }
+        if let Some(from) = self.from
+            && self.count > 0
+        {
+            parts.push(format!("−{}@{from}", self.count));
+        }
+        if self.bracketed {
+            parts.push("( ) [ ]".into());
+        }
+        if self.trim || self.collapse_spaces {
+            parts.push("␣".into());
+        }
+        parts.join(" · ")
     }
 }
 

@@ -3,7 +3,7 @@
 //! every companion takes the primary's new folder and stem and keeps its own
 //! extension. Groups succeed or fail as a whole.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -83,7 +83,8 @@ struct Member {
     in_batch: bool,
 }
 
-/// Groups the items in place and adds discovered siblings. Paths in
+/// Groups the items in place and adds discovered siblings next to the first
+/// member of their group, so the batch keeps its order. Paths in
 /// `skip` (rows the user removed) are neither discovered nor grouped.
 /// Returns the number of discovered items.
 pub fn group(items: &mut Vec<Item>, cfg: &Companions, fs: &dyn Fs, skip: &HashSet<PathBuf>) -> usize {
@@ -95,18 +96,13 @@ pub fn group(items: &mut Vec<Item>, cfg: &Companions, fs: &dyn Fs, skip: &HashSe
     let priority = lower(&cfg.primary);
     let in_batch: HashMap<PathBuf, usize> =
         items.iter().enumerate().filter(|(_, i)| i.kind == ItemKind::File).map(|(n, i)| (i.path.clone(), n)).collect();
-    let mut dirs: HashMap<PathBuf, PathBuf> = HashMap::new(); // dir -> root of a batch item there
-    for it in items.iter().filter(|i| i.kind == ItemKind::File) {
-        if let Some(d) = it.path.parent() {
-            dirs.entry(d.to_path_buf()).or_insert_with(|| it.root.clone());
-        }
-    }
-    let mut added = Vec::new();
-    let mut dir_list: Vec<_> = dirs.into_iter().collect();
-    dir_list.sort();
-    for (dir, root) in dir_list {
+    let dirs: BTreeSet<PathBuf> = in_batch.keys().filter_map(|p| p.parent()).map(Path::to_path_buf).collect();
+    // Discovered items by the index of the batch item they follow.
+    let mut added: BTreeMap<usize, Vec<Item>> = BTreeMap::new();
+    for dir in dirs {
         let Ok(names) = fs.read_dir(&dir) else { continue };
-        let names: Vec<String> = names.into_iter().filter_map(|n| n.into_string().ok()).collect();
+        let mut names: Vec<String> = names.into_iter().filter_map(|n| n.into_string().ok()).collect();
+        names.sort_by(|a, b| natural::compare(a, b));
         let present: HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();
         // key: lower-case stem shared by the group.
         let mut groups: HashMap<String, Vec<Member>> = HashMap::new();
@@ -133,10 +129,11 @@ pub fn group(items: &mut Vec<Item>, cfg: &Companions, fs: &dyn Fs, skip: &HashSe
             };
             groups.entry(key).or_default().push(Member { in_batch: in_batch.contains_key(&path), path, role });
         }
-        for (_, mut members) in groups {
-            if members.len() < 2 || !members.iter().any(|m| m.in_batch) {
+        for mut members in groups.into_values() {
+            if members.len() < 2 {
                 continue;
             }
+            let Some(first) = members.iter().filter_map(|m| in_batch.get(&m.path).copied()).min() else { continue };
             // Only directory entries that are files can join.
             members.retain(|m| m.in_batch || fs.stat(&m.path).is_ok_and(|id| id.kind == ItemKind::File));
             let rank = |m: &Member| -> (usize, String) {
@@ -165,26 +162,35 @@ pub fn group(items: &mut Vec<Item>, cfg: &Companions, fs: &dyn Fs, skip: &HashSe
                 match in_batch.get(&m.path) {
                     Some(&n) => items[n].group = Some(g),
                     None => {
-                        let mut it = Item::new(m.path.clone(), root.clone(), ItemKind::File);
+                        let mut it = Item::new(m.path.clone(), items[first].root.clone(), ItemKind::File);
                         it.group = Some(g);
-                        added.push(it);
+                        added.entry(first).or_default().push(it);
                     }
                 }
             }
         }
     }
-    // A group needs its primary and at least one companion.
-    let n = added.len();
-    items.extend(added);
+    let n = added.values().map(Vec::len).sum();
+    for (i, item) in std::mem::take(items).into_iter().enumerate() {
+        items.push(item);
+        items.extend(added.remove(&i).into_iter().flatten());
+    }
     n
 }
 
 /// The target of a companion, derived from its primary's source and target.
-pub fn companion_target(primary_source: &Path, primary_target: &Path, role: Role, own_source: &Path) -> PathBuf {
+/// `new_stem` is the stem of the primary's new name: which part of
+/// `Dr. Strange` is the extension can't be told from the name.
+pub fn companion_target(
+    primary_source: &Path,
+    primary_target: &Path,
+    new_stem: &str,
+    role: Role,
+    own_source: &Path,
+) -> PathBuf {
     let name_of = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let dir = primary_target.parent().unwrap_or(Path::new(""));
     let target_name = name_of(primary_target);
-    let new_stem = split_name(&target_name, ItemKind::File).0;
     let own_name = name_of(own_source);
     let (own_stem, own_ext) = split_name(&own_name, ItemKind::File);
     let name = match (role, own_ext) {
@@ -201,7 +207,7 @@ pub fn companion_target(primary_source: &Path, primary_target: &Path, role: Role
             }
         }
         (_, Some(e)) => format!("{new_stem}.{e}"),
-        (_, None) => new_stem,
+        (_, None) => new_stem.to_owned(),
     };
     dir.join(name)
 }
@@ -267,10 +273,14 @@ mod tests {
     fn targets_follow_the_primary() {
         let s = Path::new("/r/IMG_1.CR3");
         let t = Path::new("/r/2024/Holiday 01.cr3");
-        let c = |role, own: &str| companion_target(s, t, role, Path::new(own));
+        let c = |role, own: &str| companion_target(s, t, "Holiday 01", role, Path::new(own));
         assert_eq!(c(Role::Alternate, "/r/IMG_1.JPG"), PathBuf::from("/r/2024/Holiday 01.JPG"));
         assert_eq!(c(Role::Sidecar, "/r/IMG_1.xmp"), PathBuf::from("/r/2024/Holiday 01.xmp"));
         assert_eq!(c(Role::FullNameSidecar, "/r/IMG_1.CR3.xmp"), PathBuf::from("/r/2024/Holiday 01.cr3.xmp"));
         assert_eq!(c(Role::FullNameSidecar, "/r/IMG_1.JPG.xmp"), PathBuf::from("/r/2024/Holiday 01.JPG.xmp"));
+        let t = Path::new("/r/Dr. Strange");
+        let c = |role, own: &str| companion_target(s, t, "Dr. Strange", role, Path::new(own));
+        assert_eq!(c(Role::Alternate, "/r/IMG_1.JPG"), PathBuf::from("/r/Dr. Strange.JPG"));
+        assert_eq!(c(Role::FullNameSidecar, "/r/IMG_1.CR3.xmp"), PathBuf::from("/r/Dr. Strange.xmp"));
     }
 }

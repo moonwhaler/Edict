@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{EvalCtx, NameParts, Step, StepError, yes};
+use super::fields::{Field, FieldKind, unset};
+use super::{EvalCtx, Label, NameParts, Step, StepError, choice_value, yes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -12,7 +13,7 @@ pub enum ExtCase {
 }
 
 /// Changes the extension: map (`jpeg = "jpg"`), set, or change case.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Extension {
     /// Replace specific extensions (matched case-insensitively).
     #[serde(default)]
@@ -30,6 +31,20 @@ pub struct Extension {
     /// other with the same name form a group in the editor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+}
+
+impl Default for Extension {
+    fn default() -> Self {
+        unset()
+    }
+}
+
+impl Extension {
+    pub(super) const FIELDS: &[Field] = &[
+        Field::new("set", FieldKind::Text),
+        Field::choice("case", &["lower", "upper"]),
+        Field::new("map", FieldKind::Map),
+    ];
 }
 
 impl Step for Extension {
@@ -51,6 +66,17 @@ impl Step for Extension {
         }
         parts.ext = (!ext.is_empty()).then_some(ext);
         Ok(())
+    }
+
+    fn summary(&self, label: Label<'_>) -> String {
+        let mut parts: Vec<String> = self.map.iter().map(|(a, b)| format!(".{a} → .{b}")).collect();
+        if let Some(set) = &self.set {
+            parts.push(if set.is_empty() { "−.ext".into() } else { format!(".{set}") });
+        }
+        if let Some(case) = &self.case {
+            parts.push(label("case", &choice_value(case)));
+        }
+        parts.join(" · ")
     }
 }
 

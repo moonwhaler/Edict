@@ -6,6 +6,7 @@ mod clear;
 mod date;
 mod extension;
 mod extract;
+mod fields;
 mod folders;
 mod guided;
 mod info;
@@ -24,7 +25,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use jiff::tz::TimeZone;
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 
 pub use case::{Case, CaseMode};
 pub use clean::Clean;
@@ -32,8 +34,9 @@ pub use clear::Clear;
 pub use date::AddDate;
 pub use extension::{ExtCase, Extension};
 pub use extract::{Extract, What};
+pub use fields::{COMMON_FIELDS, Field, FieldKind, StepType};
 pub use folders::{FolderBy, Folders};
-pub use guided::{DateSource, Place, check_date_format, date_expr};
+pub use guided::{DATE_FORMATS, DateSource, Place, SEPARATORS, check_date_format, date_expr};
 pub use info::{INFO_FIELDS, IfMissing, Info};
 pub use insert::{Insert, Position};
 pub use number::Number;
@@ -92,7 +95,15 @@ impl Batch {
 pub struct CounterTable {
     pub(crate) counters: Vec<CounterColumn>,
     /// Columns of number steps, by the step's index in the recipe.
-    pub(crate) step_counters: HashMap<usize, CounterColumn>,
+    pub(crate) step_counters: HashMap<usize, StepNumbers>,
+}
+
+/// The numbers one number step gives, and which files get one.
+#[derive(Debug)]
+pub(crate) struct StepNumbers {
+    pub column: CounterColumn,
+    /// The outcome of the step's condition for every item.
+    pub verdicts: Vec<Result<bool, StepError>>,
 }
 
 #[derive(Debug)]
@@ -111,12 +122,17 @@ impl CounterTable {
 
     /// The number a number step gives the item at `index`.
     pub(crate) fn step(&self, step: usize, index: usize) -> Option<CounterValue> {
-        let c = self.step_counters.get(&step)?;
+        let c = &self.step_counters.get(&step)?.column;
         let value = c.values.get(index)?.clone();
         if value == Value::Missing {
             return None;
         }
         Some(CounterValue { value, width: c.width, auto_width: c.auto_width })
+    }
+
+    /// Whether a number step numbers the item at `index`.
+    pub(crate) fn numbers(&self, step: usize, index: usize) -> Result<bool, StepError> {
+        self.step_counters.get(&step).and_then(|n| n.verdicts.get(index).cloned()).unwrap_or(Ok(false))
     }
 }
 
@@ -208,6 +224,15 @@ pub struct CheckCtx<'a> {
     pub tables: &'a [String],
 }
 
+/// Names a setting's value for people: `label(key, value)`. With an empty key
+/// the value gets its general name, whatever setting it belongs to.
+pub type Label<'a> = &'a dyn Fn(&str, &str) -> String;
+
+/// The value of a choice as recipes write it.
+fn choice_value<T: Serialize>(value: &T) -> String {
+    toml::Value::try_from(value).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
 pub trait Step {
     fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError>;
 
@@ -216,21 +241,36 @@ pub trait Step {
         Vec::new()
     }
 
-    /// Templates a guided step builds from its settings, for metadata
-    /// prefetch (the raw settings are not templates).
+    /// What the step does in a few signs, for its card in an editor.
+    fn summary(&self, label: Label<'_>) -> String;
+
+    /// Every template the step renders, as written or as built from its
+    /// settings.
     fn templates(&self) -> Vec<String> {
         Vec::new()
     }
 }
 
-/// Checks a template setting: syntax, tokens, parameters, counters, filters.
+/// Checks a template a step renders: syntax, tokens, parameters, counters, filters.
 pub fn check_template(field: &str, source: &str, ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
+    check_template_at(field, source, ctx, CondPlace::Step)
+}
+
+/// Checks when a counter starts again (`"batch"`, `"folder"` or a template).
+pub(crate) fn check_reset(field: &str, reset: &str, ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
+    match reset {
+        "batch" | "folder" | "" => Vec::new(),
+        template => check_template_at(field, template, ctx, CondPlace::Numbering),
+    }
+}
+
+fn check_template_at(field: &str, source: &str, ctx: &CheckCtx<'_>, place: CondPlace) -> Vec<FieldIssue> {
     let issue = |message: String| FieldIssue { field: field.to_owned(), message };
     let t = match Template::parse(source) {
         Ok(t) => t,
         Err(e) => return vec![issue(format!("{} (at position {})", e.message, e.span.start + 1))],
     };
-    let mut out = check_refs(field, &t.references(), ctx, true);
+    let mut out = check_refs(field, &t.references(), ctx, place);
     for e in t.check_filters() {
         out.push(issue(format!("{} (at position {})", e.message, e.span.start + 1)));
     }
@@ -239,11 +279,15 @@ pub fn check_template(field: &str, source: &str, ctx: &CheckCtx<'_>) -> Vec<Fiel
     out
 }
 
-/// Where a condition is used: counters only exist for step conditions.
+/// Where a condition or template is evaluated. Only steps see counters and
+/// `{part.NAME}`; the filter and the numbering come before them and see the
+/// original name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CondPlace {
     Step,
     Filter,
+    /// What decides which number a file gets.
+    Numbering,
 }
 
 /// Checks a condition setting (`when`).
@@ -253,8 +297,8 @@ pub fn check_condition(field: &str, source: &str, ctx: &CheckCtx<'_>, place: Con
         Ok(c) => c,
         Err(e) => return vec![issue(format!("{} (at position {})", e.message, e.span.start + 1))],
     };
-    let mut out = check_refs(field, &c.references(), ctx, place == CondPlace::Step);
-    for e in c.check_filters() {
+    let mut out = check_refs(field, &c.references(), ctx, place);
+    for e in c.check_filters().into_iter().chain(c.unreadable_dates(&HashMap::new())) {
         out.push(issue(format!("{} (at position {})", e.message, e.span.start + 1)));
     }
     out.extend(check_tables(field, &c.filter_calls(), ctx));
@@ -276,19 +320,24 @@ fn check_tables(field: &str, calls: &[&crate::template::FilterCall], ctx: &Check
     out
 }
 
-fn check_refs(field: &str, refs: &[Reference], ctx: &CheckCtx<'_>, counters: bool) -> Vec<FieldIssue> {
+fn check_refs(field: &str, refs: &[Reference], ctx: &CheckCtx<'_>, place: CondPlace) -> Vec<FieldIssue> {
     let issue = |message: String| FieldIssue { field: field.to_owned(), message };
     let mut out = Vec::new();
     for r in refs {
-        if !counters && matches!(r.primary, Primary::Counter(_)) {
-            out.push(issue(format!(
-                "counters can't be used here: numbers are given after filtering (at position {})",
-                r.span.start + 1
-            )));
-            continue;
-        }
         let at = r.span.start + 1;
         match &r.primary {
+            Primary::Counter(_) if place != CondPlace::Step => {
+                let why = match place {
+                    CondPlace::Numbering => "this decides which number a file gets",
+                    _ => "numbers are given after filtering",
+                };
+                out.push(issue(format!("counters can't be used here: {why} (at position {at})")));
+            }
+            Primary::Token(name) if name.starts_with("part.") && place != CondPlace::Step => {
+                out.push(issue(format!(
+                    "extracted parts can't be used here: this is checked before the steps run (at position {at})"
+                )));
+            }
             // {part.NAME} comes from an "extract" step; its names are free.
             Primary::Token(name) if name.starts_with("part.") && name.len() > 5 => {}
             Primary::Token(name) if tokens::find(name).is_none() => {
@@ -349,77 +398,119 @@ pub enum Scope {
     Path,
 }
 
-/// A step as stored in a recipe (`[[step]]` tables, tagged by `type`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum StepConfig {
-    Template(TemplateStep),
-    Replace(Replace),
-    Case(Case),
-    Insert(Insert),
-    Remove(Remove),
-    Extension(Extension),
-    Sanitize(Sanitize),
-    Clean(Clean),
-    Clear(Clear),
-    Number(Number),
-    Date(AddDate),
-    Info(Info),
-    Folders(Folders),
-    PadNumbers(PadNumbers),
-    Extract(Extract),
-    Swap(Swap),
-    Shorten(Shorten),
-    Set(SetName),
-    /// A step type this version does not know. The recipe still loads and
-    /// saves intact, but cannot run.
-    #[serde(other)]
-    Unknown,
+impl Scope {
+    const CHOICES: &[&str] = &["stem", "name", "ext", "path"];
 }
 
-macro_rules! each_step {
-    ($self:ident, $s:ident => $e:expr, unknown => $u:expr) => {
-        match $self {
-            StepConfig::Template($s) => $e,
-            StepConfig::Replace($s) => $e,
-            StepConfig::Case($s) => $e,
-            StepConfig::Insert($s) => $e,
-            StepConfig::Remove($s) => $e,
-            StepConfig::Extension($s) => $e,
-            StepConfig::Sanitize($s) => $e,
-            StepConfig::Clean($s) => $e,
-            StepConfig::Clear($s) => $e,
-            StepConfig::Number($s) => $e,
-            StepConfig::Date($s) => $e,
-            StepConfig::Info($s) => $e,
-            StepConfig::Folders($s) => $e,
-            StepConfig::PadNumbers($s) => $e,
-            StepConfig::Extract($s) => $e,
-            StepConfig::Swap($s) => $e,
-            StepConfig::Shorten($s) => $e,
-            StepConfig::Set($s) => $e,
-            StepConfig::Unknown => $u,
+macro_rules! step_types {
+    ($($variant:ident($step:ty) = $name:literal,)*) => {
+        /// A step as stored in a recipe (`[[step]]` tables, tagged by `type`).
+        #[derive(Debug, Clone, Serialize)]
+        #[serde(tag = "type")]
+        pub enum StepConfig {
+            $(#[serde(rename = $name)] $variant($step),)*
+            /// A step type this version does not know, with all its keys. The
+            /// recipe loads and saves intact, but cannot run.
+            #[serde(untagged)]
+            Unknown(toml::Table),
+        }
+
+        impl<'de> Deserialize<'de> for StepConfig {
+            fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                let table = toml::Table::deserialize(d)?;
+                let kind = table.get("type").and_then(toml::Value::as_str);
+                let step: Result<_, toml::de::Error> = match kind.ok_or_else(|| D::Error::missing_field("type"))? {
+                    $($name => table.try_into().map(StepConfig::$variant),)*
+                    _ => Ok(StepConfig::Unknown(table)),
+                };
+                step.map_err(|e| D::Error::custom(e.to_string().trim_end()))
+            }
+        }
+
+        /// Every step type this version knows.
+        pub const STEP_TYPES: &[StepType] = &[$(StepType { name: $name, fields: <$step>::FIELDS },)*];
+
+        impl StepConfig {
+            /// The step's type; `None` when this version does not know it.
+            pub fn step_type(&self) -> Option<&'static StepType> {
+                match self {
+                    $(StepConfig::$variant(_) => step_type($name),)*
+                    StepConfig::Unknown(_) => None,
+                }
+            }
+
+            pub fn enabled(&self) -> bool {
+                match self {
+                    $(StepConfig::$variant(s) => s.enabled,)*
+                    StepConfig::Unknown(_) => true,
+                }
+            }
+
+            pub fn when(&self) -> Option<&str> {
+                match self {
+                    $(StepConfig::$variant(s) => s.when.as_deref(),)*
+                    StepConfig::Unknown(_) => None,
+                }
+            }
+
+            /// The named block this step belongs to, if any.
+            pub fn group(&self) -> Option<&str> {
+                match self {
+                    $(StepConfig::$variant(s) => s.group.as_deref(),)*
+                    StepConfig::Unknown(_) => None,
+                }
+            }
+
+            /// Where `when` is evaluated. A number step's condition decides
+            /// which files are counted, before any step runs.
+            pub fn when_place(&self) -> CondPlace {
+                match self {
+                    StepConfig::Number(_) => CondPlace::Numbering,
+                    _ => CondPlace::Step,
+                }
+            }
+
+            pub fn as_step(&self) -> Option<&dyn Step> {
+                match self {
+                    $(StepConfig::$variant(s) => Some(s),)*
+                    StepConfig::Unknown(_) => None,
+                }
+            }
         }
     };
 }
 
+step_types! {
+    Template(TemplateStep) = "template",
+    Replace(Replace) = "replace",
+    Case(Case) = "case",
+    Insert(Insert) = "insert",
+    Remove(Remove) = "remove",
+    Extension(Extension) = "extension",
+    Sanitize(Sanitize) = "sanitize",
+    Clean(Clean) = "clean",
+    Clear(Clear) = "clear",
+    Number(Number) = "number",
+    Date(AddDate) = "date",
+    Info(Info) = "info",
+    Folders(Folders) = "folders",
+    PadNumbers(PadNumbers) = "pad_numbers",
+    Extract(Extract) = "extract",
+    Swap(Swap) = "swap",
+    Shorten(Shorten) = "shorten",
+    Set(SetName) = "set",
+}
+
 impl StepConfig {
-    pub fn enabled(&self) -> bool {
-        each_step!(self, s => s.enabled, unknown => true)
+    /// What the step does in a few signs; empty for an unknown type.
+    pub fn summary(&self, label: Label<'_>) -> String {
+        self.as_step().map(|s| s.summary(label)).unwrap_or_default()
     }
+}
 
-    pub fn when(&self) -> Option<&str> {
-        each_step!(self, s => s.when.as_deref(), unknown => None)
-    }
-
-    /// The named block this step belongs to, if any.
-    pub fn group(&self) -> Option<&str> {
-        each_step!(self, s => s.group.as_deref(), unknown => None)
-    }
-
-    pub fn as_step(&self) -> Option<&dyn Step> {
-        each_step!(self, s => Some(s as &dyn Step), unknown => None)
-    }
+/// The step type called `name` in recipes.
+pub fn step_type(name: &str) -> Option<&'static StepType> {
+    STEP_TYPES.iter().find(|t| t.name == name)
 }
 
 pub(crate) fn yes() -> bool {

@@ -7,8 +7,8 @@ use edict_engine::tokens;
 use edict_engine::value::ValueKind;
 
 /// The comparisons the builder offers, by id.
-pub const TEXT_OPS: &[&str] = &["is", "is_not", "one_of", "contains", "starts", "ends", "matches", "has", "has_not"];
-pub const NUMBER_OPS: &[&str] = &["is", "is_not", "lt", "le", "gt", "ge", "has", "has_not"];
+const TEXT_OPS: &[&str] = &["is", "is_not", "one_of", "contains", "starts", "ends", "matches", "has", "has_not"];
+const NUMBER_OPS: &[&str] = &["is", "is_not", "lt", "le", "gt", "ge", "has", "has_not"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -49,9 +49,13 @@ fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
-fn literal(token: &str, value: &str) -> String {
-    let v = value.trim();
-    if numeric(token) && v.parse::<f64>().is_ok() { v.to_owned() } else { quote(v) }
+fn literal(token: &str, text: &str) -> String {
+    let text = text.trim();
+    if numeric(token) && value(text).is_some_and(|(v, rest)| !v.quoted && rest.is_empty()) {
+        text.to_owned()
+    } else {
+        quote(text)
+    }
 }
 
 const META: &str = "\\.+*?()|[]{}^$#&-~";
@@ -142,8 +146,24 @@ fn clauses(src: &str) -> Option<(Vec<&str>, bool)> {
     (!(any && all) && quote.is_none() && depth == 0).then_some((out, any))
 }
 
+/// A value as written in a condition.
+struct Literal {
+    text: String,
+    quoted: bool,
+}
+
+impl Literal {
+    /// The text a row for `token` shows, if writing the row gives the same
+    /// value again: rows have no spaces around a value, and only numbers
+    /// stand without quotes (`part.month == 7` is true for "07", `== '7'`
+    /// is not).
+    fn plain(self, token: &str) -> Option<String> {
+        ((self.quoted || numeric(token)) && self.text.trim() == self.text).then_some(self.text)
+    }
+}
+
 /// A quoted text or a plain number at the start of `s`; returns it and the rest.
-fn value(s: &str) -> Option<(String, &str)> {
+fn value(s: &str) -> Option<(Literal, &str)> {
     let s = s.trim_start();
     let first = s.chars().next()?;
     if first == '\'' || first == '"' {
@@ -152,14 +172,17 @@ fn value(s: &str) -> Option<(String, &str)> {
         while let Some((i, c)) = chars.next() {
             match c {
                 '\\' => out.push(chars.next()?.1),
-                c if c == first => return Some((out, &s[i + 2..])),
+                c if c == first => return Some((Literal { text: out, quoted: true }, &s[i + 2..])),
                 c => out.push(c),
             }
         }
         return None;
     }
     let end = s.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(s.len());
-    (end > 0 && s[..end].parse::<f64>().is_ok()).then(|| (s[..end].to_owned(), &s[end..]))
+    let (number, rest) = s.split_at(end);
+    // The engine reads "0.5" and "-7", but not ".5" or "7.".
+    let whole = number.trim_start_matches('-').starts_with(|c: char| c.is_ascii_digit()) && !number.ends_with('.');
+    (whole && number.parse::<f64>().is_ok()).then(|| (Literal { text: number.to_owned(), quoted: false }, rest))
 }
 
 fn parse_row(c: &str) -> Option<Row> {
@@ -179,7 +202,8 @@ fn parse_row(c: &str) -> Option<Row> {
         let mut left = list.trim();
         while !left.is_empty() {
             let (v, after) = value(left)?;
-            items.push(v);
+            // The row separates its items with commas.
+            items.push(v.plain(token).filter(|v| !v.is_empty() && !v.contains(','))?);
             left = after.trim_start().strip_prefix(',').unwrap_or(after).trim_start();
         }
         return row(token, "one_of", items.join(", "));
@@ -190,29 +214,34 @@ fn parse_row(c: &str) -> Option<Row> {
     if !tail.trim().is_empty() {
         return None;
     }
-    match sign {
-        "==" => row(token, "is", v),
-        "!=" => row(token, "is_not", v),
-        "<" => row(token, "lt", v),
-        "<=" => row(token, "le", v),
-        ">" => row(token, "gt", v),
-        ">=" => row(token, "ge", v),
-        _ => {
-            // The shapes the builder writes for contains / starts / ends.
-            let shaped = v.strip_prefix("(?i)").and_then(|p| {
-                if let Some(text) = p.strip_prefix('^').and_then(unescape) {
-                    Some(("starts", text))
-                } else if let Some(text) = p.strip_suffix('$').and_then(unescape) {
-                    Some(("ends", text))
-                } else {
-                    unescape(p).map(|text| ("contains", text))
-                }
-            });
-            match shaped {
-                Some((op, text)) => row(token, op, text),
-                None => row(token, "matches", v),
-            }
+    if sign != "~" {
+        let op = match sign {
+            "==" => "is",
+            "!=" => "is_not",
+            "<" => "lt",
+            "<=" => "le",
+            ">" => "gt",
+            _ => "ge",
+        };
+        return row(token, op, v.plain(token)?);
+    }
+    if !v.quoted {
+        return None;
+    }
+    let v = v.text;
+    // The shapes the builder writes for contains / starts / ends.
+    let shaped = v.strip_prefix("(?i)").and_then(|p| {
+        if let Some(text) = p.strip_prefix('^').and_then(unescape) {
+            Some(("starts", text))
+        } else if let Some(text) = p.strip_suffix('$').and_then(unescape) {
+            Some(("ends", text))
+        } else {
+            unescape(p).map(|text| ("contains", text))
         }
+    });
+    match shaped {
+        Some((op, text)) => row(token, op, text),
+        None => row(token, "matches", v),
     }
 }
 
@@ -228,7 +257,9 @@ pub fn parse(src: &str) -> Option<Simple> {
 
 #[cfg(test)]
 mod tests {
-    use edict_engine::template::Condition;
+    use edict_engine::template::{Condition, CounterValue, Lookup};
+    use edict_engine::value::Value;
+    use proptest::prelude::*;
 
     use super::*;
 
@@ -279,7 +310,7 @@ mod tests {
             })
         );
         assert_eq!(parse("stem ~ 'a|b'").unwrap().rows[0], row("stem", "matches", "a|b"));
-        assert_eq!(parse("part.season == 1").unwrap().rows[0], row("part.season", "is", "1"));
+        assert_eq!(parse("part.season == '1'").unwrap().rows[0], row("part.season", "is", "1"));
     }
 
     #[test]
@@ -293,8 +324,116 @@ mod tests {
             "audio.year",
             "ext == 'jpg' extra",
             "audio.artist contains 'x'",
+            "audio.artist in ['Earth, Wind & Fire', 'ABBA']",
+            "stem in ['']",
+            "stem == ' a '",
+            "part.month == 7",
         ] {
             assert_eq!(parse(src), None, "{src}");
+        }
+    }
+
+    #[test]
+    fn only_numbers_the_engine_reads_stand_without_quotes() {
+        for (value, text) in [("7", "7"), ("-0.5", "-0.5"), (".5", "'.5'"), ("7.", "'7.'"), ("1e5", "'1e5'")] {
+            let rows = Simple { rows: vec![row("size", "gt", value)], any: false };
+            assert_eq!(write(&rows), format!("size > {text}"));
+            assert!(Condition::parse(&write(&rows)).is_ok());
+        }
+    }
+
+    /// A file for conditions: the same value for every token of a kind.
+    struct File {
+        text: Value,
+        number: Value,
+        date: Value,
+        tz: jiff::tz::TimeZone,
+    }
+
+    impl Lookup for File {
+        fn token(&self, name: &str) -> Value {
+            if numeric(name) {
+                self.number.clone()
+            } else if is_date(name) {
+                self.date.clone()
+            } else {
+                self.text.clone()
+            }
+        }
+        fn param(&self, _name: &str) -> Option<Value> {
+            None
+        }
+        fn counter(&self, _name: Option<&str>) -> Option<CounterValue> {
+            None
+        }
+        fn tz(&self) -> &jiff::tz::TimeZone {
+            &self.tz
+        }
+    }
+
+    fn files() -> Vec<File> {
+        let texts = ["", "a", "a, b", " a ", "7", "07", "1.5", "2024", "it's"].map(|t| Value::Str(t.into()));
+        let numbers = [Value::Int(0), Value::Int(7), Value::Int(2024), Value::Float(1.5), Value::Missing];
+        texts
+            .into_iter()
+            .chain([Value::Int(7), Value::Missing])
+            .zip(numbers.into_iter().cycle())
+            .enumerate()
+            .map(|(i, (text, number))| File {
+                text,
+                number,
+                date: Value::DateTime(jiff::civil::date(2024, 7, 1 + i as i8).in_tz("UTC").unwrap()),
+                tz: jiff::tz::TimeZone::UTC,
+            })
+            .collect()
+    }
+
+    fn literals() -> impl Strategy<Value = String> {
+        prop_oneof![
+            "[a7 ,.'\\\\^$(]{0,4}".prop_map(|t| quote(&t)),
+            "0?[0-9]{1,2}(\\.5)?",
+            Just("2024".to_owned()),
+            Just("'2024'".to_owned()),
+            Just("'2024-07-03'".to_owned()),
+        ]
+    }
+
+    fn clauses_text() -> impl Strategy<Value = String> {
+        let token = prop::sample::select(vec!["stem", "ext", "part.month", "size", "audio.year", "modified"]);
+        let sign = prop::sample::select(vec!["==", "!=", "<", "<=", ">", ">=", "~", "~ (?i)", "in"]);
+        (token, sign, prop::collection::vec(literals(), 1..3)).prop_map(|(token, sign, values)| match sign {
+            "in" => format!("{token} in [{}]", values.join(", ")),
+            "~ (?i)" => format!("{token} ~ '(?i){}", quote(&values[0]).trim_start_matches('\'')),
+            _ => format!("{token} {sign} {}", values[0]),
+        })
+    }
+
+    proptest! {
+        /// Whatever the rows show, writing them back keeps the meaning.
+        #[test]
+        fn rows_mean_the_same_as_the_text_they_were_read_from(
+            parts in prop::collection::vec(clauses_text(), 1..3),
+            any: bool,
+        ) {
+            let src = parts.join(if any { " or " } else { " and " });
+            let (Ok(before), Some(rows)) = (Condition::parse(&src), parse(&src)) else { return Ok(()) };
+            let text = write(&rows);
+            let after = Condition::parse(&text).map_err(|e| TestCaseError::fail(format!("{text}: {e:?}")))?;
+            for (i, f) in files().iter().enumerate() {
+                prop_assert_eq!(before.eval(f), after.eval(f), "{} became {} (file {})", &src, &text, i);
+            }
+        }
+
+        /// Any value typed into a row gives a condition the engine reads.
+        #[test]
+        fn typed_values_give_valid_conditions(
+            token in prop::sample::select(vec!["stem", "size", "modified"]),
+            value in "[a0-9e,.'\\\\ -]{0,6}",
+        ) {
+            for op in ops_for(token).iter().copied().filter(|op| *op != "matches") {
+                let text = write(&Simple { rows: vec![row(token, op, &value)], any: false });
+                prop_assert!(Condition::parse(&text).is_ok(), "{text}");
+            }
         }
     }
 }

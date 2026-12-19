@@ -3,32 +3,36 @@
 use super::*;
 
 pub(super) fn wire_inspect(ui: &AppWindow, ctx: &Ctx) {
-    macro_rules! on {
-        ($name:ident, |$c:ident $(, $arg:ident)*| $body:block) => {{
-            let $c = ctx.clone();
-            ui.$name(move |$($arg),*| $body);
-        }};
-    }
+    let recipe = ui.global::<CurrentRecipe>();
+    let inspect = ui.global::<Inspect>();
 
-    on!(on_mode_changed, |c, mode| {
+    on!(ctx, ui.on_mode_changed, |c, mode| {
         c.set_mode(mode);
     });
-    on!(on_open_workbench, |c, i| {
+    on!(ctx, ui.on_layout_changed, |c, ratio| {
+        c.st.borrow_mut().settings.layout.recipe_ratio = ratio;
+        c.save_settings();
+    });
+    on!(ctx, ui.on_recipe_open_changed, |c, open| {
+        c.st.borrow_mut().settings.layout.recipe_open_narrow = open;
+        c.save_settings();
+    });
+    on!(ctx, recipe.on_inspect_step, |c, i| {
         c.st.borrow_mut().selected_step = i;
         c.set_mode(1);
     });
-    on!(on_wb_ratio_committed, |c, ratio| {
+    on!(ctx, inspect.on_ratio_committed, |c, ratio| {
         c.st.borrow_mut().settings.layout.workbench_ratio = ratio;
         c.save_settings();
     });
-    on!(on_wb_random, |c| {
+    on!(ctx, inspect.on_random, |c| {
         let rows = c.wb_rows();
         let pick = c.st.borrow_mut().wb.pick_random(&rows);
         if let Some(p) = pick {
             c.wb_show(p);
         }
     });
-    on!(on_wb_pool_changed, |c, i| {
+    on!(ctx, inspect.on_pool_changed, |c, i| {
         c.st.borrow_mut().wb.pool = crate::workbench::Pool::from_index(i);
         let rows = c.wb_rows();
         let pick = c.st.borrow_mut().wb.pick_random(&rows);
@@ -37,17 +41,17 @@ pub(super) fn wire_inspect(ui: &AppWindow, ctx: &Ctx) {
             None => c.refresh_workbench(),
         }
     });
-    on!(on_wb_back, |c| {
+    on!(ctx, inspect.on_back, |c| {
         if c.st.borrow_mut().wb.back() {
             c.wb_focus_changed();
         }
     });
-    on!(on_wb_forward, |c| {
+    on!(ctx, inspect.on_forward, |c| {
         if c.st.borrow_mut().wb.forward() {
             c.wb_focus_changed();
         }
     });
-    on!(on_wb_pin, |c| {
+    on!(ctx, inspect.on_pin, |c| {
         {
             let mut st = c.st.borrow_mut();
             if let Some(f) = st.wb.focus.clone() {
@@ -56,7 +60,7 @@ pub(super) fn wire_inspect(ui: &AppWindow, ctx: &Ctx) {
         }
         c.refresh_workbench();
     });
-    on!(on_wb_unpin, |c, i| {
+    on!(ctx, inspect.on_unpin, |c, i| {
         {
             let mut st = c.st.borrow_mut();
             if (i as usize) < st.wb.pins.len() {
@@ -65,13 +69,13 @@ pub(super) fn wire_inspect(ui: &AppWindow, ctx: &Ctx) {
         }
         c.refresh_workbench();
     });
-    on!(on_wb_show_pin, |c, i| {
+    on!(ctx, inspect.on_show_pin, |c, i| {
         let p = c.st.borrow().wb.pins.get(i as usize).cloned();
         if let Some(p) = p {
             c.wb_show(p);
         }
     });
-    on!(on_wb_search, |c, query| {
+    on!(ctx, inspect.on_search, |c, query| {
         let q = query.to_lowercase();
         let hits: Vec<PathBuf> = c
             .model
@@ -87,29 +91,21 @@ pub(super) fn wire_inspect(ui: &AppWindow, ctx: &Ctx) {
             })
             .unwrap_or_default();
         if let Some(ui) = c.ui() {
-            let names: Vec<SharedString> = hits
-                .iter()
-                .map(|h| {
-                    let n = h.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let d = h
-                        .parent()
-                        .and_then(|p| p.file_name())
-                        .map(|d| d.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    SharedString::from(if d.is_empty() { n } else { format!("{n}  ·  {d}") })
-                })
-                .collect();
-            ui.set_wb_search_results(ModelRc::new(VecModel::from(names)));
+            let names = hits.iter().map(|h| {
+                let (name, folder) = (file_name(h), h.parent().map(file_name).unwrap_or_default());
+                SharedString::from(if folder.is_empty() { name } else { format!("{name}  ·  {folder}") })
+            });
+            ui.global::<Inspect>().set_search_results(list(names));
         }
         c.st.borrow_mut().wb.hits = hits;
     });
-    on!(on_wb_pick, |c, i| {
+    on!(ctx, inspect.on_pick, |c, i| {
         let p = c.st.borrow().wb.hits.get(i as usize).cloned();
         if let Some(p) = p {
             c.wb_show(p);
         }
     });
-    on!(on_wb_stop, |c, i| {
+    on!(ctx, inspect.on_stop, |c, i| {
         {
             let mut st = c.st.borrow_mut();
             let i = i as usize;
@@ -121,18 +117,19 @@ pub(super) fn wire_inspect(ui: &AppWindow, ctx: &Ctx) {
         c.refresh_workbench();
         c.show_counts();
     });
-    on!(on_wb_clear_stop, |c| {
+    on!(ctx, inspect.on_clear_stop, |c| {
         c.st.borrow_mut().wb.stop_at = None;
         c.changed(false);
         c.refresh_workbench();
         c.show_counts();
     });
-    on!(on_wb_text_edited, |c, text| {
+    on!(ctx, inspect.on_text_edited, |c, text| {
         c.st.borrow_mut().pending_text = Some(text.to_string());
+        c.refresh_can_rename();
         let c2 = c.clone();
         c.text_timer.start(TimerMode::SingleShot, Duration::from_millis(300), move || c2.apply_text());
     });
-    on!(on_wb_next_problem, |c| {
+    on!(ctx, inspect.on_next_problem, |c| {
         use edict_engine::plan::RowStatus;
         let Some(p) = c.model.latest() else { return };
         let rows = &p.plan.rows;

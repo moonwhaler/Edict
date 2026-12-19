@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::{EvalCtx, NameParts, Scope, Step, StepError, edit_scope, yes};
+use super::fields::Field;
+use super::{EvalCtx, Label, NameParts, Scope, Step, StepError, choice_value, edit_scope, yes};
 use crate::text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +31,13 @@ pub struct Case {
     pub group: Option<String>,
 }
 
+impl Case {
+    pub(super) const FIELDS: &[Field] = &[
+        Field::choice("mode", &["title", "sentence", "lower", "upper"]).required(),
+        Field::choice("scope", Scope::CHOICES),
+    ];
+}
+
 impl Step for Case {
     fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
         edit_scope(parts, ctx.item(), self.scope, |t| {
@@ -40,6 +48,10 @@ impl Step for Case {
                 CaseMode::Sentence => text::sentence_case(t),
             })
         })
+    }
+
+    fn summary(&self, label: Label<'_>) -> String {
+        label("mode", &choice_value(&self.mode))
     }
 }
 

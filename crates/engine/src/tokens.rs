@@ -2,6 +2,7 @@
 //! token of every family; values of metadata families come from a
 //! [`MetaSource`] (the `edict-meta` crate).
 
+use std::io;
 use std::sync::{Arc, OnceLock};
 
 use jiff::tz::TimeZone;
@@ -9,6 +10,7 @@ use jiff::tz::TimeZone;
 use crate::fs::{FileTimes, Fs};
 use crate::metadata::{Family, HashAlg, MetaRecord, MetaSource, SLOTS};
 use crate::model::{Item, ItemKind, NameParts};
+use crate::problem::Problem;
 use crate::value::{Value, ValueKind};
 
 pub struct TokenInfo {
@@ -27,7 +29,7 @@ const fn m(family: Family, name: &'static str, kind: ValueKind, doc: &'static st
     TokenInfo { name, kind, family, doc, example }
 }
 
-use Family::{Audio, Document, Hash, Image, Media, Video};
+use Family::{Audio, Document, Hash, Image, Media, Video, Xmp};
 use ValueKind::{DateTime, Float, Int, Str};
 
 /// Every token this version knows. `name`, `stem`, `ext` and `dir` are the
@@ -95,20 +97,14 @@ pub const TOKENS: &[TokenInfo] = &[
     m(Image, "exif.orientation", Int, "EXIF orientation (1 to 8).", "1"),
     m(Image, "exif.gps.lat", Float, "GPS latitude in degrees (south is negative).", "48.1372"),
     m(Image, "exif.gps.lon", Float, "GPS longitude in degrees (west is negative).", "11.5756"),
-    m(Image, "xmp.title", Str, "Title written into the picture (XMP).", "Tram 28"),
-    m(Image, "xmp.description", Str, "Caption or description (XMP).", "Morning in Alfama"),
-    m(Image, "xmp.creator", Str, "Photographer or creator (XMP).", "Ana Sousa"),
-    m(Image, "xmp.keywords", Str, "Keywords, joined with a comma (XMP).", "tram, street"),
-    m(Image, "xmp.rating", Int, "Star rating, 0 to 5 (XMP).", "4"),
-    m(
-        Image,
-        "place.city",
-        Str,
-        "City: as written in the picture, else the nearest city to its GPS position.",
-        "Lisbon",
-    ),
-    m(Image, "place.region", Str, "State or region of that place.", "Lisbon"),
-    m(Image, "place.country", Str, "Country of that place.", "Portugal"),
+    m(Xmp, "xmp.title", Str, "Title written into the picture (XMP).", "Tram 28"),
+    m(Xmp, "xmp.description", Str, "Caption or description (XMP).", "Morning in Alfama"),
+    m(Xmp, "xmp.creator", Str, "Photographer or creator (XMP).", "Ana Sousa"),
+    m(Xmp, "xmp.keywords", Str, "Keywords, joined with a comma (XMP).", "tram, street"),
+    m(Xmp, "xmp.rating", Int, "Star rating, 0 to 5 (XMP).", "4"),
+    m(Xmp, "place.city", Str, "City: as written in the picture, else the nearest city to its GPS position.", "Lisbon"),
+    m(Xmp, "place.region", Str, "State or region of that place.", "Lisbon"),
+    m(Xmp, "place.country", Str, "Country of that place.", "Portugal"),
     m(Video, "video.date", DateTime, "When the video was recorded.", "2024-07-14"),
     m(Video, "video.duration", Int, "Length in seconds.", "95"),
     m(Video, "video.width", Int, "Frame width in pixels.", "3840"),
@@ -117,7 +113,13 @@ pub const TOKENS: &[TokenInfo] = &[
     m(Video, "video.audio", Str, "Codec of the first audio track: AAC, AC-3, Opus, …", "AAC"),
     m(Video, "video.fps", Float, "Frames per second.", "23.976"),
     m(Video, "video.hdr", Str, "HDR10 or HLG; missing for standard dynamic range.", "HDR10"),
-    m(Video, "video.resolution", Str, "Resolution by height: 480p, 720p, 1080p, 4K, 8K.", "1080p"),
+    m(
+        Video,
+        "video.resolution",
+        Str,
+        "Resolution class of the frame, wide, upright or cropped: 480p, 720p, 1080p, 1440p, 4K, 8K.",
+        "1080p",
+    ),
     m(Video, "video.make", Str, "Device maker, when the recorder stores it.", "Apple"),
     m(Video, "video.model", Str, "Device model, when the recorder stores it.", "iPhone 15"),
     m(Document, "doc.title", Str, "Title stored in a PDF, EPUB or office document.", "Annual Report 2024"),
@@ -166,7 +168,7 @@ pub struct ItemTokens<'a> {
     source: Option<&'a dyn MetaSource>,
     original: Option<NameParts>,
     meta: OnceLock<Option<FileTimes>>,
-    records: [OnceLock<Option<Arc<MetaRecord>>>; SLOTS],
+    records: [OnceLock<io::Result<Option<Arc<MetaRecord>>>>; SLOTS],
 }
 
 impl<'a> ItemTokens<'a> {
@@ -193,7 +195,14 @@ impl<'a> ItemTokens<'a> {
         if self.item.kind != ItemKind::File {
             return None;
         }
-        self.records[slot].get_or_init(|| source.read(&self.item.path, family)).as_deref()
+        self.records[slot].get_or_init(|| source.read(&self.item.path, family)).as_ref().ok()?.as_deref()
+    }
+
+    /// The problem of a file whose content could not be read for a value
+    /// asked for so far. Such a value resolves as missing, so whatever was
+    /// made with it (a fallback, say) must not be used.
+    pub fn read_problem(&self) -> Option<Problem> {
+        self.records.iter().find_map(|r| r.get()?.as_ref().err()).map(Problem::io)
     }
 
     fn meta_value(&self, family: Family, name: &str, tz: &TimeZone) -> Value {

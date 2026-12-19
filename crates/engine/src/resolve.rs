@@ -1,6 +1,9 @@
 //! Groups a plan's problems by cause, so a front end can offer one fix for
 //! all files that share it.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use crate::plan::{Plan, RowStatus};
 use crate::problem::Problem;
 
@@ -25,7 +28,8 @@ pub enum Cause {
     NotEnoughSpace,
     /// The file is gone or can't be read.
     Gone,
-    /// A step failed for another reason.
+    /// A step failed for another reason. Values from the file are left out of
+    /// the message (`"…" is not a number`), so files that fail alike share it.
     Step {
         message: String,
         step: Option<usize>,
@@ -50,10 +54,19 @@ impl Cause {
             Problem::DirMove | Problem::OtherDevice | Problem::CopyFolder => Cause::Folder,
             Problem::NotEnoughSpace { .. } => Cause::NotEnoughSpace,
             Problem::SourceMissing | Problem::Io { .. } => Cause::Gone,
-            Problem::Step { message, step } => Cause::Step { message: message.clone(), step: *step },
+            Problem::Step { message, step } => Cause::Step { message: without_value(message), step: *step },
             Problem::GroupProblem => Cause::Group,
             Problem::NotUnicode | Problem::EscapesRoot | Problem::ParentIsFile | Problem::SameAsSource => Cause::Other,
         }
+    }
+}
+
+/// `message` with `…` for what is between its first and last quote. File names
+/// may contain quotes themselves.
+fn without_value(message: &str) -> String {
+    match (message.find('"'), message.rfind('"')) {
+        (Some(a), Some(b)) if a < b => format!("{}…{}", &message[..=a], &message[b..]),
+        _ => message.to_owned(),
     }
 }
 
@@ -68,14 +81,21 @@ pub struct Group {
 /// A row with several problems appears in each of their groups.
 pub fn groups(plan: &Plan) -> Vec<Group> {
     let mut out: Vec<Group> = Vec::new();
+    let mut index: HashMap<Cause, usize> = HashMap::new();
     for (i, row) in plan.rows.iter().enumerate() {
         let RowStatus::Problems { problems } = &row.status else { continue };
         for p in problems {
-            let cause = Cause::of(p);
-            match out.iter_mut().find(|g| g.cause == cause) {
-                Some(g) if g.rows.last() != Some(&i) => g.rows.push(i),
-                Some(_) => {}
-                None => out.push(Group { cause, rows: vec![i] }),
+            match index.entry(Cause::of(p)) {
+                Entry::Occupied(at) => {
+                    let rows = &mut out[*at.get()].rows;
+                    if rows.last() != Some(&i) {
+                        rows.push(i);
+                    }
+                }
+                Entry::Vacant(at) => {
+                    out.push(Group { cause: at.key().clone(), rows: vec![i] });
+                    at.insert(out.len() - 1);
+                }
             }
         }
     }
@@ -117,10 +137,37 @@ mod tests {
     }
 
     #[test]
+    fn step_errors_are_one_group_whatever_the_value() {
+        let step = |message: &str, step| Problem::Step { message: message.into(), step: Some(step) };
+        let plan = Plan {
+            rows: vec![
+                row(vec![step("cannot pad \"IMG\": not a number", 0)]),
+                row(vec![step("cannot pad \"a \"b\" c\": not a number", 0)]),
+                row(vec![step("cannot pad \"IMG\": not a number", 1)]),
+                row(vec![step("roman: \"IMG\" is not a number", 0)]),
+            ],
+            ops: Vec::new(),
+        };
+        let g = groups(&plan);
+        assert_eq!(g.len(), 3, "{g:?}");
+        assert_eq!(g[0].rows, [0, 1]);
+        assert_eq!(g[0].cause, Cause::Step { message: "cannot pad \"…\": not a number".into(), step: Some(0) });
+    }
+
+    #[test]
+    fn many_causes_are_grouped_quickly() {
+        let problem = |i: usize| Problem::MissingValue { token: format!("t{i}"), step: None };
+        let plan = Plan { rows: (0..100_000).map(|i| row(vec![problem(i)])).collect(), ops: Vec::new() };
+        let start = std::time::Instant::now();
+        assert_eq!(groups(&plan).len(), 100_000);
+        assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
+    }
+
+    #[test]
     fn every_problem_kind_has_a_cause() {
         // Compiles only while the match in Cause::of is exhaustive; this
         // checks the pairs a remedy relies on.
-        assert_eq!(Cause::of(&Problem::DuplicateTarget { with: vec![1] }), Cause::Clash);
+        assert_eq!(Cause::of(&Problem::DuplicateTarget { first: 0, others: 1 }), Cause::Clash);
         assert_eq!(Cause::of(&Problem::CopyFolder), Cause::Folder);
         assert_eq!(Cause::of(&Problem::Io { message: "x".into() }), Cause::Gone);
         assert_eq!(Cause::of(&Problem::SameAsSource), Cause::Other);

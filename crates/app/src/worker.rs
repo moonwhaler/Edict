@@ -3,18 +3,20 @@
 //! the disk through a shared cache, so recomputing on every keystroke costs
 //! no I/O after the first pass.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use edict_engine::Item;
 use edict_engine::companions::Role;
 use edict_engine::fs::{CachedFs, Fs, RealFs};
+use edict_engine::lookup::LookupDef;
 use edict_engine::metadata::MetaSource;
 use edict_engine::names::NameRules;
-use edict_engine::pipeline::{Trace, trace_item};
+use edict_engine::pipeline::{Prepared, Trace, trace_item};
 use edict_engine::plan::{Action, ConflictPolicy, Plan, build_with_policy_cancellable};
 use edict_engine::recipe::{ParamKind, Phase, Recipe};
 use edict_engine::scan::{KindFilter, ScanOptions, scan_cancellable};
@@ -26,6 +28,7 @@ use serde::{Deserialize, Serialize};
 /// What the user added: files and folders as given, plus scan options.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Inputs {
+    #[serde(with = "crate::persist::paths")]
     pub paths: Vec<PathBuf>,
     #[serde(default)]
     pub recursive: bool,
@@ -36,6 +39,8 @@ pub struct Inputs {
 #[derive(Clone)]
 pub struct Job {
     pub generation: u64,
+    /// A higher number than before: what was read from the disk is outdated.
+    pub scan_epoch: u64,
     pub inputs: Arc<Inputs>,
     pub recipe: Arc<Recipe>,
     pub params: HashMap<String, String>,
@@ -47,8 +52,6 @@ pub struct Job {
     /// New names typed by hand, by source path. They replace the recipe's
     /// file name and are checked like any other name.
     pub manual: Arc<HashMap<PathBuf, String>>,
-    /// Scan again even if inputs and filter did not change (e.g. after a run).
-    pub rescan: bool,
     /// The file the step editor's result line follows (the first row if none).
     pub focus: Option<PathBuf>,
     /// Workbench "stop here": steps after this index are not applied.
@@ -63,12 +66,10 @@ pub struct TraceResult {
 }
 
 enum Msg {
-    Job(Box<Job>),
+    /// With the flag that stops it.
+    Job(Box<Job>, Arc<AtomicBool>),
     /// Trace one file of the last preview again (the selection changed).
-    Trace {
-        generation: u64,
-        path: PathBuf,
-    },
+    Trace { generation: u64, path: PathBuf },
 }
 
 /// What a trace request needs from the last preview.
@@ -83,6 +84,8 @@ struct Last {
 /// A finished preview. `rows` follow batch order.
 pub struct Preview {
     pub generation: u64,
+    /// The recipe the names were made with.
+    pub recipe: Arc<Recipe>,
     pub plan: Plan,
     pub excluded: Vec<bool>,
     /// Per row: the new name was typed by hand.
@@ -108,8 +111,9 @@ pub struct Preview {
     pub action: Action,
     /// The destination folder of a move or copy.
     pub dest: Option<PathBuf>,
-    /// `[output] to` could not be resolved (e.g. a parameter has no value).
-    pub output_error: Option<String>,
+    /// Why `[output] to` or the filter can't be applied (e.g. a parameter has
+    /// no value). A filter that can't lists no files.
+    pub error: Option<String>,
     /// The focused file through every step.
     pub trace: Option<Trace>,
     /// Built with "stop here" set: only a partial recipe, never renamed.
@@ -124,40 +128,64 @@ pub struct Progress {
     pub total: usize,
 }
 
+/// What was read from the disk, shared by all workers.
+pub struct Caches {
+    pub fs: Arc<CachedFs>,
+    pub meta: Arc<MetaCache>,
+    /// The scan epoch the content belongs to.
+    epoch: Mutex<u64>,
+}
+
+impl Caches {
+    pub fn new() -> Arc<Self> {
+        let fs = Arc::new(CachedFs::new(Arc::new(RealFs)));
+        let meta = Arc::new(MetaCache::new(fs.clone()));
+        Arc::new(Self { fs, meta, epoch: Mutex::new(0) })
+    }
+
+    /// Forgets what was read before `epoch`.
+    fn advance(&self, epoch: u64) {
+        let mut current = self.epoch.lock().unwrap_or_else(PoisonError::into_inner);
+        if epoch > *current {
+            self.fs.invalidate_all();
+            *current = epoch;
+        }
+    }
+}
+
 pub struct Worker {
     tx: Sender<Msg>,
-    cancel: Arc<AtomicBool>,
-    pub fs: Arc<CachedFs>,
+    /// Stops the newest job.
+    cancel: RefCell<Arc<AtomicBool>>,
     pub meta: Arc<MetaCache>,
 }
 
 impl Worker {
     #[cfg(test)]
-    pub fn spawn(on_result: impl Fn(Preview) + Send + 'static) -> Self {
-        Self::spawn_with_progress(on_result, |_| {}, |_| {})
+    pub fn spawn(caches: Arc<Caches>, on_result: impl Fn(Preview) + Send + 'static) -> Self {
+        Self::spawn_with_progress(caches, on_result, |_| {}, |_| {})
     }
 
     pub fn spawn_with_progress(
+        caches: Arc<Caches>,
         on_result: impl Fn(Preview) + Send + 'static,
         on_progress: impl Fn(Progress) + Send + Sync + 'static,
         on_trace: impl Fn(TraceResult) + Send + 'static,
     ) -> Self {
         let (tx, rx) = channel::<Msg>();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let fs = Arc::new(CachedFs::new(Arc::new(RealFs)));
-        let meta = Arc::new(MetaCache::new(fs.clone()));
-        let (c, f, m) = (cancel.clone(), fs.clone(), meta.clone());
+        let meta = caches.meta.clone();
         std::thread::Builder::new()
             .name("preview".into())
-            .spawn(move || run(rx, c, f, m, on_result, on_progress, on_trace))
+            .spawn(move || run(rx, &caches, on_result, on_progress, on_trace))
             .expect("spawn preview thread");
-        Self { tx, cancel, fs, meta }
+        Self { tx, cancel: RefCell::default(), meta }
     }
 
     /// Queues a job; the job in progress stops at its next check.
     pub fn submit(&self, job: Job) {
-        self.cancel.store(true, Ordering::SeqCst);
-        let _ = self.tx.send(Msg::Job(Box::new(job)));
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel.replace(cancel.clone()).store(true, Ordering::Relaxed);
+        let _ = self.tx.send(Msg::Job(Box::new(job), cancel));
     }
 
     /// Traces `path` through the steps of the last preview (cheap: one file).
@@ -167,15 +195,27 @@ impl Worker {
 
     /// Stops the job in progress (e.g. a long metadata read) without a new one.
     pub fn cancel(&self) {
-        self.cancel.store(true, Ordering::SeqCst);
+        self.cancel.borrow().store(true, Ordering::Relaxed);
     }
 }
 
-type ScanKey = (Inputs, String);
+type ScanKey = (u64, Arc<Inputs>, String);
+
+/// Everything the prepared batch depends on.
+#[derive(PartialEq)]
+struct PrepKey {
+    /// The scan its files come from.
+    scan: u64,
+    /// The filter and the companions, as recipe text.
+    recipe: String,
+    /// What the filter's condition can refer to, when there is one.
+    when: Option<(HashMap<String, Value>, Vec<LookupDef>)>,
+    removed: Arc<HashSet<PathBuf>>,
+}
 
 /// The prepared batch (grouped, filtered) for one scan, filter and removal set.
 struct PrepCache {
-    key: Option<(u64, String, Arc<HashSet<PathBuf>>)>,
+    key: Option<PrepKey>,
     items: Arc<Vec<Item>>,
     not_matching: usize,
     when_dropped: usize,
@@ -221,21 +261,20 @@ struct ScanCache {
 
 fn run(
     rx: Receiver<Msg>,
-    cancel: Arc<AtomicBool>,
-    fs: Arc<CachedFs>,
-    meta: Arc<MetaCache>,
+    caches: &Caches,
     on_result: impl Fn(Preview),
     on_progress: impl Fn(Progress) + Sync,
     on_trace: impl Fn(TraceResult),
 ) {
+    let Caches { fs, meta, .. } = caches;
     let mut last_eval: Option<Last> = None;
     let mut cache = ScanCache { key: None, generation: 0, items: Arc::new(Vec::new()), hidden_skipped: 0, errors: 0 };
     let mut prep =
         PrepCache { key: None, items: Arc::new(Vec::new()), not_matching: 0, when_dropped: 0, discovered: 0 };
     let timing = std::env::var_os("EDICT_DEBUG_TIMING").is_some();
     while let Ok(msg) = rx.recv() {
-        let mut job = match msg {
-            Msg::Job(job) => *job,
+        let (mut job, mut cancel) = match msg {
+            Msg::Job(job, cancel) => (*job, cancel),
             Msg::Trace { generation, path } => {
                 if let Some(l) = last_eval.as_ref().filter(|l| l.generation == generation) {
                     let trace = trace_item(&l.items, &l.eval, &l.recipe, &l.batch, &path);
@@ -247,11 +286,10 @@ fn run(
         let started = std::time::Instant::now();
         while let Ok(newer) = rx.try_recv() {
             match newer {
-                Msg::Job(newer) => job = *newer,
+                Msg::Job(newer, flag) => (job, cancel) = (*newer, flag),
                 Msg::Trace { path, .. } => job.focus = Some(path),
             }
         }
-        cancel.store(false, Ordering::SeqCst);
         if let Some(k) = job.stop_after {
             let mut r = (*job.recipe).clone();
             for i in (k + 1)..r.steps.len() {
@@ -261,11 +299,9 @@ fn run(
         }
 
         let opts = scan_options(&job.inputs, &job.recipe);
-        let key = ((*job.inputs).clone(), format!("{opts:?}"));
-        if job.rescan || cache.key.as_ref() != Some(&key) {
-            if job.rescan {
-                fs.invalidate_all();
-            }
+        let key = (job.scan_epoch, job.inputs.clone(), format!("{opts:?}"));
+        caches.advance(job.scan_epoch);
+        if cache.key.as_ref() != Some(&key) {
             let Some(scanned) = scan_cancellable(&job.inputs.paths, &opts, &cancel) else { continue };
             cache = ScanCache {
                 key: Some(key),
@@ -277,7 +313,7 @@ fn run(
         }
 
         let params = param_values(&job.recipe, &job.params);
-        let (output, output_error) = match job.recipe.output_target(&params, None) {
+        let (output, mut error) = match job.recipe.output_target(&params, None) {
             Ok(o) => (o, None),
             Err(e) => (Default::default(), Some(e)),
         };
@@ -290,25 +326,26 @@ fn run(
             ..Default::default()
         };
         let generation = job.generation;
-        let last = std::sync::Mutex::new(std::time::Instant::now());
+        let last = Mutex::new(std::time::Instant::now());
         let progress = |done: usize, total: usize| {
             // At most ten updates a second reach the UI.
-            let mut l = last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut l = last.lock().unwrap_or_else(PoisonError::into_inner);
             if done == total || l.elapsed() >= std::time::Duration::from_millis(100) {
                 *l = std::time::Instant::now();
                 on_progress(Progress { generation, done, total });
             }
         };
-        let prep_key = (
-            cache.generation,
-            format!(
+        let prep_key = PrepKey {
+            scan: cache.generation,
+            recipe: format!(
                 "{}\n{}",
                 toml::to_string(&job.recipe.filter).unwrap_or_default(),
                 toml::to_string(&job.recipe.companions).unwrap_or_default()
             ),
-            job.removed.clone(),
-        );
-        let hit = prep.key.as_ref().is_some_and(|k| k.0 == prep_key.0 && k.1 == prep_key.1 && *k.2 == *prep_key.2);
+            when: job.recipe.filter.when.is_some().then(|| (batch.params.clone(), job.recipe.lookups.clone())),
+            removed: job.removed.clone(),
+        };
+        let hit = prep.key.as_ref() == Some(&prep_key);
         if hit {
             let fams = job.recipe.families(Phase::Evaluate);
             let readers = edict_engine::pipeline::needs_metadata(&prep.items);
@@ -324,15 +361,17 @@ fn run(
                 &cancel,
                 &progress,
             );
-            let Ok(Some(p)) = prepared else {
-                if prepared.is_err() {
-                    // An invalid filter blocks running (recipe check); show nothing filtered.
-                    prep.key = None;
+            let (key, p) = match prepared {
+                Ok(Some(p)) => (Some(prep_key), p),
+                Ok(None) => continue,
+                // Which files the recipe is for is not known.
+                Err(e) => {
+                    error = Some(e);
+                    (None, Prepared::default())
                 }
-                continue;
             };
             prep = PrepCache {
-                key: Some(prep_key),
+                key,
                 items: Arc::new(p.items),
                 not_matching: p.not_matching,
                 when_dropped: p.when.not_matching + p.when.missing,
@@ -340,10 +379,9 @@ fn run(
             };
         }
         let items = prep.items.clone();
-        let Some(eval) = edict_engine::pipeline::evaluate_cancellable(&items, &job.recipe, &batch, &cancel) else {
+        let Some(mut eval) = edict_engine::pipeline::evaluate_cancellable(&items, &job.recipe, &batch, &cancel) else {
             continue;
         };
-        let mut eval = eval;
         let used = edict_engine::pipeline::used_meta_tokens(&job.recipe);
         let coverage: Vec<(String, usize, usize)> = edict_engine::pipeline::coverage(&items, &batch, &used)
             .into_iter()
@@ -391,7 +429,7 @@ fn run(
             let problems = edict_engine::names::check_name(name, job.rules);
             c.target = if problems.is_empty() { Ok(dir.unwrap_or_default().join(name)) } else { Err(problems) };
         }
-        let Some((plan, adjusted)) = build_with_policy_cancellable(&*fs, &cands, job.policy, &cancel) else {
+        let Some((plan, adjusted)) = build_with_policy_cancellable(&**fs, &cands, job.policy, &cancel) else {
             continue;
         };
         if timing {
@@ -410,6 +448,7 @@ fn run(
             trace,
             stop_after: job.stop_after,
             generation: job.generation,
+            recipe: job.recipe,
             plan,
             excluded,
             manual,
@@ -425,7 +464,7 @@ fn run(
             roles,
             action,
             dest,
-            output_error,
+            error,
         });
     }
 }
@@ -442,6 +481,7 @@ mod tests {
     fn job(dir: &std::path::Path, recipe: &str, generation: u64) -> Job {
         Job {
             generation,
+            scan_epoch: 0,
             inputs: Arc::new(Inputs { paths: vec![dir.to_path_buf()], ..Default::default() }),
             recipe: Arc::new(recipe::parse(recipe).unwrap().recipe),
             params: HashMap::new(),
@@ -450,7 +490,6 @@ mod tests {
             excluded: Arc::new(HashSet::new()),
             manual: Arc::new(HashMap::new()),
             removed: Arc::new(HashSet::new()),
-            rescan: false,
             focus: None,
             stop_after: None,
         }
@@ -461,7 +500,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("a.txt"), "x").unwrap();
         let (tx, rx) = channel();
-        let w = Worker::spawn(move |p| {
+        let w = Worker::spawn(Caches::new(), move |p| {
             let _ = tx.send(p);
         });
         let r = "schema = 1\nname = \"x\"\n[[step]]\ntype = \"case\"\nmode = \"upper\"\n[[step]]\ntype = \"number\"\n";
@@ -487,6 +526,7 @@ mod tests {
         let (tx, rx) = channel();
         let (ttx, trx) = channel();
         let w = Worker::spawn_with_progress(
+            Caches::new(),
             move |p| {
                 let _ = tx.send(p);
             },
@@ -521,7 +561,7 @@ mod tests {
             std::fs::write(dir.path().join(n), "x").unwrap();
         }
         let (tx, rx) = channel();
-        let w = Worker::spawn(move |p| {
+        let w = Worker::spawn(Caches::new(), move |p| {
             let _ = tx.send(p);
         });
         let r = "schema = 1\nname = \"x\"\n[[step]]\ntype = \"replace\"\nfind = \"_\"\nreplace = \" \"\n";
@@ -545,6 +585,143 @@ mod tests {
         assert_eq!(p.plan.rows[0].status, RowStatus::Unchanged);
     }
 
+    fn names(p: &Preview) -> Vec<String> {
+        p.plan.rows.iter().map(|r| r.source.file_name().unwrap().to_string_lossy().into_owned()).collect()
+    }
+
+    /// The result for `generation`; earlier ones may come first or never.
+    fn result(rx: &Receiver<Preview>, generation: u64) -> Preview {
+        loop {
+            let p = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            if p.generation == generation {
+                return p;
+            }
+        }
+    }
+
+    #[test]
+    fn the_filter_follows_the_parameters_and_lookup_tables_it_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in ["a.txt", "b.txt"] {
+            std::fs::write(dir.path().join(n), "x").unwrap();
+        }
+        let (tx, rx) = channel();
+        let w = Worker::spawn(Caches::new(), move |p| {
+            let _ = tx.send(p);
+        });
+        let by_param =
+            "schema = 1\nname = \"x\"\n[[param]]\nid = \"who\"\ndefault = \"a\"\n[filter]\nwhen = \"stem == $who\"\n";
+        w.submit(job(dir.path(), by_param, 1));
+        assert_eq!(names(&result(&rx, 1)), ["a.txt"]);
+        w.submit(Job { params: HashMap::from([("who".into(), "b".into())]), ..job(dir.path(), by_param, 2) });
+        assert_eq!(names(&result(&rx, 2)), ["b.txt"]);
+        for (generation, name) in [(3, "a"), (4, "b")] {
+            let by_table = format!(
+                "schema = 1\nname = \"x\"\n[[lookup]]\nname = \"t\"\nentries = {{ {name} = \"yes\" }}\n[filter]\nwhen = \"stem|lookup('t') == 'yes'\"\n"
+            );
+            w.submit(job(dir.path(), &by_table, generation));
+            assert_eq!(names(&result(&rx, generation)), [format!("{name}.txt")]);
+        }
+    }
+
+    #[test]
+    fn a_filter_that_can_not_be_applied_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "x").unwrap();
+        let (tx, rx) = channel();
+        let w = Worker::spawn(Caches::new(), move |p| {
+            let _ = tx.send(p);
+        });
+        for (generation, when) in [(1, "modified >= '2024-7-1'"), (2, "modified >= $since")] {
+            let recipe = format!(
+                "schema = 1\nname = \"x\"\n[[param]]\nid = \"since\"\ndefault = \"2024-7-1\"\n[filter]\nwhen = \"{when}\"\n"
+            );
+            w.submit(job(dir.path(), &recipe, generation));
+            let p = result(&rx, generation);
+            assert!(p.error.unwrap().contains("unreadable date \"2024-7-1\""), "{when}");
+            assert!(p.plan.rows.is_empty());
+        }
+    }
+
+    const PLAIN: &str = "schema = 1\nname = \"x\"\n[[step]]\ntype = \"number\"\n";
+
+    #[test]
+    fn a_rescan_is_not_lost_when_a_newer_job_replaces_it() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..3000 {
+            std::fs::write(dir.path().join(format!("{i}.txt")), "").unwrap();
+        }
+        let (tx, rx) = channel();
+        let w = Worker::spawn(Caches::new(), move |p| {
+            let _ = tx.send(p);
+        });
+        w.submit(job(dir.path(), PLAIN, 1));
+        assert!(names(&result(&rx, 1)).contains(&"0.txt".to_owned()));
+        // Replaced before it starts, while it scans, and by many jobs.
+        let mut generation = 1;
+        for (round, (pause, edits)) in [(0, 1), (1, 1), (3, 1), (0, 40)].into_iter().enumerate() {
+            let epoch = round as u64 + 1;
+            let name = |r: usize| dir.path().join(if r == 0 { "0.txt".into() } else { format!("renamed {r}") });
+            std::fs::rename(name(round), name(round + 1)).unwrap();
+            for edit in 0..=edits {
+                generation += 1;
+                w.submit(Job { scan_epoch: epoch, ..job(dir.path(), PLAIN, generation) });
+                if edit == 0 {
+                    std::thread::sleep(Duration::from_millis(pause));
+                }
+            }
+            let listed = names(&result(&rx, generation));
+            assert!(listed.contains(&format!("renamed {}", round + 1)), "round {round}");
+            assert_eq!(listed.len(), 3000);
+        }
+    }
+
+    #[test]
+    fn a_cancelled_job_stays_cancelled_and_the_next_one_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a"), "").unwrap();
+        let (tx, rx) = channel();
+        let w = Worker::spawn(Caches::new(), move |p| {
+            let _ = tx.send(p.generation);
+        });
+        for generation in 0..200 {
+            w.submit(job(dir.path(), PLAIN, generation));
+            if generation % 2 == 0 {
+                w.cancel();
+            } else {
+                // The newest job is never mistaken for the cancelled one.
+                while rx.recv_timeout(Duration::from_secs(10)).unwrap() != generation {}
+            }
+        }
+    }
+
+    #[test]
+    fn workers_share_what_they_read_and_when_it_is_outdated() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a"), "x").unwrap();
+        let caches = Caches::new();
+        let spawn = || {
+            let (tx, rx) = channel();
+            let w = Worker::spawn(caches.clone(), move |p| {
+                let _ = tx.send(p);
+            });
+            (w, rx)
+        };
+        let ((main, main_rx), (trials, trials_rx)) = (spawn(), spawn());
+        let at = |scan_epoch, generation| Job { scan_epoch, ..job(dir.path(), PLAIN, generation) };
+        for (w, rx) in [(&main, &main_rx), (&trials, &trials_rx)] {
+            w.submit(at(0, 1));
+            assert_eq!(names(&result(rx, 1)), ["a"]);
+        }
+        std::fs::rename(dir.path().join("a"), dir.path().join("b")).unwrap();
+        main.submit(at(1, 2));
+        assert_eq!(names(&result(&main_rx, 2)), ["b"]);
+        trials.submit(at(1, 2));
+        let p = result(&trials_rx, 2);
+        assert_eq!(names(&p), ["b"]);
+        assert!(p.plan.is_clean(), "{:?}", p.plan.rows);
+    }
+
     /// Run with: cargo test --release -p edict-app -- --ignored warm_preview
     #[test]
     #[ignore = "performance check, needs a release build"]
@@ -554,7 +731,7 @@ mod tests {
             std::fs::write(dir.path().join(format!("{i:06}_track_name.flac")), "").unwrap();
         }
         let (tx, rx) = channel();
-        let w = Worker::spawn(move |p| {
+        let w = Worker::spawn(Caches::new(), move |p| {
             let _ = tx.send((p.generation, std::time::Instant::now()));
         });
         let r = "schema = 1\nname = \"x\"\n[[step]]\ntype = \"template\"\npattern = \"{n:auto} - {stem|replace('_', ' ')|title} ({modified:%Y})\"\n";
@@ -580,6 +757,7 @@ mod tests {
         let (tx, rx) = channel();
         let (ptx, prx) = channel();
         let w = Worker::spawn_with_progress(
+            Caches::new(),
             move |p| {
                 let _ = tx.send(p);
             },

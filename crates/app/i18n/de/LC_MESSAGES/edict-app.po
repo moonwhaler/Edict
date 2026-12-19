@@ -82,11 +82,6 @@ msgctxt "AppWindow"
 msgid "Undo"
 msgstr "Rückgängig"
 
-#: crates/app/ui/app.slint:604
-msgctxt "AppWindow"
-msgid "Close"
-msgstr "Schließen"
-
 #: crates/app/ui/app.slint:606
 msgctxt "AppWindow"
 msgid ""
@@ -310,6 +305,21 @@ msgctxt "AppWindow"
 msgid "Finish the rename"
 msgstr "Umbenennung abschließen"
 
+#: crates/app/ui/app.slint:814
+msgctxt "AppWindow"
+msgid "Close"
+msgstr "Schließen"
+
+#: crates/app/ui/app.slint:413
+msgctxt "AppWindow"
+msgid "Problems"
+msgstr "Probleme"
+
+#: crates/app/ui/app.slint:594
+msgctxt "AppWindow"
+msgid "Dismiss"
+msgstr "Ausblenden"
+
 #: crates/app/ui/components.slint:325
 msgctxt "Select"
 msgid "Search…"
@@ -324,6 +334,21 @@ msgstr "Keine Treffer"
 msgctxt "Splitter"
 msgid "Panel size"
 msgstr "Bereichsgröße"
+
+#: crates/app/ui/components.slint:342
+msgctxt "MoreSettings"
+msgid "Fewer settings"
+msgstr "Weniger Einstellungen"
+
+#: crates/app/ui/components.slint:342
+msgctxt "MoreSettings"
+msgid "More settings"
+msgstr "Mehr Einstellungen"
+
+#: crates/app/ui/components.slint:648
+msgctxt "SidePanel"
+msgid "Close"
+msgstr "Schließen"
 
 #: crates/app/ui/datepick.slint:26
 msgctxt "Dates"
@@ -638,11 +663,6 @@ msgctxt "DetailsPanel"
 msgid "File details"
 msgstr "Dateidetails"
 
-#: crates/app/ui/inspector.slint:40
-msgctxt "DetailsPanel"
-msgid "Close"
-msgstr "Schließen"
-
 #: crates/app/ui/inspector.slint:46
 msgctxt "DetailsPanel"
 msgid "Open"
@@ -905,6 +925,21 @@ msgctxt "PreviewPane"
 msgid "Recent folders"
 msgstr "Zuletzt verwendete Ordner"
 
+#: crates/app/ui/preview.slint:263
+msgctxt "PreviewPane"
+msgid "Clear the selection"
+msgstr "Auswahl aufheben"
+
+#: crates/app/ui/preview.slint:281
+msgctxt "PreviewPane"
+msgid "Dismiss"
+msgstr "Ausblenden"
+
+#: crates/app/ui/preview.slint:326
+msgctxt "PreviewPane"
+msgid "Files"
+msgstr "Dateien"
+
 #: crates/app/ui/problems.slint:69 crates/app/ui/problems.slint:71
 msgctxt "GroupCard"
 msgid "Show these files"
@@ -914,11 +949,6 @@ msgstr "Diese Dateien anzeigen"
 msgctxt "ProblemsPanel"
 msgid "Problems"
 msgstr "Probleme"
-
-#: crates/app/ui/problems.slint:109
-msgctxt "ProblemsPanel"
-msgid "Close"
-msgstr "Schließen"
 
 #: crates/app/ui/problems.slint:113
 msgctxt "ProblemsPanel"
@@ -1103,6 +1133,16 @@ msgctxt "ConditionEditor"
 msgid "folders only"
 msgstr "nur Ordner"
 
+#: crates/app/ui/recipe.slint:304
+msgctxt "ConditionEditor"
+msgid "Remove this condition"
+msgstr "Diese Bedingung entfernen"
+
+#: crates/app/ui/recipe.slint:318
+msgctxt "ConditionEditor"
+msgid "Which conditions must hold"
+msgstr "Welche Bedingungen gelten müssen"
+
 #: crates/app/ui/recipe.slint:453
 msgctxt "FieldEditor"
 msgid "No file: only the entries above"
@@ -1136,26 +1176,6 @@ msgstr ""
 "replace('a','b'), {{stem[0..8]}} die ersten 8 Zeichen. Ersatz, wenn der Wert "
 "fehlt: {{audio.artist ?? 'Unknown'}}. Text außerhalb von {{ }} bleibt wie "
 "eingegeben."
-
-#: crates/app/ui/recipe.slint:590
-msgctxt "SectionForm"
-msgid "Fewer settings"
-msgstr "Weniger Einstellungen"
-
-#: crates/app/ui/recipe.slint:590
-msgctxt "SectionForm"
-msgid "More settings"
-msgstr "Mehr Einstellungen"
-
-#: crates/app/ui/recipe.slint:657
-msgctxt "StepEditor"
-msgid "Fewer settings"
-msgstr "Weniger Einstellungen"
-
-#: crates/app/ui/recipe.slint:657 crates/app/ui/recipe.slint:663
-msgctxt "StepEditor"
-msgid "More settings"
-msgstr "Mehr Einstellungen"
 
 #: crates/app/ui/recipe.slint:726
 msgctxt "GroupHeader"
@@ -1276,86 +1296,6 @@ msgstr ""
 "Kein passender Schritt. Andere Wörter probieren oder „Eigener Name“ für "
 "alles andere."
 
-#: crates/app/ui/recipe.slint:1067
-msgctxt "RecipePanel"
-msgid "Number them"
-msgstr "Nummerieren"
-
-#: crates/app/ui/recipe.slint:1067
-msgctxt "RecipePanel"
-msgid "01 - holiday.jpg, 02 - beach.jpg, …"
-msgstr "01 - holiday.jpg, 02 - beach.jpg, …"
-
-#: crates/app/ui/recipe.slint:1068
-msgctxt "RecipePanel"
-msgid "Replace text"
-msgstr "Text ersetzen"
-
-#: crates/app/ui/recipe.slint:1068
-msgctxt "RecipePanel"
-msgid "Swap underscores for spaces, or any text"
-msgstr "Unterstriche durch Leerzeichen ersetzen – oder beliebigen Text"
-
-#: crates/app/ui/recipe.slint:1069
-msgctxt "RecipePanel"
-msgid "Fix capitalisation"
-msgstr "Groß-/Kleinschreibung korrigieren"
-
-#: crates/app/ui/recipe.slint:1069
-msgctxt "RecipePanel"
-msgid "The Dark Side Of The Moon.flac"
-msgstr "The Dark Side Of The Moon.flac"
-
-#: crates/app/ui/recipe.slint:1070
-msgctxt "RecipePanel"
-msgid "Date in front"
-msgstr "Datum voranstellen"
-
-#: crates/app/ui/recipe.slint:1070
-msgctxt "RecipePanel"
-msgid "2024-07-15 holiday.jpg"
-msgstr "2024-07-15 holiday.jpg"
-
-#: crates/app/ui/recipe.slint:1071
-msgctxt "RecipePanel"
-msgid "Sort photos into day folders"
-msgstr "Fotos in Tagesordner sortieren"
-
-#: crates/app/ui/recipe.slint:1071
-msgctxt "RecipePanel"
-msgid "2024/2024-07-15/IMG_0042.jpg · RAW and sidecars follow"
-msgstr "2024/2024-07-15/IMG_0042.jpg · RAW und Begleitdateien folgen"
-
-#: crates/app/ui/recipe.slint:1072
-msgctxt "RecipePanel"
-msgid "Organise music"
-msgstr "Musik ordnen"
-
-#: crates/app/ui/recipe.slint:1072
-msgctxt "RecipePanel"
-msgid "Artist/Album/03 Title.flac from the tags"
-msgstr "Interpret/Album/03 Titel.flac aus den Tags"
-
-#: crates/app/ui/recipe.slint:1073
-msgctxt "RecipePanel"
-msgid "Clean up names"
-msgstr "Namen aufräumen"
-
-#: crates/app/ui/recipe.slint:1073
-msgctxt "RecipePanel"
-msgid "Drop (1), [HD], underscores; plain ASCII"
-msgstr "Entfernt (1), [HD], Unterstriche; reines ASCII"
-
-#: crates/app/ui/recipe.slint:1074
-msgctxt "RecipePanel"
-msgid "Add a checksum"
-msgstr "Prüfsumme hinzufügen"
-
-#: crates/app/ui/recipe.slint:1074
-msgctxt "RecipePanel"
-msgid "holiday [3610a686].jpg"
-msgstr "holiday [3610a686].jpg"
-
 #: crates/app/ui/recipe.slint:1132
 msgctxt "RecipePanel"
 msgid "Open a recipe…"
@@ -1365,11 +1305,6 @@ msgstr "Rezept öffnen…"
 msgctxt "RecipePanel"
 msgid "New"
 msgstr "Neu"
-
-#: crates/app/ui/recipe.slint:1148
-msgctxt "RecipePanel"
-msgid "Duplicate to edit"
-msgstr "Zum Bearbeiten duplizieren"
 
 #: crates/app/ui/recipe.slint:1149
 msgctxt "RecipePanel"
@@ -1436,6 +1371,11 @@ msgstr "…oder nach Beispiel umbenennen"
 msgctxt "RecipePanel"
 msgid "Add step"
 msgstr "Schritt hinzufügen"
+
+#: crates/app/ui/recipe.slint:1010
+msgctxt "RecipePanel"
+msgid "Saved recipes"
+msgstr "Gespeicherte Rezepte"
 
 #: crates/app/ui/strings.slint:6
 msgctxt "Strings"
@@ -1965,7 +1905,79 @@ msgstr "Benennen, was behalten wird, etwa (?<title>.+)."
 #: crates/app/ui/strings.slint:135
 msgctxt "Strings"
 msgid "This step type is not known to this version."
-msgstr "Diese Art von Schritt kennt diese Version nicht."
+msgstr "Diese Version kennt diese Art von Schritt nicht."
+
+#: crates/app/ui/strings.slint:136
+msgctxt "Strings"
+msgid "This setting is not known to this version."
+msgstr "Diese Version kennt diese Einstellung nicht."
+
+#: crates/app/ui/strings.slint:136
+msgctxt "Strings"
+msgid "There is nothing to undo."
+msgstr "Es gibt nichts rückgängig zu machen."
+
+#: crates/app/ui/strings.slint:137
+msgctxt "Strings"
+msgid "The file has changed since."
+msgstr "Die Datei wurde inzwischen geändert."
+
+#: crates/app/ui/strings.slint:138
+msgctxt "Strings"
+msgid "The copy was changed since it was made. It was kept."
+msgstr "Die Kopie wurde nach dem Kopieren geändert. Sie wurde behalten."
+
+#: crates/app/ui/strings.slint:139
+msgctxt "Strings"
+msgid "The original is gone. The copy was kept."
+msgstr "Das Original ist nicht mehr da. Die Kopie wurde behalten."
+
+#: crates/app/ui/strings.slint:140
+msgctxt "Strings"
+msgid "The copy changed before the move was finished. The original was kept."
+msgstr "Die Kopie wurde geändert, bevor das Verschieben fertig war. Das Original wurde behalten."
+
+#: crates/app/ui/strings.slint:141
+msgctxt "Strings"
+msgid "The original changed while it was being moved. Both files were kept."
+msgstr "Das Original wurde während des Verschiebens geändert. Beide Dateien wurden behalten."
+
+#: crates/app/ui/strings.slint:796
+msgctxt "Strings"
+msgid "and {n} more item"
+msgid_plural "and {n} more items"
+msgstr[0] "und {n} weiteres Element"
+msgstr[1] "und {n} weitere Elemente"
+
+#: crates/app/ui/app.slint:811
+msgctxt "AppWindow"
+msgid "Not everything could be put back"
+msgstr "Nicht alles ließ sich zurücksetzen"
+
+#: crates/app/ui/app.slint:813
+msgctxt "AppWindow"
+msgid "These items stay as they are. Nothing has been overwritten."
+msgstr "Diese Elemente bleiben, wie sie sind. Nichts wurde überschrieben."
+
+#: crates/app/ui/strings.slint:787
+msgctxt "Strings"
+msgid "A saved file is damaged. It was kept as {}; the app uses what it could read of it."
+msgstr "Eine gespeicherte Datei ist beschädigt. Sie wurde als {} aufgehoben; die App nutzt, was davon lesbar war."
+
+#: crates/app/ui/strings.slint:808
+msgctxt "Strings"
+msgid "The recipe text has an error. Discard it and go back to the last recipe without one?"
+msgstr "Der Rezepttext enthält einen Fehler. Verwerfen und zum letzten fehlerfreien Rezept zurückkehren?"
+
+#: crates/app/ui/strings.slint:809
+msgctxt "Strings"
+msgid "The recipe text has an error. Nothing was saved."
+msgstr "Der Rezepttext enthält einen Fehler. Es wurde nichts gespeichert."
+
+#: crates/app/ui/strings.slint:790
+msgctxt "Strings"
+msgid "Settings and session can't be saved: {}"
+msgstr "Einstellungen und Sitzung lassen sich nicht speichern: {}"
 
 #: crates/app/ui/strings.slint:136
 msgctxt "Strings"
@@ -2011,6 +2023,21 @@ msgstr "Kein gültiges Datumsformat: {}"
 msgctxt "Strings"
 msgid "No value for “{}”."
 msgstr "Kein Wert für „{}“."
+
+#: crates/app/ui/strings.slint:145
+msgctxt "Strings"
+msgid "“{}” is not a date. Write it like 2024-07-31."
+msgstr "„{}“ ist kein Datum. Die Schreibweise ist 2024-07-31."
+
+#: crates/app/ui/strings.slint:146
+msgctxt "Strings"
+msgid "Counters can't be used here."
+msgstr "Zähler sind hier nicht möglich."
+
+#: crates/app/ui/strings.slint:147
+msgctxt "Strings"
+msgid "Parts taken from the name can't be used here."
+msgstr "Aus dem Namen genommene Teile sind hier nicht möglich."
 
 #: crates/app/ui/strings.slint:148
 msgctxt "Strings"
@@ -2075,7 +2102,7 @@ msgstr "Nicht mehr für Windows & Mac prüfen"
 #: crates/app/ui/strings.slint:169
 msgctxt "Strings"
 msgid "Use “Unknown” instead"
-msgstr "Stattdessen „Unbekannt“ verwenden"
+msgstr "Stattdessen „Unknown“ verwenden"
 
 #: crates/app/ui/strings.slint:170
 msgctxt "Strings"
@@ -2315,7 +2342,7 @@ msgstr "Befehl"
 #: crates/app/ui/strings.slint:250 crates/app/ui/strings.slint:645
 msgctxt "Strings"
 msgid "Step"
-msgstr "Schrittweite"
+msgstr "Schritt"
 
 #: crates/app/ui/strings.slint:251
 msgctxt "Strings"
@@ -2411,8 +2438,8 @@ msgstr ""
 
 #: crates/app/ui/strings.slint:278
 msgctxt "Strings"
-msgid "Sort into folders by [by], using [source]."
-msgstr "Sortiert in Ordner nach [by] und verwendet dafür [source]."
+msgid "Sort into folders by [source] [by]."
+msgstr "Sortiert in Ordner und verwendet dafür [source] [by]."
 
 #: crates/app/ui/strings.slint:279
 msgctxt "Strings"
@@ -3946,7 +3973,7 @@ msgstr "Kopien überprüfen"
 msgctxt "Strings"
 msgid "Lookup table “map” (from = to; …) — use {{stem|lookup('map')}}"
 msgstr ""
-"Nachschlagetabelle „map“ (von = nach; …) — Verwendung: {{stem|lookup('map')}}"
+"Ersetzungstabelle „map“ (von = nach; …) — Verwendung: {{stem|lookup('map')}}"
 
 #: crates/app/ui/strings.slint:673
 msgctxt "Strings"
@@ -4120,6 +4147,11 @@ msgctxt "Strings"
 msgid "Reading metadata {} / {}…"
 msgstr "Metadaten werden gelesen {} / {}…"
 
+#: crates/app/ui/strings.slint:733
+msgctxt "Strings"
+msgid "Reading was cancelled, so the list may not match the recipe. Any change starts it again."
+msgstr "Das Lesen wurde abgebrochen, die Liste passt daher vielleicht nicht zum Rezept. Jede Änderung startet es neu."
+
 #: crates/app/ui/strings.slint:732
 msgctxt "Strings"
 msgid "{n} companion file added"
@@ -4234,11 +4266,6 @@ msgctxt "Strings"
 msgid "Nothing was renamed: all changes were rolled back"
 msgstr "Nichts wurde umbenannt: Alle Änderungen wurden zurückgesetzt"
 
-#: crates/app/ui/strings.slint:786
-msgctxt "Strings"
-msgid "This recipe cannot run in this version"
-msgstr "Dieses Rezept kann in dieser Version nicht ausgeführt werden"
-
 #: crates/app/ui/strings.slint:787
 msgctxt "Strings"
 msgid "Untitled recipe"
@@ -4318,6 +4345,11 @@ msgstr "Duplizieren"
 msgctxt "FlowItem"
 msgid "Delete"
 msgstr "Löschen"
+
+#: crates/app/ui/workbench.slint:139
+msgctxt "FlowItem"
+msgid "Step actions"
+msgstr "Schrittaktionen"
 
 #: crates/app/ui/workbench.slint:213
 msgctxt "Inspector"
@@ -4476,37 +4508,32 @@ msgctxt "WorkbenchPage"
 msgid "Rename"
 msgstr "Umbenennen"
 
-#~ msgctxt "ConditionEditor"
-#~ msgid "Write a date as 2024-07-15, or with a time as 2024-07-15 14:30."
-#~ msgstr ""
-#~ "Schreibe ein Datum als 2024-07-15, mit Uhrzeit als 2024-07-15 14:30."
+#: crates/app/ui/workbench.slint:421
+msgctxt "WorkbenchPage"
+msgid "Previous example"
+msgstr "Vorheriges Beispiel"
 
-#~ msgctxt "Strings"
-#~ msgid "is on"
-#~ msgstr "ist am"
+#: crates/app/ui/workbench.slint:422
+msgctxt "WorkbenchPage"
+msgid "Next example"
+msgstr "Nächstes Beispiel"
 
-#~ msgctxt "Strings"
-#~ msgid "is not on"
-#~ msgstr "ist nicht am"
+#: crates/app/ui/workbench.slint:429
+msgctxt "WorkbenchPage"
+msgid "Pick examples from"
+msgstr "Beispiele nehmen aus"
 
-#~ msgctxt "Strings"
-#~ msgid "is on or before"
-#~ msgstr "ist am oder vor dem"
+#: crates/app/ui/workbench.slint:522
+msgctxt "WorkbenchPage"
+msgid "Unpin"
+msgstr "Lösen"
 
-#~ msgctxt "Strings"
-#~ msgid "is on or after"
-#~ msgstr "ist am oder nach dem"
+#: crates/app/ui/strings.slint:284
+msgctxt "Strings"
+msgid "System"
+msgstr "System"
 
-#~ msgctxt "AppWindow"
-#~ msgid "Density of lists and cards (Ctrl+Alt+↑/↓):"
-#~ msgstr "Dichte von Listen und Karten (Strg+Alt+↑/↓):"
-
-#~ msgctxt "AppWindow"
-#~ msgid "LANGUAGE"
-#~ msgstr "SPRACHE"
-
-#~ msgctxt "AppWindow"
-#~ msgid "Keep at least this many runs (older runs are also kept for 30 days):"
-#~ msgstr ""
-#~ "Mindestens so viele Durchläufe behalten (ältere bleiben außerdem 30 Tage "
-#~ "erhalten):"
+#: crates/app/ui/datepick.slint:37
+msgctxt "Dates"
+msgid "{} {}"
+msgstr "{} {}"

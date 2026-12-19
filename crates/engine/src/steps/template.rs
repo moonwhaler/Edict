@@ -2,7 +2,9 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use super::{CheckCtx, EvalCtx, FieldIssue, NameParts, Scope, Step, StepError, check_template, edit_scope, yes};
+use super::fields::{Field, FieldKind};
+use super::guided::compiled;
+use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Scope, Step, StepError, check_template, edit_scope, yes};
 use crate::template::Template;
 
 /// Builds a name from a template, e.g. `{artist} - {track:02} {title}`.
@@ -25,15 +27,15 @@ pub struct TemplateStep {
 }
 
 impl TemplateStep {
+    pub(super) const FIELDS: &[Field] =
+        &[Field::new("pattern", FieldKind::Template).required(), Field::choice("scope", Scope::CHOICES)];
+
     pub fn new(pattern: impl Into<String>, scope: Scope) -> Self {
         Self { pattern: pattern.into(), scope, enabled: true, when: None, group: None, compiled: OnceLock::new() }
     }
 
     fn template(&self) -> Result<&Template, StepError> {
-        self.compiled
-            .get_or_init(|| Template::parse(&self.pattern).map_err(|e| e.message))
-            .as_ref()
-            .map_err(|e| StepError::Other(e.clone()))
+        compiled(&self.compiled, || self.pattern.clone())
     }
 }
 
@@ -58,6 +60,14 @@ impl Step for TemplateStep {
             });
         }
         out
+    }
+
+    fn templates(&self) -> Vec<String> {
+        vec![self.pattern.clone()]
+    }
+
+    fn summary(&self, _label: Label<'_>) -> String {
+        self.pattern.clone()
     }
 }
 

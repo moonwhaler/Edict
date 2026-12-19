@@ -3,7 +3,7 @@ import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 import { Problems } from "problems.slint";
 import { Details } from "inspector.slint";
-import { Button, Chip, TextField, Tip } from "components.slint";
+import { Button, Chip, FocusRing, KeyList, MenuFrame, MenuRow, Pressable, TextField, Tip } from "components.slint";
 
 // status: 0 unchanged, 1 ok, 2 problem, 3 excluded
 export struct PreviewRow {
@@ -23,8 +23,38 @@ export struct PreviewRow {
     role: int,
 }
 
-// Changed, unchanged and excluded rows get a dot; a problem gets a filled
-// badge with "!", so it never depends on colour alone.
+// The files in the list, and how what it shows is narrowed and refreshed.
+export global Files {
+    in property <[PreviewRow]> rows;
+    // Files or folders were added (the rows follow with the preview).
+    in property <bool> has-items;
+    // Files can be dropped on the window.
+    in property <bool> drop-supported;
+    in property <bool> recursive;
+    in property <[string]> recent;
+    callback add-files();
+    callback add-folder();
+    callback paste-paths();
+    callback open-recent(int);
+    callback recursive-changed(bool);
+    callback clear();
+    callback toggle-exclude(int);
+
+    // 0 all, 1 changes, 2 problems, 3 unchanged
+    in property <int> filter;
+    in property <int> count-all;
+    in property <int> count-changes;
+    in property <int> count-problems;
+    in property <int> count-unchanged;
+    callback filter-changed(int);
+
+    // The preview is being worked out; progress: how far reading the files is.
+    in property <bool> busy;
+    in property <string> progress;
+    callback cancel-preview();
+    in property <string> note;
+}
+
 // New names typed by hand: double-click a new name in the list.
 export global Names {
     callback typed(int, string);
@@ -44,6 +74,12 @@ export global Selection {
     in property <int> count;
     in property <bool> all-out;
     callback act(string);
+    // A click on a row, with Shift and with Ctrl.
+    callback press(int, bool, bool);
+    callback select-all();
+    // Selects the file `by` rows further down (up when negative), or with
+    // true all files on the way too. The row it got to, -1 without files.
+    callback step(int, bool) -> int;
     // Open a row's file with its application, or (true) show it in its
     // folder. Row -1: the selected file.
     callback open(int, bool);
@@ -67,35 +103,20 @@ export global Goals {
     callback hint(string);
 }
 
-component MenuRow inherits Rectangle {
-    in property <string> text;
-    callback clicked;
-    height: 30px;
-    border-radius: 5px;
-    background: mrta.has-hover ? Theme.surface-2 : transparent;
-    accessible-role: button;
-    accessible-label: root.text;
-    accessible-action-default => { root.clicked(); }
-    Text { x: 10px; width: parent.width - 20px; text: root.text; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; overflow: elide; accessible-role: none; }
-    mrta := TouchArea { clicked => { root.clicked(); } }
-}
-
-component GoalTile inherits Rectangle {
+component GoalTile inherits Pressable {
     in property <GoalCard> goal;
+    label: Strings.goal-title(root.goal.id);
     width: Goals.tile-width;
     height: Goals.tile-height;
     border-radius: Theme.r-md;
     border-width: 1px;
-    border-color: gta.has-hover ? Theme.accent : Theme.border;
-    background: gta.has-hover ? Theme.accent-soft : Theme.bg;
-    accessible-role: button;
-    accessible-label: Strings.goal-title(root.goal.id);
-    accessible-action-default => { Goals.picked(root.goal.id); }
+    border-color: root.has-hover ? Theme.accent : Theme.border;
+    background: root.has-hover ? Theme.accent-soft : Theme.bg;
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 12px;
         spacing: 10px;
-        VerticalLayout { alignment: center; Image { width: 18px; height: 18px; source: Strings.step-icon(root.goal.kind); colorize: gta.has-hover ? Theme.accent : Theme.text-muted; } }
+        VerticalLayout { alignment: center; Image { width: 18px; height: 18px; source: Strings.step-icon(root.goal.kind); colorize: root.has-hover ? Theme.accent : Theme.text-muted; } }
         VerticalLayout {
             alignment: center;
             spacing: 2px;
@@ -103,9 +124,32 @@ component GoalTile inherits Rectangle {
             Text { text: Strings.goal-example(root.goal.id); font-family: Theme.mono; font-size: 11px; color: Theme.text-muted; overflow: elide; accessible-role: none; }
         }
     }
-    gta := TouchArea { mouse-cursor: pointer; clicked => { Goals.picked(root.goal.id); } }
 }
 
+// A small button at the end of a row, with its name as a hint. It shows
+// while the row is `hot` or it has the focus.
+component RowButton inherits Pressable {
+    in property <image> icon;
+    in property <string> glyph;
+    in property <bool> hot;
+    inset: true;
+    width: 22px;
+    border-radius: Theme.r-sm;
+    opacity: root.hot || root.has-focus ? 1 : 0;
+    animate opacity { duration: Theme.quick; }
+    changed has-hover => {
+        if root.has-hover {
+            Tip.show(root.label, root.absolute-position.x + root.width / 2, root.absolute-position.y);
+        } else {
+            Tip.hide(root.label);
+        }
+    }
+    if root.glyph == "": Image { width: 15px; height: 15px; source: root.icon; colorize: root.has-hover ? Theme.text : Theme.text-faint; }
+    if root.glyph != "": Text { text: root.glyph; font-size: Theme.fs-md; color: root.has-hover ? Theme.text : Theme.text-faint; accessible-role: none; }
+}
+
+// Changed, unchanged and excluded rows get a dot; a problem gets a filled
+// badge with "!", so it never depends on colour alone.
 component StatusDot inherits Rectangle {
     in property <int> status;
     width: 14px;
@@ -127,35 +171,21 @@ component StatusDot inherits Rectangle {
 }
 
 export component PreviewPane inherits Rectangle {
-    in property <[PreviewRow]> rows;
-    // A second press on the same row soon after the first is a double-click
-    // (the row itself is rebuilt when it gets selected, so it can't tell).
+    property <bool> empty: !Files.has-items;
     property <length> menu-x;
     property <length> menu-y;
     property <int> menu-row: -1;
+    property <bool> menu-by-key;
+    // Moves the selection and keeps it in view.
+    function step(by: int, extend: bool) {
+        files.take-keys();
+        root.menu-row = Selection.step(by, extend);
+        list.content-y = max(list.visible-height - (root.menu-row + 1) * Theme.row-h, min(-root.menu-row * Theme.row-h, list.content-y));
+    }
+    // A second press on the same row soon after the first is a double-click
+    // (a refreshed list can rebuild the row between the two, so it can't tell).
     property <int> pressed-row: -1;
     property <duration> pressed-at;
-    in property <int> filter;
-    in property <int> count-all;
-    in property <int> count-changes;
-    in property <int> count-problems;
-    in property <int> count-unchanged;
-    in property <bool> empty;
-    in property <bool> drop-supported;
-    in property <bool> busy;
-    in property <string> note;
-    in property <string> progress-text;
-    in property <[string]> recent;
-    callback cancel-preview();
-    callback open-recent(int);
-    callback filter-changed(int);
-    callback add-files();
-    callback add-folder();
-    callback paste-paths();
-    callback row-pressed(int, bool, bool);
-    callback toggle-exclude(int);
-    callback remove-selected();
-    callback select-all();
     background: Theme.bg;
     forward-focus: keys;
 
@@ -163,32 +193,42 @@ export component PreviewPane inherits Rectangle {
         x: min(root.menu-x, root.width - 230px);
         y: min(root.menu-y, root.height - 262px);
         width: 220px;
-        Rectangle {
-            background: Theme.surface;
-            border-radius: Theme.r-md;
-            border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 16px;
-            drop-shadow-color: Theme.shadow;
-            VerticalLayout {
-                padding: 4px;
-                MenuRow { text: Selection.all-out ? @tr("Put back") + "   X" : @tr("Leave out") + "   X"; clicked => { Selection.act(Selection.all-out ? "include" : "exclude"); } }
-                MenuRow { text: @tr("Only these"); clicked => { Selection.act("only"); } }
-                MenuRow { text: @tr("Take off the list") + "   Del"; clicked => { Selection.act("drop"); } }
-                MenuRow { text: @tr("Inspect"); clicked => { Selection.act("inspect"); } }
-                if Selection.count == 1: MenuRow { text: @tr("Type this name by hand (F2)"); clicked => { Names.editing = root.menu-row; } }
-                if Selection.count == 1: MenuRow { text: @tr("File details"); clicked => { Details.open = true; Details.opened(); } }
-                if Selection.count == 1: Rectangle { height: 9px; Rectangle { height: 1px; background: Theme.border; } }
-                if Selection.count == 1: MenuRow { text: @tr("Open") + "   Enter"; clicked => { Selection.open(root.menu-row, false); } }
-                if Selection.count == 1: MenuRow { text: @tr("Show in folder"); clicked => { Selection.open(root.menu-row, true); } }
-            }
+        MenuFrame {
+            by-key: root.menu-by-key;
+            opened => { first.focus(); }
+            first := MenuRow { text: Selection.all-out ? @tr("Put back") + "   X" : @tr("Leave out") + "   X"; clicked => { rowmenu.close(); Selection.act(Selection.all-out ? "include" : "exclude"); } }
+            MenuRow { text: @tr("Only these"); clicked => { rowmenu.close(); Selection.act("only"); } }
+            MenuRow { text: @tr("Take off the list") + "   Del"; clicked => { rowmenu.close(); Selection.act("drop"); } }
+            MenuRow { text: @tr("Inspect"); clicked => { rowmenu.close(); Selection.act("inspect"); } }
+            if Selection.count == 1: MenuRow { text: @tr("Type this name by hand (F2)"); clicked => { rowmenu.close(); Names.editing = root.menu-row; } }
+            if Selection.count == 1: MenuRow { text: @tr("File details"); clicked => { rowmenu.close(); Details.open = true; Details.opened(); } }
+            if Selection.count == 1: Rectangle { height: 9px; Rectangle { height: 1px; background: Theme.border; } }
+            if Selection.count == 1: MenuRow { text: @tr("Open") + "   Enter"; clicked => { rowmenu.close(); Selection.open(root.menu-row, false); } }
+            if Selection.count == 1: MenuRow { text: @tr("Show in folder"); clicked => { rowmenu.close(); Selection.open(root.menu-row, true); } }
         }
     }
     keys := FocusScope {
+        focus-on-tab-navigation: false;
         key-pressed(e) => {
-            if e.text == Key.Delete || e.text == Key.Backspace { root.remove-selected(); return accept; }
-            if e.modifiers.control && (e.text == "a" || e.text == "A") { root.select-all(); return accept; }
-            if e.modifiers.control && (e.text == "v" || e.text == "V") { root.paste-paths(); return accept; }
+            if !root.empty && !e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta {
+                if e.text == Key.UpArrow { root.step(-1, e.modifiers.shift); return accept; }
+                if e.text == Key.DownArrow { root.step(1, e.modifiers.shift); return accept; }
+                if e.text == Key.PageUp { root.step(-floor(list.visible-height / Theme.row-h), e.modifiers.shift); return accept; }
+                if e.text == Key.PageDown { root.step(floor(list.visible-height / Theme.row-h), e.modifiers.shift); return accept; }
+                if e.text == Key.Home { root.step(-Files.rows.length, e.modifiers.shift); return accept; }
+                if e.text == Key.End { root.step(Files.rows.length, e.modifiers.shift); return accept; }
+            }
+            if e.text == Key.Menu && Selection.count == 1 {
+                root.step(0, false);
+                root.menu-x = list.absolute-position.x - root.absolute-position.x + Theme.s4;
+                root.menu-y = list.absolute-position.y - root.absolute-position.y + list.content-y + (root.menu-row + 1) * Theme.row-h;
+                root.menu-by-key = true;
+                rowmenu.show();
+                return accept;
+            }
+            if e.text == Key.Delete || e.text == Key.Backspace { Selection.act("drop"); return accept; }
+            if e.modifiers.control && (e.text == "a" || e.text == "A") { Selection.select-all(); return accept; }
+            if e.modifiers.control && (e.text == "v" || e.text == "V") { Files.paste-paths(); return accept; }
             if e.text == Key.F2 { Names.edit-selected(); return accept; }
             if e.text == Key.Return && !e.modifiers.control && Selection.count == 1 { Selection.open(-1, e.modifiers.shift); return accept; }
             if (e.text == "x" || e.text == "X") && !e.modifiers.control && Selection.count > 0 {
@@ -198,388 +238,337 @@ export component PreviewPane inherits Rectangle {
             if e.text == Key.Escape && Selection.count > 0 { Selection.act("clear"); return accept; }
             reject
         }
-    }
 
-    VerticalLayout {
-        padding: Theme.s4;
-        padding-right: Theme.s2;
-        spacing: Theme.s3;
-        HorizontalLayout {
-            spacing: Theme.s2;
-            alignment: start;
-            Chip { text: @tr("All"); count: root.count-all; selected: root.filter == 0; clicked => { root.filter-changed(0); } }
-            Chip { text: @tr("Changes"); count: root.count-changes; tone: Theme.ok; selected: root.filter == 1; clicked => { root.filter-changed(1); } }
-            Chip { text: @tr("Problems"); count: root.count-problems; tone: Theme.danger; selected: root.filter == 2; clicked => { root.filter-changed(2); } }
-            Chip { text: @tr("Unchanged"); count: root.count-unchanged; selected: root.filter == 3; clicked => { root.filter-changed(3); } }
-            if root.count-problems > 0: Button { text: @tr("Fix…"); compact: true; variant: 1; clicked => { Problems.open = true; Problems.opened(); } }
-            Rectangle { horizontal-stretch: 1; }
-            if root.busy && root.progress-text == "": Text { text: @tr("Updating…"); color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
-            if root.progress-text != "": Text { text: root.progress-text; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
-            if root.progress-text != "": Button { text: @tr("Cancel"); compact: true; variant: 2; clicked => { root.cancel-preview(); } }
-        }
-        if root.note != "": Text { text: root.note; color: Theme.text-muted; font-size: Theme.fs-sm; }
-        // Several rows are selected: what can be done with them together.
-        if Selection.count > 1: Rectangle {
-            height: 40px;
-            border-radius: Theme.r-md;
-            background: Theme.accent-soft;
+        VerticalLayout {
+            padding: Theme.s4;
+            padding-right: Theme.s2;
+            spacing: Theme.s3;
             HorizontalLayout {
-                padding-left: Theme.s3;
-                padding-right: 6px;
                 spacing: Theme.s2;
-                Text { text: @tr("{} selected", Selection.count); color: Theme.text; font-weight: 600; vertical-alignment: center; }
-                VerticalLayout { alignment: center; Button { text: Selection.all-out ? @tr("Put back") : @tr("Leave out"); compact: true; variant: 1; clicked => { Selection.act(Selection.all-out ? "include" : "exclude"); } } }
-                VerticalLayout { alignment: center; Button { text: @tr("Only these"); compact: true; clicked => { Selection.act("only"); } } }
-                VerticalLayout { alignment: center; Button { text: @tr("Take off the list"); compact: true; clicked => { Selection.act("drop"); } } }
-                VerticalLayout { alignment: center; Button { text: @tr("Inspect"); compact: true; clicked => { Selection.act("inspect"); } } }
+                alignment: start;
+                Chip { text: @tr("All"); count: Files.count-all; selected: Files.filter == 0; clicked => { Files.filter-changed(0); } }
+                Chip { text: @tr("Changes"); count: Files.count-changes; tone: Theme.ok; selected: Files.filter == 1; clicked => { Files.filter-changed(1); } }
+                Chip { text: @tr("Problems"); count: Files.count-problems; tone: Theme.danger; selected: Files.filter == 2; clicked => { Files.filter-changed(2); } }
+                Chip { text: @tr("Unchanged"); count: Files.count-unchanged; selected: Files.filter == 3; clicked => { Files.filter-changed(3); } }
+                if Files.count-problems > 0: Button { text: @tr("Fix…"); compact: true; variant: 1; clicked => { Problems.open = true; Problems.opened(); } }
                 Rectangle { horizontal-stretch: 1; }
-                VerticalLayout { alignment: center; Button { icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { Selection.act("clear"); } } }
+                if Files.busy && Files.progress == "": Text { text: @tr("Updating…"); color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+                if Files.progress != "": Text { text: Files.progress; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+                if Files.progress != "": Button { text: @tr("Cancel"); compact: true; variant: 2; clicked => { Files.cancel-preview(); } }
             }
-        }
-        // Patterns spotted in the names, each with a one-click remedy.
-        if !root.empty && Goals.hints.length > 0 && Goals.fitting.length == 0: Rectangle {
-            height: 40px;
-            border-radius: Theme.r-md;
-            background: Theme.surface-2;
-            HorizontalLayout {
-                padding-left: Theme.s3;
-                padding-right: 6px;
-                spacing: Theme.s2;
-                Text { text: @tr("Spotted:"); color: Theme.text-muted; font-size: Theme.fs; vertical-alignment: center; }
-                for h in Goals.hints: VerticalLayout {
-                    alignment: center;
-                    Button { text: Strings.hint-label(h.id, h.count); compact: true; clicked => { Goals.hint(h.id); } }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                VerticalLayout { alignment: center; Button { icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { Goals.dismissed(); } } }
-            }
-        }
-        // The list is narrowed to one problem group's files.
-        if Problems.showing != "": Rectangle {
-            height: 36px;
-            border-radius: Theme.r-md;
-            background: Theme.danger-soft;
-            HorizontalLayout {
-                padding-left: Theme.s3;
-                padding-right: 6px;
-                spacing: Theme.s2;
-                Text { text: @tr("Showing only: {}", Problems.showing); color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                VerticalLayout { alignment: center; Button { text: @tr("Fix…"); compact: true; variant: 1; clicked => { Problems.open = true; Problems.opened(); } } }
-                VerticalLayout { alignment: center; Button { text: @tr("Show all"); compact: true; clicked => { Problems.show-all(); } } }
-            }
-        }
-        // Files are in, the recipe is still empty: offer what fits them.
-        if !root.empty && Goals.fitting.length > 0: Rectangle {
-            height: 40px;
-            border-radius: Theme.r-md;
-            background: Theme.accent-soft;
-            HorizontalLayout {
-                padding-left: Theme.s3;
-                padding-right: 6px;
-                spacing: Theme.s2;
-                Text { text: Goals.fitting-title; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; overflow: elide; }
-                for g in Goals.fitting: VerticalLayout {
-                    alignment: center;
-                    Button { text: Strings.goal-title(g.id); compact: true; clicked => { Goals.picked(g.id); } }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                VerticalLayout { alignment: center; Button { icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { Goals.dismissed(); } } }
-            }
-        }
-        table := Rectangle {
-            vertical-stretch: 1;
-            background: Theme.surface;
-            border-radius: Theme.r-md;
-            border-width: 1px;
-            border-color: Theme.border;
-            clip: true;
-            VerticalLayout {
-                Rectangle {
-                    height: 32px;
-                    background: Theme.surface-2;
-                    HorizontalLayout {
-                        padding-left: 30px;
-                        padding-right: Theme.s3;
-                        spacing: Theme.s3;
-                        Text { text: @tr("Current name"); width: 42%; color: Theme.text-muted; font-size: Theme.fs-sm; font-weight: 600; vertical-alignment: center; }
-                        Text { text: ""; width: 14px; }
-                        Text { text: @tr("New name"); color: Theme.text-muted; font-size: Theme.fs-sm; font-weight: 600; vertical-alignment: center; }
-                    }
-                }
-                ListView {
-                    for row[i] in root.rows: line := Rectangle {
-                        // The pointer is on the row or on one of its small
-                        // buttons (each button reports its own hover here, or
-                        // moving onto one would hide the others).
-                        property <bool> on-edit;
-                        property <bool> on-fix;
-                        property <bool> on-details;
-                        property <bool> on-exclude;
-                        property <bool> on-reset;
-                        property <bool> hot: rta.has-hover || self.on-edit || self.on-fix || self.on-details || self.on-exclude || self.on-reset;
-                        height: Theme.row-h;
-                        background: row.selected ? Theme.accent-soft : self.hot ? Theme.surface-2 : transparent;
-                        // A faint line between rows helps the eye along wider rows.
-                        if Theme.density > 0: Rectangle {
-                            y: parent.height - 1px;
-                            height: 1px;
-                            x: Theme.s3;
-                            width: parent.width - 2 * Theme.s3;
-                            background: Theme.border.with-alpha(0.6);
-                        }
-                        // Below the row's content so the exclude button on top gets its clicks.
-                        rta := TouchArea {
-                            pointer-event(e) => {
-                                if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
-                                    // A right-click on an unselected row selects it first.
-                                    if !row.selected { root.row-pressed(i, false, false); }
-                                    root.menu-x = self.absolute-position.x - root.absolute-position.x + self.mouse-x;
-                                    root.menu-y = self.absolute-position.y - root.absolute-position.y + self.mouse-y;
-                                    root.menu-row = i;
-                                    rowmenu.show();
-                                }
-                                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                                    if root.pressed-row == i && animation-tick() - root.pressed-at < 450ms && row.status != 3 && row.role != 2 && !e.modifiers.shift && !e.modifiers.control {
-                                        root.pressed-row = -1;
-                                        Names.inspect(i);
-                                        return;
-                                    }
-                                    root.pressed-row = i;
-                                    root.pressed-at = animation-tick();
-                                    if Names.editing != i { Names.editing = -1; }
-                                    keys.focus();
-                                    root.row-pressed(i, e.modifiers.shift, e.modifiers.control || e.modifiers.meta);
-                                }
-                            }
-                        }
-                        HorizontalLayout {
-                            padding-left: Theme.s3;
-                            padding-right: Theme.s3;
-                            spacing: Theme.s3;
-                            VerticalLayout { alignment: center; StatusDot { status: row.status; } }
-                            HorizontalLayout {
-                                width: 42%;
-                                spacing: 6px;
-                                if row.role == 2: Text { text: "↳"; color: Theme.text-faint; font-size: Theme.fs; vertical-alignment: center; }
-                                if row.folder != "" && row.role != 2: Text { text: row.folder + "/"; font-family: Theme.mono; color: Theme.text-faint; font-size: Theme.fs; vertical-alignment: center; overflow: elide; max-width: min(160px, root.width * 0.18); }
-                                Text {
-                                    text: row.original;
-                                    font-family: Theme.mono;
-                                    color: row.status == 3 || row.role == 2 ? Theme.text-faint : Theme.text;
-                                    font-size: Theme.fs;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                    horizontal-stretch: 1;
-                                }
-                            }
-                            Text { text: row.status == 1 ? "→" : ""; width: 14px; color: Theme.text-faint; vertical-alignment: center; }
-                            if Names.editing == i: VerticalLayout {
-                                horizontal-stretch: 1;
-                                alignment: center;
-                                TextField {
-                                    mono: true;
-                                    inline: true;
-                                    text: row.target-name != "" ? row.target-name : row.original;
-                                    accessible-label: @tr("New name, typed by hand");
-                                    init => { self.focus(); self.select-all(); }
-                                    accepted(t) => { Names.editing = -1; Names.typed(i, t); }
-                                    cancelled => { Names.editing = -1; }
-                                }
-                            }
-                            if Names.editing != i: Text {
-                                horizontal-stretch: 1;
-                                text: row.status == 2
-                                    ? Strings.problem(row.problem, row.problem-arg) + (row.problem-count > 1 ? "  (+" + (row.problem-count - 1) + ")" : "")
-                                    : row.status == 3 ? @tr("excluded")
-                                    : row.status == 0 ? @tr("unchanged") : row.target;
-                                color: row.status == 2 ? Theme.danger : row.status == 1 ? (row.adjusted ? Theme.warning : Theme.text) : Theme.text-faint;
-                                font-size: Theme.fs;
-                                font-family: row.status == 1 ? Theme.mono : Theme.sans;
-                                font-weight: row.status == 1 ? 500 : 400;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            if row.manual && Names.editing != i: Rectangle {
-                                width: mark.preferred-width + 10px;
-                                VerticalLayout {
-                                    alignment: center;
-                                    Rectangle {
-                                        height: 18px;
-                                        border-radius: 9px;
-                                        background: Theme.surface-3;
-                                        mark := Text { text: @tr("by hand"); font-size: 11px; color: Theme.text-muted; }
-                                    }
-                                }
-                            }
-                            if row.manual && Names.editing != i: Rectangle {
-                                width: 22px;
-                                accessible-role: button;
-                                accessible-label: @tr("Use the recipe's name again");
-                                accessible-action-default => { Names.reset(i); }
-                                Image { width: 15px; height: 15px; source: @image-url("icons/rotate-ccw.svg"); colorize: mta.has-hover ? Theme.text : Theme.text-faint; }
-                                mta := TouchArea {
-                                    mouse-cursor: pointer;
-                                    changed has-hover => {
-                                        line.on-reset = self.has-hover;
-                                        if self.has-hover {
-                                            Tip.show(@tr("Use the recipe's name again"), self.absolute-position.x + self.width / 2, self.absolute-position.y);
-                                        } else {
-                                            Tip.hide(@tr("Use the recipe's name again"));
-                                        }
-                                    }
-                                    clicked => { Names.reset(i); }
-                                }
-                            }
-                            if row.status != 3 && row.role != 2 && Names.editing != i: Rectangle {
-                                width: 22px;
-                                opacity: line.hot ? 1 : 0;
-                                animate opacity { duration: Theme.quick; }
-                                accessible-role: button;
-                                accessible-label: @tr("Type this name by hand (F2)");
-                                accessible-action-default => { Names.editing = i; }
-                                Image { width: 15px; height: 15px; source: @image-url("icons/pencil.svg"); colorize: eta.has-hover ? Theme.text : Theme.text-faint; }
-                                eta := TouchArea {
-                                    mouse-cursor: pointer;
-                                    changed has-hover => {
-                                        line.on-edit = self.has-hover;
-                                        if self.has-hover {
-                                            Tip.show(@tr("Type this name by hand (F2)"), self.absolute-position.x + self.width / 2, self.absolute-position.y);
-                                        } else {
-                                            Tip.hide(@tr("Type this name by hand (F2)"));
-                                        }
-                                    }
-                                    clicked => { Names.editing = i; }
-                                }
-                            }
-                            if row.status == 2 && Names.editing != i: VerticalLayout {
-                                alignment: center;
-                                opacity: line.hot ? 1 : 0;
-                                animate opacity { duration: Theme.quick; }
-                                fxb := Button {
-                                    text: @tr("Fix");
-                                    compact: true;
-                                    changed has-hover => {
-                                        line.on-fix = self.has-hover;
-                                        if self.has-hover {
-                                            Tip.show(@tr("Show the fixes for this problem"), self.absolute-position.x + self.width / 2, self.absolute-position.y);
-                                        } else {
-                                            Tip.hide(@tr("Show the fixes for this problem"));
-                                        }
-                                    }
-                                    clicked => { Problems.open = true; Problems.opened(); }
-                                }
-                            }
-                            Rectangle {
-                                width: 22px;
-                                opacity: line.hot ? 1 : 0;
-                                animate opacity { duration: Theme.quick; }
-                                accessible-role: button;
-                                accessible-label: @tr("File details");
-                                accessible-action-default => { root.row-pressed(i, false, false); Details.open = true; Details.opened(); }
-                                Text { text: "ⓘ"; font-size: Theme.fs-md; color: dta.has-hover ? Theme.text : Theme.text-faint; }
-                                dta := TouchArea {
-                                    mouse-cursor: pointer;
-                                    changed has-hover => {
-                                        line.on-details = self.has-hover;
-                                        if self.has-hover {
-                                            Tip.show(@tr("File details"), self.absolute-position.x + self.width / 2, self.absolute-position.y);
-                                        } else {
-                                            Tip.hide(@tr("File details"));
-                                        }
-                                    }
-                                    clicked => { root.row-pressed(i, false, false); Details.open = true; Details.opened(); }
-                                }
-                            }
-                            Rectangle {
-                                width: 22px;
-                                opacity: line.hot || row.status == 3 ? 1 : 0;
-                                animate opacity { duration: Theme.quick; }
-                                Image {
-                                    width: 15px;
-                                    height: 15px;
-                                    source: row.status == 3 ? @image-url("icons/rotate-ccw.svg") : @image-url("icons/ban.svg");
-                                    colorize: xta.has-hover ? Theme.text : Theme.text-faint;
-                                }
-                                xta := TouchArea {
-                                    mouse-cursor: pointer;
-                                    changed has-hover => {
-                                        line.on-exclude = self.has-hover;
-                                        if self.has-hover {
-                                            Tip.show(row.status == 3 ? @tr("Put this file back") : @tr("Leave this file out"), self.absolute-position.x + self.width / 2, self.absolute-position.y);
-                                        } else {
-                                            Tip.hide(row.status == 3 ? @tr("Put this file back") : @tr("Leave this file out"));
-                                        }
-                                    }
-                                    clicked => { root.toggle-exclude(i); }
-                                }
-                            }
-                        }
-                    }
+            if Files.note != "": Text { text: Files.note; color: Theme.text-muted; font-size: Theme.fs-sm; }
+            // Several rows are selected: what can be done with them together.
+            if Selection.count > 1: Rectangle {
+                height: 40px;
+                border-radius: Theme.r-md;
+                background: Theme.accent-soft;
+                HorizontalLayout {
+                    padding-left: Theme.s3;
+                    padding-right: 6px;
+                    spacing: Theme.s2;
+                    Text { text: @tr("{} selected", Selection.count); color: Theme.text; font-weight: 600; vertical-alignment: center; }
+                    VerticalLayout { alignment: center; Button { text: Selection.all-out ? @tr("Put back") : @tr("Leave out"); compact: true; variant: 1; clicked => { Selection.act(Selection.all-out ? "include" : "exclude"); } } }
+                    VerticalLayout { alignment: center; Button { text: @tr("Only these"); compact: true; clicked => { Selection.act("only"); } } }
+                    VerticalLayout { alignment: center; Button { text: @tr("Take off the list"); compact: true; clicked => { files.focus(); Selection.act("drop"); } } }
+                    VerticalLayout { alignment: center; Button { text: @tr("Inspect"); compact: true; clicked => { Selection.act("inspect"); } } }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; Button { label: @tr("Clear the selection"); icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { files.focus(); Selection.act("clear"); } } }
                 }
             }
-            if root.empty: start := Rectangle {
-                background: Theme.surface;
-                property <bool> all-goals;
-                // As many goal tiles as fit between the intro and the recent
-                // folders; the rest is behind "Show all", and then this scrolls.
-                property <length> room: self.height - intro.preferred-height - goals-title.height - recents.preferred-height - 2 * Theme.s4 - 2 * content.spacing - goals.spacing;
-                property <int> cols: max(1, floor((self.width - 2 * Theme.s4 + goals.spacing) / (Goals.tile-width + goals.spacing)));
-                property <int> fitting-rows: max(0, floor(self.room / (Goals.tile-height + goals.spacing)));
-                property <int> shown: self.all-goals ? Goals.cards.length : min(Goals.cards.length, self.cols * self.fitting-rows);
-                ScrollView {
-                    content-width: self.width;
-                    content-height: max(self.height, content.preferred-height);
-                    content := VerticalLayout {
-                        width: start.width;
-                        height: max(start.height, self.preferred-height);
+            // Patterns spotted in the names, each with a one-click remedy.
+            if !root.empty && Goals.hints.length > 0 && Goals.fitting.length == 0: Rectangle {
+                height: 40px;
+                border-radius: Theme.r-md;
+                background: Theme.surface-2;
+                HorizontalLayout {
+                    padding-left: Theme.s3;
+                    padding-right: 6px;
+                    spacing: Theme.s2;
+                    Text { text: @tr("Spotted:"); color: Theme.text-muted; font-size: Theme.fs; vertical-alignment: center; }
+                    for h in Goals.hints: VerticalLayout {
                         alignment: center;
-                        padding: Theme.s4;
-                        spacing: Theme.s4;
-                        intro := VerticalLayout {
-                            spacing: Theme.s4;
-                            Text {
-                                text: root.drop-supported ? @tr("Drop files or folders here") : @tr("Add the files you want to rename");
-                                font-size: Theme.fs-xl;
-                                font-weight: 600;
-                                color: Theme.text;
-                                horizontal-alignment: center;
-                            }
-                            Text {
-                                text: @tr("Nothing changes on disk until you press Rename — and every rename can be undone.");
-                                color: Theme.text-muted;
-                                font-size: Theme.fs-md;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
-                            }
+                        Button { text: Strings.hint-label(h.id, h.count); compact: true; clicked => { keys.focus(); Goals.hint(h.id); } }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; Button { label: @tr("Dismiss"); icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { keys.focus(); Goals.dismissed(); } } }
+                }
+            }
+            // The list is narrowed to one problem group's files.
+            if Problems.showing != "": Rectangle {
+                height: 36px;
+                border-radius: Theme.r-md;
+                background: Theme.danger-soft;
+                HorizontalLayout {
+                    padding-left: Theme.s3;
+                    padding-right: 6px;
+                    spacing: Theme.s2;
+                    Text { text: @tr("Showing only: {}", Problems.showing); color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; Button { text: @tr("Fix…"); compact: true; variant: 1; clicked => { Problems.open = true; Problems.opened(); } } }
+                    VerticalLayout { alignment: center; Button { text: @tr("Show all"); compact: true; clicked => { keys.focus(); Problems.show-all(); } } }
+                }
+            }
+            // Files are in, the recipe is still empty: offer what fits them.
+            if !root.empty && Goals.fitting.length > 0: Rectangle {
+                height: 40px;
+                border-radius: Theme.r-md;
+                background: Theme.accent-soft;
+                HorizontalLayout {
+                    padding-left: Theme.s3;
+                    padding-right: 6px;
+                    spacing: Theme.s2;
+                    Text { text: Goals.fitting-title; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; overflow: elide; }
+                    for g in Goals.fitting: VerticalLayout {
+                        alignment: center;
+                        Button { text: Strings.goal-title(g.id); compact: true; clicked => { keys.focus(); Goals.picked(g.id); } }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; Button { label: @tr("Dismiss"); icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { keys.focus(); Goals.dismissed(); } } }
+                }
+            }
+            table := Rectangle {
+                vertical-stretch: 1;
+                background: Theme.surface;
+                border-radius: Theme.r-md;
+                border-width: 1px;
+                border-color: Theme.border;
+                clip: true;
+                files := KeyList {
+                    enabled: !root.empty;
+                    accessible-role: AccessibleRole.list;
+                    accessible-label: @tr("Files");
+                    VerticalLayout {
+                        Rectangle {
+                            height: 32px;
+                            background: Theme.surface-2;
                             HorizontalLayout {
-                                alignment: center;
-                                spacing: Theme.s2;
-                                Button { text: @tr("Add files…"); icon: @image-url("icons/file-plus.svg"); variant: 1; clicked => { root.add-files(); } }
-                                Button { text: @tr("Add folder…"); icon: @image-url("icons/folder-plus.svg"); clicked => { root.add-folder(); } }
-                                Button { text: @tr("Paste paths"); variant: 2; clicked => { root.paste-paths(); } }
+                                padding-left: 30px;
+                                padding-right: Theme.s3;
+                                spacing: Theme.s3;
+                                Text { text: @tr("Current name"); width: 42%; color: Theme.text-muted; font-size: Theme.fs-sm; font-weight: 600; vertical-alignment: center; }
+                                Text { text: ""; width: 14px; }
+                                Text { text: @tr("New name"); color: Theme.text-muted; font-size: Theme.fs-sm; font-weight: 600; vertical-alignment: center; }
                             }
                         }
-                        goals := VerticalLayout {
-                            spacing: Theme.s2;
-                            goals-title := HorizontalLayout {
-                                height: 28px;
-                                alignment: center;
-                                spacing: Theme.s2;
-                                Text { text: @tr("Or pick what you want to do, then add files:"); color: Theme.text-muted; font-size: Theme.fs; vertical-alignment: center; }
-                                if start.shown < Goals.cards.length: Button { text: @tr("Show all"); compact: true; variant: 2; clicked => { start.all-goals = true; } }
-                            }
-                            for row in ceil(start.shown / start.cols): HorizontalLayout {
-                                alignment: center;
-                                spacing: goals.spacing;
-                                for col in min(start.cols, start.shown - row * start.cols): GoalTile { goal: Goals.cards[row * start.cols + col]; }
+                        list := ListView {
+                            accessible-role: none;
+                            for row[i] in Files.rows: line := Rectangle {
+                                // Tab goes on from the list to the buttons of its one selected row.
+                                property <bool> in-reach: row.selected && Selection.count == 1;
+                                height: Theme.row-h;
+                                accessible-role: list-item;
+                                accessible-label: row.original;
+                                accessible-item-selected: row.selected;
+                                background: row.selected ? Theme.accent-soft : rta.has-hover ? Theme.surface-2 : transparent;
+                                // A faint line between rows helps the eye along wider rows.
+                                if Theme.density > 0: Rectangle {
+                                    y: parent.height - 1px;
+                                    height: 1px;
+                                    x: Theme.s3;
+                                    width: parent.width - 2 * Theme.s3;
+                                    background: Theme.border.with-alpha(0.6);
+                                }
+                                // Around the row's content, so the pointer on one of the
+                                // small buttons is still on the row.
+                                rta := TouchArea {
+                                    pointer-event(e) => {
+                                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                                            // A right-click on an unselected row selects it first.
+                                            if !row.selected { Selection.press(i, false, false); }
+                                            root.menu-x = self.absolute-position.x - root.absolute-position.x + self.mouse-x;
+                                            root.menu-y = self.absolute-position.y - root.absolute-position.y + self.mouse-y;
+                                            root.menu-row = i;
+                                            root.menu-by-key = false;
+                                            rowmenu.show();
+                                        }
+                                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                            if root.pressed-row == i && animation-tick() - root.pressed-at < 450ms && row.status != 3 && row.role != 2 && !e.modifiers.shift && !e.modifiers.control {
+                                                root.pressed-row = -1;
+                                                Names.inspect(i);
+                                                return;
+                                            }
+                                            root.pressed-row = i;
+                                            root.pressed-at = animation-tick();
+                                            if Names.editing != i { Names.editing = -1; }
+                                            files.focus();
+                                            Selection.press(i, e.modifiers.shift, e.modifiers.control || e.modifiers.meta);
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: Theme.s3;
+                                        padding-right: Theme.s3;
+                                        spacing: Theme.s3;
+                                        VerticalLayout { alignment: center; StatusDot { status: row.status; } }
+                                        HorizontalLayout {
+                                            width: 42%;
+                                            spacing: 6px;
+                                            if row.role == 2: Text { text: "↳"; color: Theme.text-faint; font-size: Theme.fs; vertical-alignment: center; }
+                                            if row.folder != "" && row.role != 2: Text { text: row.folder + "/"; font-family: Theme.mono; color: Theme.text-faint; font-size: Theme.fs; vertical-alignment: center; overflow: elide; max-width: min(160px, root.width * 0.18); }
+                                            Text {
+                                                text: row.original;
+                                                font-family: Theme.mono;
+                                                color: row.status == 3 || row.role == 2 ? Theme.text-faint : Theme.text;
+                                                font-size: Theme.fs;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                                horizontal-stretch: 1;
+                                            }
+                                        }
+                                        Text { text: row.status == 1 ? "→" : ""; width: 14px; color: Theme.text-faint; vertical-alignment: center; }
+                                        if Names.editing == i: VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            alignment: center;
+                                            TextField {
+                                                mono: true;
+                                                inline: true;
+                                                text: row.target-name != "" ? row.target-name : row.original;
+                                                accessible-label: @tr("New name, typed by hand");
+                                                init => { self.focus(); self.select-all(); }
+                                                accepted(t) => { files.focus(); Names.editing = -1; Names.typed(i, t); }
+                                                cancelled => { files.focus(); Names.editing = -1; return accept; }
+                                            }
+                                        }
+                                        if Names.editing != i: Text {
+                                            horizontal-stretch: 1;
+                                            text: row.status == 2
+                                                ? Strings.problem(row.problem, row.problem-arg) + (row.problem-count > 1 ? "  (+" + (row.problem-count - 1) + ")" : "")
+                                                : row.status == 3 ? @tr("excluded")
+                                                : row.status == 0 ? @tr("unchanged") : row.target;
+                                            color: row.status == 2 ? Theme.danger : row.status == 1 ? (row.adjusted ? Theme.warning : Theme.text) : Theme.text-faint;
+                                            font-size: Theme.fs;
+                                            font-family: row.status == 1 ? Theme.mono : Theme.sans;
+                                            font-weight: row.status == 1 ? 500 : 400;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        if row.manual && Names.editing != i: Rectangle {
+                                            width: mark.preferred-width + 10px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Rectangle {
+                                                    height: 18px;
+                                                    border-radius: 9px;
+                                                    background: Theme.surface-3;
+                                                    mark := Text { text: @tr("by hand"); font-size: 11px; color: Theme.text-muted; }
+                                                }
+                                            }
+                                        }
+                                        if row.manual && Names.editing != i: RowButton {
+                                            label: @tr("Use the recipe's name again");
+                                            icon: @image-url("icons/rotate-ccw.svg");
+                                            tab-stop: line.in-reach;
+                                            hot: true;
+                                            clicked => { files.focus(); Names.reset(i); }
+                                        }
+                                        if row.status != 3 && row.role != 2 && Names.editing != i: RowButton {
+                                            label: @tr("Type this name by hand (F2)");
+                                            icon: @image-url("icons/pencil.svg");
+                                            tab-stop: line.in-reach;
+                                            hot: rta.has-hover;
+                                            clicked => { Names.editing = i; }
+                                        }
+                                        if row.status == 2 && Names.editing != i: VerticalLayout {
+                                            alignment: center;
+                                            opacity: rta.has-hover || fix.has-focus ? 1 : 0;
+                                            animate opacity { duration: Theme.quick; }
+                                            fix := Button {
+                                                text: @tr("Fix");
+                                                compact: true;
+                                                tab-stop: line.in-reach;
+                                                changed has-hover => {
+                                                    if self.has-hover {
+                                                        Tip.show(@tr("Show the fixes for this problem"), self.absolute-position.x + self.width / 2, self.absolute-position.y);
+                                                    } else {
+                                                        Tip.hide(@tr("Show the fixes for this problem"));
+                                                    }
+                                                }
+                                                clicked => { Problems.open = true; Problems.opened(); }
+                                            }
+                                        }
+                                        RowButton {
+                                            label: @tr("File details");
+                                            glyph: "ⓘ";
+                                            tab-stop: line.in-reach;
+                                            hot: rta.has-hover;
+                                            clicked => { Selection.press(i, false, false); Details.open = true; Details.opened(); }
+                                        }
+                                        RowButton {
+                                            label: row.status == 3 ? @tr("Put this file back") : @tr("Leave this file out");
+                                            icon: row.status == 3 ? @image-url("icons/rotate-ccw.svg") : @image-url("icons/ban.svg");
+                                            tab-stop: line.in-reach;
+                                            hot: rta.has-hover || row.status == 3;
+                                            clicked => { files.focus(); Files.toggle-exclude(i); }
+                                        }
+                                    }
+                                }
                             }
                         }
-                        recents := VerticalLayout {
-                            spacing: 6px;
-                            if root.recent.length > 0: Text { text: @tr("Recent folders"); color: Theme.text-faint; font-size: Theme.fs-sm; horizontal-alignment: center; }
-                            for r[i] in root.recent: HorizontalLayout {
-                                alignment: center;
-                                Button { text: r; variant: 2; compact: true; clicked => { root.open-recent(i); } }
+                    }
+                }
+                FocusRing { show: files.keyed; border-radius: table.border-radius; }
+                if root.empty: start := Rectangle {
+                    background: Theme.surface;
+                    property <bool> all-goals;
+                    // As many goal tiles as fit between the intro and the recent
+                    // folders; the rest is behind "Show all", and then this scrolls.
+                    property <length> room: self.height - intro.preferred-height - goals-title.height - recents.preferred-height - 2 * Theme.s4 - 2 * content.spacing - goals.spacing;
+                    property <int> cols: max(1, floor((self.width - 2 * Theme.s4 + goals.spacing) / (Goals.tile-width + goals.spacing)));
+                    property <int> fitting-rows: max(0, floor(self.room / (Goals.tile-height + goals.spacing)));
+                    property <int> shown: self.all-goals ? Goals.cards.length : min(Goals.cards.length, self.cols * self.fitting-rows);
+                    ScrollView {
+                        content-width: self.width;
+                        content-height: max(self.height, content.preferred-height);
+                        content := VerticalLayout {
+                            width: start.width;
+                            height: max(start.height, self.preferred-height);
+                            alignment: center;
+                            padding: Theme.s4;
+                            spacing: Theme.s4;
+                            intro := VerticalLayout {
+                                spacing: Theme.s4;
+                                Text {
+                                    text: Files.drop-supported ? @tr("Drop files or folders here") : @tr("Add the files you want to rename");
+                                    font-size: Theme.fs-xl;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    horizontal-alignment: center;
+                                }
+                                Text {
+                                    text: @tr("Nothing changes on disk until you press Rename — and every rename can be undone.");
+                                    color: Theme.text-muted;
+                                    font-size: Theme.fs-md;
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: Theme.s2;
+                                    Button { text: @tr("Add files…"); icon: @image-url("icons/file-plus.svg"); variant: 1; clicked => { Files.add-files(); } }
+                                    Button { text: @tr("Add folder…"); icon: @image-url("icons/folder-plus.svg"); clicked => { Files.add-folder(); } }
+                                    Button { text: @tr("Paste paths"); variant: 2; clicked => { Files.paste-paths(); } }
+                                }
+                            }
+                            goals := VerticalLayout {
+                                spacing: Theme.s2;
+                                goals-title := HorizontalLayout {
+                                    height: 28px;
+                                    alignment: center;
+                                    spacing: Theme.s2;
+                                    Text { text: @tr("Or pick what you want to do, then add files:"); color: Theme.text-muted; font-size: Theme.fs; vertical-alignment: center; }
+                                    if start.shown < Goals.cards.length: Button { text: @tr("Show all"); compact: true; variant: 2; clicked => { start.all-goals = true; } }
+                                }
+                                for row in ceil(start.shown / start.cols): HorizontalLayout {
+                                    alignment: center;
+                                    spacing: goals.spacing;
+                                    for col in min(start.cols, start.shown - row * start.cols): GoalTile { goal: Goals.cards[row * start.cols + col]; clicked => { keys.focus(); Goals.picked(self.goal.id); } }
+                                }
+                            }
+                            recents := VerticalLayout {
+                                spacing: 6px;
+                                if Files.recent.length > 0: Text { text: @tr("Recent folders"); color: Theme.text-faint; font-size: Theme.fs-sm; horizontal-alignment: center; }
+                                for r[i] in Files.recent: HorizontalLayout {
+                                    alignment: center;
+                                    Button { text: r; variant: 2; compact: true; clicked => { keys.focus(); Files.open-recent(i); } }
+                                }
                             }
                         }
                     }

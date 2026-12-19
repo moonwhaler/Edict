@@ -1,0 +1,559 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Strings, Util } from "strings.slint";
+import { Button, LinkText, MoreSettings, Pressable, Select, SmallChip, TextField, Toggle, ValueField, WindowSize } from "components.slint";
+import { Dates, DateField } from "datepick.slint";
+
+// The settings of a step and of the recipe: what they are, and the controls
+// that edit them.
+
+export struct Span { text: string, kind: int }
+// One row of a condition: value, comparison, text. ops are the comparisons
+// that fit the value; hint is the selected file's own value.
+export struct CondRow { token: string, token-index: int, op: string, op-index: int, value: string, ops: [string], hint: string, date: bool }
+export global Conditions {
+    // Every value a condition can test, in picker order.
+    in property <[string]> tokens;
+    // "applies to 37 of 412 files", for a step's condition and the recipe's filter.
+    in property <string> step-note;
+    in property <string> filter-note;
+    callback set-token(string, int, string);
+    callback set-op(string, int, string);
+    callback set-value(string, int, string);
+    callback add(string);
+    callback remove(string, int);
+    callback set-any(string, bool);
+    // With rows selected in the list: conditions that hold for every
+    // selected file and for no other ("extension is cr3"), as texts.
+    in property <[string]> likes;
+    // How many rows are selected (to say so when nothing sets them apart).
+    in property <int> selected;
+    callback use-like(string, int);
+}
+
+// kind: 0 text, 1 switch, 2 choice, 3 number, 4 template, 5 folder or file,
+// 6 condition
+export struct Field {
+    cond: [CondRow],
+    cond-any: bool,
+    // The condition can be shown as rows (otherwise only as text).
+    cond-simple: bool,
+    key: string,
+    kind: int,
+    value: string,
+    checked: bool,
+    choices: [string],
+    current: int,
+    spans: [Span],
+    error: string,
+}
+// group: file, dates, numbering, music, photo, video, checksum; kind: text, number, date
+export struct TokenChip { name: string, value: string, group: string, kind: string }
+
+// Edits of a setting, by its key: one of the recipe's when the key has a dot
+// ("order.by"), one of the selected step's otherwise.
+export global Fields {
+    callback edited(string, string);
+    callback toggled(string, bool);
+    callback chosen(string, int);
+    // Pick a folder or a file for it.
+    callback pick(string);
+    // Add a value ("audio.artist") to the template.
+    callback insert(string, string);
+}
+
+// What Rust provides for the "Insert value" list.
+export global TokenSearch {
+    // Every value, with what it is for the selected file.
+    in property <[TokenChip]> tokens;
+    // The formats offered for dates.
+    in property <[string]> date-formats;
+    // The name of the first value that matches, or "".
+    pure callback first([TokenChip], string) -> string;
+}
+
+// "Insert value": every value grouped, with what it is for the selected
+// file; dates and numbers offer their formats, so no syntax is needed.
+component InsertPicker inherits HorizontalLayout {
+    // The template field it adds to.
+    in property <string> key;
+    in-out property <bool> help;
+    property <string> query;
+    spacing: Theme.s2;
+    alignment: start;
+    Button {
+        text: @tr("Insert value…");
+        icon: @image-url("icons/plus.svg");
+        compact: true;
+        clicked => { root.query = ""; popup.show(); }
+    }
+    Button {
+        text: root.help ? @tr("Hide syntax") : @tr("Syntax help");
+        compact: true;
+        variant: 2;
+        clicked => { root.help = !root.help; }
+    }
+    popup := PopupWindow {
+        // Stays inside the window, whatever its size.
+        width: min(360px, WindowSize.width - 16px);
+        height: max(160px, min(440px, WindowSize.height - root.absolute-position.y - 48px));
+        x: min(0px, WindowSize.width - 8px - self.width - root.absolute-position.x);
+        y: 30px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.r-md;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: Theme.shadow;
+            clip: true;
+            // Focused once the popup is up (focusing during creation is lost).
+            Timer {
+                interval: 10ms;
+                running: true;
+                triggered => { search.focus(); self.running = false; }
+            }
+            search := TextField {
+                x: 6px;
+                y: 6px;
+                width: parent.width - 12px;
+                height: 30px;
+                placeholder: @tr("Search…");
+                text <=> root.query;
+                // Enter takes the first match.
+                accepted => {
+                    if TokenSearch.first(TokenSearch.tokens, root.query) != "" {
+                        Fields.insert(root.key, TokenSearch.first(TokenSearch.tokens, root.query));
+                        popup.close();
+                    }
+                }
+            }
+            if root.query != "" && TokenSearch.first(TokenSearch.tokens, root.query) == "": Text {
+                x: 14px;
+                y: 46px;
+                text: @tr("Nothing matches");
+                font-size: Theme.fs-sm;
+                color: Theme.text-muted;
+            }
+            ScrollView {
+                y: 40px;
+                height: parent.height - 40px;
+                VerticalLayout {
+                    padding: 6px;
+                    for t[i] in TokenSearch.tokens: VerticalLayout {
+                        property <bool> shown: root.query == "" || Util.matches(Strings.token-label(t.name) + " " + t.name + " " + t.value + " " + Strings.token-group(t.group), root.query);
+                        visible: self.shown;
+                        // Group titles only for the whole list.
+                        if root.query == "" && (i == 0 || TokenSearch.tokens[i - 1].group != t.group): Rectangle {
+                            height: 26px;
+                            Text {
+                                x: 8px;
+                                y: parent.height - self.height - 2px;
+                                text: Strings.token-group(t.group);
+                                font-size: Theme.fs-sm;
+                                font-weight: 600;
+                                color: Theme.text-faint;
+                            }
+                        }
+                        if self.shown: Pressable {
+                            label: Strings.token-label(t.name);
+                            inset: true;
+                            height: entry.preferred-height + 10px;
+                            border-radius: 6px;
+                            background: self.has-hover ? Theme.surface-2 : transparent;
+                            clicked => { Fields.insert(root.key, t.name); popup.close(); }
+                            entry := VerticalLayout {
+                                x: 8px;
+                                y: 5px;
+                                width: parent.width - 16px;
+                                spacing: 3px;
+                                HorizontalLayout {
+                                    spacing: Theme.s2;
+                                    Text { text: Strings.token-label(t.name); font-size: Theme.fs; font-weight: 500; color: Theme.text; horizontal-stretch: 1; overflow: elide; }
+                                    Text {
+                                        text: t.group == "checksum" ? "" : t.value == "" ? "—" : t.value;
+                                        font-size: Theme.fs-sm;
+                                        color: Theme.text-muted;
+                                        overflow: elide;
+                                        max-width: 150px;
+                                        horizontal-alignment: right;
+                                    }
+                                }
+                                Text { text: "{" + t.name + "}"; font-family: Theme.mono; font-size: 11px; color: Theme.text-faint; }
+                                if t.kind == "date": FlexboxLayout {
+                                    spacing: 4px;
+                                    padding-bottom: 6px;
+                                    for f in TokenSearch.date-formats: SmallChip {
+                                        text: Strings.choice-label-for("format", f);
+                                        clicked => { Fields.insert(root.key, t.name + ":" + f); popup.close(); }
+                                    }
+                                }
+                                if t.kind == "number" && (t.name == "n" || t.name == "audio.track" || t.name == "audio.disc"): HorizontalLayout {
+                                    spacing: 4px;
+                                    alignment: start;
+                                    SmallChip { text: "1"; clicked => { Fields.insert(root.key, t.name); popup.close(); } }
+                                    SmallChip { text: "01"; clicked => { Fields.insert(root.key, t.name + ":02"); popup.close(); } }
+                                    SmallChip { text: "001"; clicked => { Fields.insert(root.key, t.name + ":03"); popup.close(); } }
+                                    if t.name == "n": SmallChip { text: @tr("as needed"); clicked => { Fields.insert(root.key, "n:auto"); popup.close(); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The coloured template text under a template or condition field. Long
+// lines are cut at the right edge under a fade (they never widen the panel).
+component TemplateLine inherits Rectangle {
+    in property <[Span]> spans;
+    clip: true;
+    min-width: 0px;
+    height: row.preferred-height;
+    row := HorizontalLayout {
+        x: 0;
+        width: max(self.preferred-width, root.width);
+        spacing: 0;
+        alignment: start;
+        for s in root.spans: Text {
+            text: s.text;
+            font-family: Theme.mono;
+            font-size: Theme.fs-sm;
+            color: s.kind == 1 ? Theme.token : s.kind == 2 ? Theme.danger : Theme.text-muted;
+            font-weight: s.kind == 1 ? 600 : 400;
+        }
+    }
+    if row.preferred-width > root.width + 0.5px: Rectangle {
+        x: root.width - self.width;
+        width: min(40px, root.width);
+        background: @linear-gradient(90deg, Theme.surface.with-alpha(0) 0%, Theme.surface 60%);
+        Text { x: parent.width - self.width; text: "…"; font-size: Theme.fs-sm; color: Theme.text-muted; }
+    }
+}
+
+// A condition as rows of pickers, or as text for those who want it.
+component ConditionEditor inherits VerticalLayout {
+    in property <Field> field;
+    property <bool> want-text;
+    property <bool> as-text: root.want-text || !root.field.cond-simple;
+    property <bool> help;
+    property <string> note: root.field.key == "filter.when" ? Conditions.filter-note : Conditions.step-note;
+    spacing: 6px;
+    if !root.as-text: VerticalLayout {
+        spacing: Theme.s2;
+        for r[i] in root.field.cond: VerticalLayout {
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 4px;
+                Select {
+                    horizontal-stretch: 1;
+                    key: "cond.token";
+                    values: Conditions.tokens;
+                    current: r.token-index;
+                    placeholder: r.token;
+                    label: @tr("Value to test");
+                    selected(n) => { Conditions.set-token(root.field.key, i, Conditions.tokens[n]); }
+                }
+                Select {
+                    width: 150px;
+                    key: r.date ? "cond.op.date" : "cond.op";
+                    values: r.ops;
+                    current: r.op-index;
+                    label: @tr("Comparison");
+                    selected(n) => { Conditions.set-op(root.field.key, i, r.ops[n]); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                if r.op != "has" && r.op != "has_not" && r.date: DateField {
+                    horizontal-stretch: 1;
+                    value: r.value;
+                    placeholder: r.hint != "" ? r.hint : "2024-07-15";
+                    edited(t) => { Conditions.set-value(root.field.key, i, t); }
+                }
+                if r.op != "has" && r.op != "has_not" && !r.date: ValueField {
+                    horizontal-stretch: 1;
+                    mono: true;
+                    bound: r.value;
+                    placeholder: r.op == "one_of" ? @tr("jpg, png, …") : r.hint != "" ? r.hint : "…";
+                    accessible-label: @tr("Compare with");
+                    typed(t) => { Conditions.set-value(root.field.key, i, t); }
+                }
+                if r.op == "has" || r.op == "has_not": Rectangle { horizontal-stretch: 1; }
+                Button { label: @tr("Remove this condition"); icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { Conditions.remove(root.field.key, i); } }
+            }
+            if r.date && r.op != "has" && r.op != "has_not" && r.value != "" && !Dates.parse(r.value).valid: Text {
+                text: @tr("Write a day as 2024-07-15, a month as 2024-07, a year as 2024, or a time as 2024-07-15 14:30.");
+                color: Theme.danger;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Button { text: root.field.cond.length == 0 ? @tr("Add a condition") : @tr("Add another"); icon: @image-url("icons/plus.svg"); compact: true; clicked => { Conditions.add(root.field.key); } }
+            if root.field.cond.length > 1: Select {
+                width: 170px;
+                label: @tr("Which conditions must hold");
+                key: "cond.any";
+                values: ["all", "any"];
+                current: root.field.cond-any ? 1 : 0;
+                selected(n) => { Conditions.set-any(root.field.key, n == 1); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+    if !root.as-text && Conditions.selected > 1: VerticalLayout {
+        spacing: 4px;
+        Text {
+            text: Conditions.likes.length > 0
+                ? @tr("True for the {} selected files and no others:", Conditions.selected)
+                : @tr("Nothing simple sets the {} selected files apart from the rest.", Conditions.selected);
+            color: Theme.text-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+        for l[li] in Conditions.likes: HorizontalLayout {
+            alignment: start;
+            Button { text: l; compact: true; clicked => { Conditions.use-like(root.field.key, li); } }
+        }
+    }
+    if root.as-text: ValueField {
+        bound: root.field.value;
+        mono: true;
+        invalid: root.field.error != "";
+        accessible-label: Strings.field-label(root.field.key);
+        placeholder: "ext in ['jpg', 'png']";
+        typed(t) => { Fields.edited(root.field.key, t); }
+    }
+    if root.as-text && root.field.spans.length > 0: TemplateLine { spans: root.field.spans; }
+    if root.field.value != "" && root.note != "" && root.field.error == "": Text { text: root.note; color: Theme.text-muted; font-size: Theme.fs-sm; }
+    HorizontalLayout {
+        spacing: Theme.s3;
+        alignment: start;
+        if root.field.cond-simple: LinkText {
+            text: root.as-text ? @tr("Use the builder") : @tr("Write it myself");
+            clicked => { root.want-text = !root.want-text; }
+        }
+        if !root.field.cond-simple: Text { text: @tr("This condition is too detailed for the builder."); color: Theme.text-faint; font-size: Theme.fs-sm; }
+        if root.as-text: LinkText {
+            text: root.help ? @tr("Hide help") : @tr("? How to write conditions");
+            clicked => { root.help = !root.help; }
+        }
+    }
+    if root.as-text && root.help: VerticalLayout {
+        spacing: 4px;
+        Text {
+            text: @tr("Compare a value with ==  !=  <  <=  >  >=, test it against a pattern with ~, or against a list with in. Join with and, or, not, and group with ( ). exists(value) is true when the file has that value. Text goes in 'quotes'; values are the same as in templates, without the braces. Click an example to use it:");
+            color: Theme.text-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+        for ex in [
+            { code: "ext in ['jpg', 'png', 'heic']", what: @tr("only these file types") },
+            { code: "exists(audio.artist)", what: @tr("only files that have an artist") },
+            { code: "audio.year >= 2000 and audio.year < 2010", what: @tr("released in the 2000s") },
+            { code: "stem ~ '^IMG_'", what: @tr("name starts with IMG_") },
+            { code: "not (ext in ['txt', 'nfo'])", what: @tr("everything but these types") },
+            { code: "size > 10000000", what: @tr("larger than 10 MB") },
+            { code: "exif.date >= '2024-01-01'", what: @tr("taken in 2024 or later") },
+            { code: "kind == 'folder'", what: @tr("folders only") },
+        ]: Pressable {
+            label: ex.code;
+            inset: true;
+            height: 24px;
+            border-radius: 4px;
+            clicked => { Fields.edited(root.field.key, ex.code); }
+            background: self.has-hover ? Theme.surface-2 : transparent;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: Theme.s2;
+                Text { text: ex.code; font-family: Theme.mono; font-size: 11px; color: Theme.token; vertical-alignment: center; }
+                Text { text: ex.what; font-size: Theme.fs-sm; color: Theme.text-muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            }
+        }
+    }
+}
+
+export component FieldEditor inherits VerticalLayout {
+    in property <Field> field;
+    property <bool> help;
+    // Under a sentence that already says what the field is: no label.
+    in property <bool> bare;
+    spacing: 6px;
+    if root.field.kind != 1 && !root.bare: Text { text: Strings.field-label(root.field.key); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
+    if root.field.kind == 6: ConditionEditor { field: root.field; }
+    if root.field.kind == 0 || root.field.kind == 3 || root.field.kind == 4: ValueField {
+        bound: root.field.value;
+        mono: root.field.kind == 4;
+        invalid: root.field.error != "";
+        accessible-label: Strings.field-label(root.field.key);
+        placeholder: root.field.kind == 3 ? "—" : "";
+        typed(t) => { Fields.edited(root.field.key, t); }
+    }
+    if root.field.kind == 5: HorizontalLayout {
+        spacing: Theme.s2;
+        ValueField {
+            horizontal-stretch: 1;
+            bound: root.field.value;
+            invalid: root.field.error != "";
+            accessible-label: Strings.field-label(root.field.key);
+            placeholder: root.field.key == "lookup.file" ? @tr("No file: only the entries above") : @tr("Each file's own folder");
+            typed(t) => { Fields.edited(root.field.key, t); }
+        }
+        Button { text: root.field.key == "lookup.file" ? @tr("Use file…") : @tr("Choose…"); compact: true; variant: 2; clicked => { Fields.pick(root.field.key); } }
+    }
+    if root.field.kind == 4 && root.field.spans.length > 0: TemplateLine { spans: root.field.spans; }
+    if root.field.kind == 4: InsertPicker {
+        key: root.field.key;
+        help <=> root.help;
+    }
+    if root.field.kind == 4 && root.help: Text {
+        text: @tr("Values: {{stem}} name, {{modified:%Y-%m-%d}} date with a format, {{n:03}} number with 3 digits. Change them: {{stem|lower}}, |upper, |title, |replace('a','b'), {{stem[0..8]}} first 8 characters. Fallback when missing: {{audio.artist ?? 'Unknown'}}. Text outside {{ }} is kept as typed.");
+        color: Theme.text-muted;
+        font-size: Theme.fs-sm;
+        wrap: word-wrap;
+    }
+    if root.field.kind == 1: HorizontalLayout {
+        spacing: Theme.s2;
+        Toggle { checked: root.field.checked; label: Strings.field-label(root.field.key); toggled(v) => { Fields.toggled(root.field.key, v); } }
+        Text { text: Strings.field-label(root.field.key); color: Theme.text; font-size: Theme.fs; vertical-alignment: center; wrap: word-wrap; }
+    }
+    if root.field.kind == 2: Select {
+        key: root.field.key;
+        placeholder: root.field.value;
+        values: root.field.choices;
+        current: root.field.current;
+        selected(i) => { Fields.chosen(root.field.key, i); }
+    }
+    if Strings.field-help(root.field.key) != "": Text { text: Strings.field-help(root.field.key); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
+    if root.field.error != "": Text { text: root.field.error; color: Theme.danger; font-size: Theme.fs-sm; wrap: word-wrap; }
+}
+
+// A step's settings as a sentence. Rust lays the fields out (see
+// recipe_edit::form) and sets them here; both pages show the same form.
+export struct SentencePart { text: string, tail: string, field: Field, is-field: bool }
+export global StepForm {
+    in property <[SentencePart]> sentence;
+    in property <[Field]> blocks;
+    in property <[Field]> more;
+    // Problems of the fields in the sentence ("Start at: not a number").
+    in property <[string]> errors;
+    in-out property <bool> more-open;
+    // What the step does to the selected file: 0 hidden, 1 done, 2 skipped
+    // (condition), 3 turned off, 4 failed, 5 not reached, 6 companion (named
+    // like another file).
+    in property <int> result-state;
+    in property <string> result-before;
+    in property <string> result-after;
+    // The new folder when the step changed it.
+    in property <string> result-folder;
+}
+
+component SentenceItem inherits HorizontalLayout {
+    in property <SentencePart> part;
+    height: 28px;
+    spacing: 0;
+    if !root.part.is-field: Text {
+        text: root.part.text;
+        color: Theme.text;
+        font-size: Theme.fs-md;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    if root.part.is-field && root.part.field.kind == 2: VerticalLayout {
+        alignment: center;
+        Select {
+            inline: true;
+            key: root.part.field.key;
+            placeholder: root.part.field.value;
+            values: root.part.field.choices;
+            current: root.part.field.current;
+            selected(i) => { Fields.chosen(root.part.field.key, i); }
+        }
+    }
+    if root.part.is-field && (root.part.field.kind == 0 || root.part.field.kind == 3): Rectangle {
+        property <string> hint: root.part.field.kind == 3 ? "0" : root.part.field.key == "custom_format" ? "%Y-%m-%d" : root.part.field.key == "filter.extensions" ? "jpg, png" : "…";
+        width: max(root.part.field.kind == 3 ? 44px : 64px, min(220px, measure.preferred-width + 26px));
+        measure := Text { visible: false; text: root.part.field.value == "" ? parent.hint : root.part.field.value; font-family: Theme.mono; font-size: Theme.fs; }
+        ValueField {
+            y: (parent.height - self.height) / 2;
+            width: parent.width;
+            height: 26px;
+            inline: true;
+            mono: true;
+            bound: root.part.field.value;
+            invalid: root.part.field.error != "";
+            placeholder: parent.hint;
+            accessible-label: Strings.field-label(root.part.field.key);
+            typed(t) => { Fields.edited(root.part.field.key, t); }
+        }
+    }
+    if root.part.is-field && root.part.field.kind == 1: HorizontalLayout {
+        spacing: 6px;
+        VerticalLayout { alignment: center; Toggle { checked: root.part.field.checked; label: Strings.field-label(root.part.field.key); toggled(v) => { Fields.toggled(root.part.field.key, v); } } }
+        Text { text: Strings.field-label(root.part.field.key); color: Theme.text; font-size: Theme.fs-md; vertical-alignment: center; }
+    }
+    if root.part.tail != "": Text { text: root.part.tail; color: Theme.text; font-size: Theme.fs-md; vertical-alignment: center; accessible-role: none; }
+}
+
+// The recipe's own settings, in sections, each a sentence like a step's.
+export struct OptionSection { id: string, sentence: [SentencePart], blocks: [Field], more: [Field] }
+export global OptionsForm {
+    in property <[OptionSection]> sections;
+    // One line for them all: files, order, output, conflicts.
+    in property <string> summary;
+    // The recipe panel shows them; toggle opens or closes them there.
+    in property <bool> open;
+    callback toggle();
+}
+
+component SectionForm inherits VerticalLayout {
+    in property <OptionSection> section;
+    property <bool> more-open;
+    spacing: Theme.s2;
+    Text { text: Strings.option-section(root.section.id); font-size: 11px; font-weight: 700; letter-spacing: 0.4px; color: Theme.text-faint; }
+    if root.section.sentence.length > 0: FlexboxLayout {
+        spacing: 5px;
+        for p in root.section.sentence: SentenceItem { part: p; }
+    }
+    for f in root.section.blocks: FieldEditor { field: f; }
+    if root.section.more.length > 0: MoreSettings {
+        height: 22px;
+        open: root.more-open;
+        clicked => { root.more-open = !root.more-open; }
+    }
+    if root.section.more.length > 0 && root.more-open: VerticalLayout {
+        spacing: Theme.s3;
+        for f in root.section.more: FieldEditor { field: f; }
+    }
+}
+
+export component OptionsEditor inherits VerticalLayout {
+    spacing: Theme.s4;
+    for s in OptionsForm.sections: SectionForm { section: s; }
+}
+
+export component StepEditor inherits VerticalLayout {
+    spacing: Theme.s3;
+    if StepForm.sentence.length > 0: FlexboxLayout {
+        spacing: 5px;
+        for p in StepForm.sentence: SentenceItem { part: p; }
+    }
+    for e in StepForm.errors: Text { text: e; color: Theme.danger; font-size: Theme.fs-sm; wrap: word-wrap; }
+    for f in StepForm.blocks: FieldEditor { field: f; bare: StepForm.sentence.length > 0; }
+    if StepForm.more.length > 0: MoreSettings {
+        height: 26px;
+        open: StepForm.more-open;
+        clicked => { StepForm.more-open = !StepForm.more-open; }
+    }
+    if StepForm.more.length > 0 && StepForm.more-open: VerticalLayout {
+        spacing: Theme.s3;
+        for f in StepForm.more: FieldEditor { field: f; }
+    }
+}

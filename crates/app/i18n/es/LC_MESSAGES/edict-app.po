@@ -1,0 +1,4559 @@
+# Spanish translation of edict-app.
+msgid ""
+msgstr ""
+"Project-Id-Version: edict-app\n"
+"POT-Creation-Date: 2026-12-06 00:15+0000\n"
+"PO-Revision-Date: 2026-12-19 22:00+0000\n"
+"Last-Translator: \n"
+"Language-Team: Spanish\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: crates/app/ui/app.slint:299
+msgctxt "AppWindow"
+msgid "Rename"
+msgstr "Renombrar"
+
+#: crates/app/ui/app.slint:299
+msgctxt "AppWindow"
+msgid "Inspect"
+msgstr "Inspeccionar"
+
+#: crates/app/ui/app.slint:308
+msgctxt "AppWindow"
+msgid "Add files…"
+msgstr "Añadir archivos…"
+
+#: crates/app/ui/app.slint:309
+msgctxt "AppWindow"
+msgid "Add folder…"
+msgstr "Añadir carpeta…"
+
+#: crates/app/ui/app.slint:312
+msgctxt "AppWindow"
+msgid "Include subfolders"
+msgstr "Incluir subcarpetas"
+
+#: crates/app/ui/app.slint:313
+msgctxt "AppWindow"
+msgid "Subfolders"
+msgstr "Subcarpetas"
+
+#: crates/app/ui/app.slint:315
+msgctxt "AppWindow"
+msgid "Clear"
+msgstr "Vaciar"
+
+#: crates/app/ui/app.slint:321
+msgctxt "AppWindow"
+msgid "Recipe ({})"
+msgstr "Receta ({})"
+
+#: crates/app/ui/app.slint:326
+msgctxt "AppWindow"
+msgid "Commands  Ctrl+K"
+msgstr "Comandos  Ctrl+K"
+
+#: crates/app/ui/app.slint:327 crates/app/ui/app.slint:603
+msgctxt "AppWindow"
+msgid "History"
+msgstr "Historial"
+
+#: crates/app/ui/app.slint:328 crates/app/ui/app.slint:640
+msgctxt "AppWindow"
+msgid "Settings"
+msgstr "Ajustes"
+
+#: crates/app/ui/app.slint:382
+msgctxt "AppWindow"
+msgid "Next problem"
+msgstr "Siguiente problema"
+
+#: crates/app/ui/app.slint:385
+msgctxt "AppWindow"
+msgid "Clear “stop here” to rename"
+msgstr "Quita “Detener aquí” para renombrar"
+
+#: crates/app/ui/app.slint:570 crates/app/ui/app.slint:571
+msgctxt "AppWindow"
+msgid "Undo"
+msgstr "Deshacer"
+
+#: crates/app/ui/app.slint:606
+msgctxt "AppWindow"
+msgid ""
+"Every run is recorded before anything changes, so it can be undone later — "
+"also from the command line."
+msgstr ""
+"Cada ejecución se registra antes de cambiar nada, así que puede deshacerse "
+"más adelante, también desde la línea de comandos."
+
+#: crates/app/ui/app.slint:607
+msgctxt "AppWindow"
+msgid "No renames yet."
+msgstr "Aún no hay cambios de nombre."
+
+#: crates/app/ui/app.slint:618
+msgctxt "AppWindow"
+msgid "Undo · "
+msgstr "Deshacer · "
+
+#: crates/app/ui/app.slint:618
+msgctxt "AppWindow"
+msgid "{n} rename"
+msgid_plural "{n} renames"
+msgstr[0] "{n} cambio de nombre"
+msgstr[1] "{n} cambios de nombre"
+
+#: crates/app/ui/app.slint:622
+msgctxt "AppWindow"
+msgid "undone"
+msgstr "deshecho"
+
+#: crates/app/ui/app.slint:626
+msgctxt "AppWindow"
+msgid "Redo"
+msgstr "Rehacer"
+
+#: crates/app/ui/app.slint:641
+msgctxt "AppWindow"
+msgid "Done"
+msgstr "Listo"
+
+#: crates/app/ui/app.slint:643
+msgctxt "AppWindow"
+msgid "APPEARANCE"
+msgstr "APARIENCIA"
+
+#: crates/app/ui/app.slint:646
+msgctxt "AppWindow"
+msgid "Theme"
+msgstr "Tema"
+
+#: crates/app/ui/app.slint:647
+msgctxt "AppWindow"
+msgid "“System” follows your desktop."
+msgstr "“Sistema” sigue el tema del escritorio."
+
+#: crates/app/ui/app.slint:649 crates/app/ui/app.slint:669
+msgctxt "AppWindow"
+msgid "System"
+msgstr "Sistema"
+
+#: crates/app/ui/app.slint:649
+msgctxt "AppWindow"
+msgid "Light"
+msgstr "Claro"
+
+#: crates/app/ui/app.slint:649
+msgctxt "AppWindow"
+msgid "Dark"
+msgstr "Oscuro"
+
+#: crates/app/ui/app.slint:655
+msgctxt "AppWindow"
+msgid "Density"
+msgstr "Densidad"
+
+#: crates/app/ui/app.slint:656
+msgctxt "AppWindow"
+msgid "How much room lists and cards take. Ctrl+Alt+↑/↓ changes it anywhere."
+msgstr ""
+"El espacio que ocupan las listas y las tarjetas. Ctrl+Alt+↑/↓ lo cambia en "
+"cualquier momento."
+
+#: crates/app/ui/app.slint:659
+msgctxt "AppWindow"
+msgid "Compact"
+msgstr "Compacta"
+
+#: crates/app/ui/app.slint:659
+msgctxt "AppWindow"
+msgid "Comfortable"
+msgstr "Cómoda"
+
+#: crates/app/ui/app.slint:659
+msgctxt "AppWindow"
+msgid "Spacious"
+msgstr "Amplia"
+
+#: crates/app/ui/app.slint:665
+msgctxt "AppWindow"
+msgid "Language"
+msgstr "Idioma"
+
+#: crates/app/ui/app.slint:666
+msgctxt "AppWindow"
+msgid "The system's language is used from the next start."
+msgstr ""
+"El idioma del sistema se aplicará la próxima vez que se inicie la aplicación."
+
+#: crates/app/ui/app.slint:675
+msgctxt "AppWindow"
+msgid "HISTORY"
+msgstr "HISTORIAL"
+
+#: crates/app/ui/app.slint:678 crates/app/ui/app.slint:683
+msgctxt "AppWindow"
+msgid "Runs to keep"
+msgstr "Ejecuciones guardadas"
+
+#: crates/app/ui/app.slint:679
+msgctxt "AppWindow"
+msgid ""
+"At least this many past renames can be undone. Older ones are also kept for "
+"30 days."
+msgstr ""
+"Número mínimo de ejecuciones que se pueden deshacer. Las más antiguas se "
+"conservan además durante 30 días."
+
+#: crates/app/ui/app.slint:688
+msgctxt "AppWindow"
+msgid "ABOUT"
+msgstr "ACERCA DE"
+
+#: crates/app/ui/app.slint:701
+msgctxt "AppWindow"
+msgid ""
+"Edict renames files and folders in batches. Nothing leaves this computer."
+msgstr ""
+"Edict renombra archivos y carpetas por lotes. Nada sale de este equipo."
+
+#: crates/app/ui/app.slint:706
+msgctxt "AppWindow"
+msgid ""
+"Place names: GeoNames (geonames.org), CC BY 4.0. Typeface: IBM Plex, SIL "
+"Open Font License. Icons: Lucide, ISC License."
+msgstr ""
+"Nombres de lugares: GeoNames (geonames.org), CC BY 4.0. Tipografía: IBM "
+"Plex, SIL Open Font License. Iconos: Lucide, licencia ISC."
+
+#: crates/app/ui/app.slint:726
+msgctxt "AppWindow"
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: crates/app/ui/app.slint:727
+msgctxt "AppWindow"
+msgid "Save"
+msgstr "Guardar"
+
+#: crates/app/ui/app.slint:737
+msgctxt "AppWindow"
+msgid "Keep editing"
+msgstr "Seguir editando"
+
+#: crates/app/ui/app.slint:738
+msgctxt "AppWindow"
+msgid "Discard"
+msgstr "Descartar"
+
+#: crates/app/ui/app.slint:744
+msgctxt "AppWindow"
+msgid "Renaming…"
+msgstr "Renombrando…"
+
+#: crates/app/ui/app.slint:752
+msgctxt "AppWindow"
+msgid "Stop and roll back"
+msgstr "Detener y revertir"
+
+#: crates/app/ui/app.slint:757
+msgctxt "AppWindow"
+msgid "A rename failed"
+msgstr "Ha fallado un cambio de nombre"
+
+#: crates/app/ui/app.slint:759
+msgctxt "AppWindow"
+msgid "Nothing has been overwritten. Choose how to continue:"
+msgstr "No se ha sobrescrito nada. Elige cómo continuar:"
+
+#: crates/app/ui/app.slint:763
+msgctxt "AppWindow"
+msgid "Roll back everything"
+msgstr "Revertir todo"
+
+#: crates/app/ui/app.slint:764
+msgctxt "AppWindow"
+msgid "Skip this item"
+msgstr "Omitir este elemento"
+
+#: crates/app/ui/app.slint:765
+msgctxt "AppWindow"
+msgid "Try again"
+msgstr "Reintentar"
+
+#: crates/app/ui/app.slint:771
+msgctxt "AppWindow"
+msgid "A previous rename was interrupted"
+msgstr "Se interrumpió un cambio de nombre anterior"
+
+#: crates/app/ui/app.slint:773
+msgctxt "AppWindow"
+msgid "Finish it, or put every file back where it was."
+msgstr "Complétalo o devuelve cada archivo a su sitio."
+
+#: crates/app/ui/app.slint:777
+msgctxt "AppWindow"
+msgid "Roll back"
+msgstr "Revertir"
+
+#: crates/app/ui/app.slint:778
+msgctxt "AppWindow"
+msgid "Finish the rename"
+msgstr "Completar el cambio"
+
+#: crates/app/ui/app.slint:413
+msgctxt "AppWindow"
+msgid "Problems"
+msgstr "Problemas"
+
+#: crates/app/ui/app.slint:594
+msgctxt "AppWindow"
+msgid "Dismiss"
+msgstr "Ocultar"
+
+#: crates/app/ui/components.slint:325
+msgctxt "Select"
+msgid "Search…"
+msgstr "Buscar…"
+
+#: crates/app/ui/components.slint:334
+msgctxt "Select"
+msgid "Nothing matches"
+msgstr "Sin resultados"
+
+#: crates/app/ui/components.slint:423
+msgctxt "Splitter"
+msgid "Panel size"
+msgstr "Tamaño del panel"
+
+#: crates/app/ui/components.slint:342
+msgctxt "MoreSettings"
+msgid "Fewer settings"
+msgstr "Menos ajustes"
+
+#: crates/app/ui/components.slint:342
+msgctxt "MoreSettings"
+msgid "More settings"
+msgstr "Más ajustes"
+
+#: crates/app/ui/components.slint:648
+msgctxt "SidePanel"
+msgid "Close"
+msgstr "Cerrar"
+
+#: crates/app/ui/datepick.slint:26
+msgctxt "Dates"
+msgid "January"
+msgstr "Enero"
+
+#: crates/app/ui/datepick.slint:27
+msgctxt "Dates"
+msgid "February"
+msgstr "Febrero"
+
+#: crates/app/ui/datepick.slint:28
+msgctxt "Dates"
+msgid "March"
+msgstr "Marzo"
+
+#: crates/app/ui/datepick.slint:29
+msgctxt "Dates"
+msgid "April"
+msgstr "Abril"
+
+#: crates/app/ui/datepick.slint:30
+msgctxt "Dates"
+msgid "May"
+msgstr "Mayo"
+
+#: crates/app/ui/datepick.slint:31
+msgctxt "Dates"
+msgid "June"
+msgstr "Junio"
+
+#: crates/app/ui/datepick.slint:32
+msgctxt "Dates"
+msgid "July"
+msgstr "Julio"
+
+#: crates/app/ui/datepick.slint:33
+msgctxt "Dates"
+msgid "August"
+msgstr "Agosto"
+
+#: crates/app/ui/datepick.slint:34
+msgctxt "Dates"
+msgid "September"
+msgstr "Septiembre"
+
+#: crates/app/ui/datepick.slint:35
+msgctxt "Dates"
+msgid "October"
+msgstr "Octubre"
+
+#: crates/app/ui/datepick.slint:36
+msgctxt "Dates"
+msgid "November"
+msgstr "Noviembre"
+
+#: crates/app/ui/datepick.slint:37
+msgctxt "Dates"
+msgid "December"
+msgstr "Diciembre"
+
+#: crates/app/ui/datepick.slint:41
+msgctxt "Dates"
+msgid "Mo"
+msgstr "Lu"
+
+#: crates/app/ui/datepick.slint:42
+msgctxt "Dates"
+msgid "Tu"
+msgstr "Ma"
+
+#: crates/app/ui/datepick.slint:43
+msgctxt "Dates"
+msgid "We"
+msgstr "Mi"
+
+#: crates/app/ui/datepick.slint:44
+msgctxt "Dates"
+msgid "Th"
+msgstr "Ju"
+
+#: crates/app/ui/datepick.slint:45
+msgctxt "Dates"
+msgid "Fr"
+msgstr "Vi"
+
+#: crates/app/ui/datepick.slint:46
+msgctxt "Dates"
+msgid "Sa"
+msgstr "Sá"
+
+#: crates/app/ui/datepick.slint:47
+msgctxt "Dates"
+msgid "Su"
+msgstr "Do"
+
+#: crates/app/ui/datepick.slint:201
+msgctxt "DateField"
+msgid "Compare with"
+msgstr "Comparar con"
+
+#: crates/app/ui/datepick.slint:205
+msgctxt "DateField"
+msgid "Pick a date"
+msgstr "Elegir una fecha"
+
+#: crates/app/ui/datepick.slint:234
+msgctxt "DateField"
+msgid "Day"
+msgstr "Día"
+
+#: crates/app/ui/datepick.slint:234
+msgctxt "DateField"
+msgid "Month"
+msgstr "Mes"
+
+#: crates/app/ui/datepick.slint:234
+msgctxt "DateField"
+msgid "Year"
+msgstr "Año"
+
+#: crates/app/ui/datepick.slint:241
+msgctxt "DateField"
+msgid "Years before"
+msgstr "Años anteriores"
+
+#: crates/app/ui/datepick.slint:241
+msgctxt "DateField"
+msgid "Year before"
+msgstr "Año anterior"
+
+#: crates/app/ui/datepick.slint:241
+msgctxt "DateField"
+msgid "Month before"
+msgstr "Mes anterior"
+
+#: crates/app/ui/datepick.slint:257
+msgctxt "DateField"
+msgid "Years after"
+msgstr "Años siguientes"
+
+#: crates/app/ui/datepick.slint:257
+msgctxt "DateField"
+msgid "Year after"
+msgstr "Año siguiente"
+
+#: crates/app/ui/datepick.slint:257
+msgctxt "DateField"
+msgid "Month after"
+msgstr "Mes siguiente"
+
+#: crates/app/ui/datepick.slint:376 crates/app/ui/datepick.slint:381
+msgctxt "DateField"
+msgid "At a time of day"
+msgstr "Con hora"
+
+#: crates/app/ui/datepick.slint:381
+msgctxt "DateField"
+msgid "At"
+msgstr "A las"
+
+#: crates/app/ui/datepick.slint:393
+msgctxt "DateField"
+msgid "Hour"
+msgstr "Hora"
+
+#: crates/app/ui/datepick.slint:400
+msgctxt "DateField"
+msgid "Minute"
+msgstr "Minuto"
+
+#: crates/app/ui/datepick.slint:407
+msgctxt "DateField"
+msgid "Today"
+msgstr "Hoy"
+
+#: crates/app/ui/datepick.slint:408
+msgctxt "DateField"
+msgid "Yesterday"
+msgstr "Ayer"
+
+#: crates/app/ui/datepick.slint:409
+msgctxt "DateField"
+msgid "7 days ago"
+msgstr "Hace 7 días"
+
+#: crates/app/ui/datepick.slint:413
+msgctxt "DateField"
+msgid "30 days ago"
+msgstr "Hace 30 días"
+
+#: crates/app/ui/datepick.slint:414
+msgctxt "DateField"
+msgid "Start of month"
+msgstr "Inicio del mes"
+
+#: crates/app/ui/datepick.slint:415
+msgctxt "DateField"
+msgid "Start of year"
+msgstr "Inicio del año"
+
+#: crates/app/ui/datepick.slint:424
+msgctxt "DateField"
+msgid "The whole month, from its first day to its last."
+msgstr "El mes completo, del primer al último día."
+
+#: crates/app/ui/datepick.slint:424
+msgctxt "DateField"
+msgid "The whole year, from January to December."
+msgstr "El año completo, de enero a diciembre."
+
+#: crates/app/ui/datepick.slint:432
+msgctxt "DateField"
+msgid "This month"
+msgstr "Este mes"
+
+#: crates/app/ui/datepick.slint:432
+msgctxt "DateField"
+msgid "This year"
+msgstr "Este año"
+
+#: crates/app/ui/datepick.slint:433
+msgctxt "DateField"
+msgid "Last month"
+msgstr "Mes pasado"
+
+#: crates/app/ui/datepick.slint:433
+msgctxt "DateField"
+msgid "Last year"
+msgstr "Año pasado"
+
+#: crates/app/ui/example.slint:54
+msgctxt "ExamplePanel"
+msgid "Rename by example"
+msgstr "Renombrar con un ejemplo"
+
+#: crates/app/ui/example.slint:55
+msgctxt "ExamplePanel"
+msgid "Close"
+msgstr "Cerrar"
+
+#: crates/app/ui/example.slint:58
+msgctxt "ExamplePanel"
+msgid "Add some files first: the example is one of them."
+msgstr "Añade primero algunos archivos: uno de ellos servirá de ejemplo."
+
+#: crates/app/ui/example.slint:65
+msgctxt "ExamplePanel"
+msgid ""
+"Type the name you want for this file. Edict works out steps that produce it "
+"and shows what they do to the other files."
+msgstr ""
+"Escribe el nombre que quieres para este archivo. Edict deduce los pasos que "
+"lo producen y muestra qué hacen con los demás archivos."
+
+#: crates/app/ui/example.slint:79
+msgctxt "ExamplePanel"
+msgid "The name you want"
+msgstr "El nombre que quieres"
+
+#: crates/app/ui/example.slint:89
+msgctxt "ExamplePanel"
+msgid "Second example: only recipes that give both names are shown."
+msgstr "Segundo ejemplo: solo se muestran recetas que producen ambos nombres."
+
+#: crates/app/ui/example.slint:90
+msgctxt "ExamplePanel"
+msgid ""
+"Not what you want for the next file? Correct its name here, and Edict learns "
+"from both."
+msgstr ""
+"¿No es lo que quieres para el siguiente archivo? Corrige aquí su nombre y "
+"Edict aprenderá de los dos."
+
+#: crates/app/ui/example.slint:103
+msgctxt "ExamplePanel"
+msgid "The name you want for the next file"
+msgstr "El nombre que quieres para el siguiente archivo"
+
+#: crates/app/ui/example.slint:109
+msgctxt "ExamplePanel"
+msgid "Forget"
+msgstr "Olvidar"
+
+#: crates/app/ui/example.slint:117
+msgctxt "ExamplePanel"
+msgid ""
+"No recipe found that gives both names. Check the second example, or forget "
+"it."
+msgstr ""
+"No se ha encontrado ninguna receta que produzca ambos nombres. Revisa el "
+"segundo ejemplo u olvídalo."
+
+#: crates/app/ui/example.slint:117
+msgctxt "ExamplePanel"
+msgid ""
+"No recipe found that gives exactly this name. Keep parts of the current "
+"name, a date of the file or a number, or build the steps by hand."
+msgstr ""
+"No se ha encontrado ninguna receta que produzca exactamente este nombre. "
+"Conserva partes del nombre actual, una fecha del archivo o un número, o crea "
+"los pasos a mano."
+
+#: crates/app/ui/example.slint:138
+msgctxt "ExamplePanel"
+msgid "Use this"
+msgstr "Usar esto"
+
+#: crates/app/ui/inspector.slint:39
+msgctxt "DetailsPanel"
+msgid "File details"
+msgstr "Detalles del archivo"
+
+#: crates/app/ui/inspector.slint:46
+msgctxt "DetailsPanel"
+msgid "Open"
+msgstr "Abrir"
+
+#: crates/app/ui/inspector.slint:47
+msgctxt "DetailsPanel"
+msgid "Show in folder"
+msgstr "Mostrar en la carpeta"
+
+#: crates/app/ui/inspector.slint:51
+msgctxt "DetailsPanel"
+msgid "Select a file in the list to see what is known about it."
+msgstr "Selecciona un archivo de la lista para ver lo que se sabe de él."
+
+#: crates/app/ui/inspector.slint:52
+msgctxt "DetailsPanel"
+msgid "Click a value to use it in the new name."
+msgstr "Haz clic en un valor para usarlo en el nombre nuevo."
+
+#: crates/app/ui/inspector.slint:58
+msgctxt "DetailsPanel"
+msgid "Search values…"
+msgstr "Buscar valores…"
+
+#: crates/app/ui/inspector.slint:60
+msgctxt "DetailsPanel"
+msgid "Search values"
+msgstr "Buscar valores"
+
+#: crates/app/ui/inspector.slint:95
+msgctxt "DetailsPanel"
+msgid "{} of {}"
+msgstr "{} de {}"
+
+#: crates/app/ui/inspector.slint:101
+msgctxt "DetailsPanel"
+msgid "Use"
+msgstr "Usar"
+
+#: crates/app/ui/palette.slint:44
+msgctxt "PalettePanel"
+msgid "Type a command, a step or a recipe…"
+msgstr "Escribe un comando, un paso o una receta…"
+
+#: crates/app/ui/palette.slint:46
+msgctxt "PalettePanel"
+msgid "Commands"
+msgstr "Comandos"
+
+#: crates/app/ui/palette.slint:56
+msgctxt "PalettePanel"
+msgid "Nothing matches"
+msgstr "Sin resultados"
+
+#: crates/app/ui/palette.slint:73
+msgctxt "PalettePanel"
+msgid "↑ ↓ to choose, Enter to run, Esc to close"
+msgstr "↑ ↓ para elegir, Intro para ejecutar, Esc para cerrar"
+
+#: crates/app/ui/preview.slint:173 crates/app/ui/preview.slint:229
+msgctxt "PreviewPane"
+msgid "Put back"
+msgstr "Volver a incluir"
+
+#: crates/app/ui/preview.slint:173 crates/app/ui/preview.slint:229
+msgctxt "PreviewPane"
+msgid "Leave out"
+msgstr "Excluir"
+
+#: crates/app/ui/preview.slint:174 crates/app/ui/preview.slint:230
+msgctxt "PreviewPane"
+msgid "Only these"
+msgstr "Solo estos"
+
+#: crates/app/ui/preview.slint:175 crates/app/ui/preview.slint:231
+msgctxt "PreviewPane"
+msgid "Take off the list"
+msgstr "Quitar de la lista"
+
+#: crates/app/ui/preview.slint:176 crates/app/ui/preview.slint:232
+msgctxt "PreviewPane"
+msgid "Inspect"
+msgstr "Inspeccionar"
+
+#: crates/app/ui/preview.slint:177 crates/app/ui/preview.slint:436
+#: crates/app/ui/preview.slint:446
+msgctxt "PreviewPane"
+msgid "Type this name by hand (F2)"
+msgstr "Escribir este nombre a mano (F2)"
+
+#: crates/app/ui/preview.slint:178 crates/app/ui/preview.slint:475
+#: crates/app/ui/preview.slint:485
+msgctxt "PreviewPane"
+msgid "File details"
+msgstr "Detalles del archivo"
+
+#: crates/app/ui/preview.slint:180
+msgctxt "PreviewPane"
+msgid "Open"
+msgstr "Abrir"
+
+#: crates/app/ui/preview.slint:181
+msgctxt "PreviewPane"
+msgid "Show in folder"
+msgstr "Mostrar en la carpeta"
+
+#: crates/app/ui/preview.slint:208
+msgctxt "PreviewPane"
+msgid "All"
+msgstr "Todos"
+
+#: crates/app/ui/preview.slint:209
+msgctxt "PreviewPane"
+msgid "Changes"
+msgstr "Cambios"
+
+#: crates/app/ui/preview.slint:210
+msgctxt "PreviewPane"
+msgid "Problems"
+msgstr "Problemas"
+
+#: crates/app/ui/preview.slint:211
+msgctxt "PreviewPane"
+msgid "Unchanged"
+msgstr "Sin cambios"
+
+#: crates/app/ui/preview.slint:212 crates/app/ui/preview.slint:265
+msgctxt "PreviewPane"
+msgid "Fix…"
+msgstr "Corregir…"
+
+#: crates/app/ui/preview.slint:214
+msgctxt "PreviewPane"
+msgid "Updating…"
+msgstr "Actualizando…"
+
+#: crates/app/ui/preview.slint:216
+msgctxt "PreviewPane"
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: crates/app/ui/preview.slint:228
+msgctxt "PreviewPane"
+msgid "{} selected"
+msgstr "Seleccionados: {}"
+
+#: crates/app/ui/preview.slint:246
+msgctxt "PreviewPane"
+msgid "Spotted:"
+msgstr "Detectado:"
+
+#: crates/app/ui/preview.slint:264
+msgctxt "PreviewPane"
+msgid "Showing only: {}"
+msgstr "Mostrando solo: {}"
+
+#: crates/app/ui/preview.slint:266
+msgctxt "PreviewPane"
+msgid "Show all"
+msgstr "Mostrar todo"
+
+#: crates/app/ui/preview.slint:302
+msgctxt "PreviewPane"
+msgid "Current name"
+msgstr "Nombre actual"
+
+#: crates/app/ui/preview.slint:304
+msgctxt "PreviewPane"
+msgid "New name"
+msgstr "Nombre nuevo"
+
+#: crates/app/ui/preview.slint:381
+msgctxt "PreviewPane"
+msgid "New name, typed by hand"
+msgstr "Nombre nuevo, escrito a mano"
+
+#: crates/app/ui/preview.slint:391
+msgctxt "PreviewPane"
+msgid "excluded"
+msgstr "excluido"
+
+#: crates/app/ui/preview.slint:392
+msgctxt "PreviewPane"
+msgid "unchanged"
+msgstr "sin cambios"
+
+#: crates/app/ui/preview.slint:408
+msgctxt "PreviewPane"
+msgid "by hand"
+msgstr "a mano"
+
+#: crates/app/ui/preview.slint:415 crates/app/ui/preview.slint:423
+msgctxt "PreviewPane"
+msgid "Use the recipe's name again"
+msgstr "Volver a usar el nombre de la receta"
+
+#: crates/app/ui/preview.slint:457
+msgctxt "PreviewPane"
+msgid "Fix"
+msgstr "Corregir"
+
+#: crates/app/ui/preview.slint:462 crates/app/ui/preview.slint:464
+msgctxt "PreviewPane"
+msgid "Show the fixes for this problem"
+msgstr "Mostrar las correcciones para este problema"
+
+#: crates/app/ui/preview.slint:506 crates/app/ui/preview.slint:508
+msgctxt "PreviewPane"
+msgid "Put this file back"
+msgstr "Volver a incluir este archivo"
+
+#: crates/app/ui/preview.slint:506 crates/app/ui/preview.slint:508
+msgctxt "PreviewPane"
+msgid "Leave this file out"
+msgstr "Excluir este archivo"
+
+#: crates/app/ui/preview.slint:524
+msgctxt "PreviewPane"
+msgid "Drop files or folders here"
+msgstr "Suelta aquí archivos o carpetas"
+
+#: crates/app/ui/preview.slint:524
+msgctxt "PreviewPane"
+msgid "Add the files you want to rename"
+msgstr "Añade los archivos que quieres renombrar"
+
+#: crates/app/ui/preview.slint:531
+msgctxt "PreviewPane"
+msgid ""
+"Nothing changes on disk until you press Rename — and every rename can be "
+"undone."
+msgstr ""
+"Nada cambia en el disco hasta que pulses Renombrar, y todos los cambios de "
+"nombre se pueden deshacer."
+
+#: crates/app/ui/preview.slint:540
+msgctxt "PreviewPane"
+msgid "Add files…"
+msgstr "Añadir archivos…"
+
+#: crates/app/ui/preview.slint:541
+msgctxt "PreviewPane"
+msgid "Add folder…"
+msgstr "Añadir carpeta…"
+
+#: crates/app/ui/preview.slint:542
+msgctxt "PreviewPane"
+msgid "Paste paths"
+msgstr "Pegar rutas"
+
+#: crates/app/ui/preview.slint:547
+msgctxt "PreviewPane"
+msgid "Or pick what you want to do, then add files:"
+msgstr "O elige lo que quieres hacer y después añade archivos:"
+
+#: crates/app/ui/preview.slint:559
+msgctxt "PreviewPane"
+msgid "Recent folders"
+msgstr "Carpetas recientes"
+
+#: crates/app/ui/preview.slint:263
+msgctxt "PreviewPane"
+msgid "Clear the selection"
+msgstr "Anular la selección"
+
+#: crates/app/ui/preview.slint:281
+msgctxt "PreviewPane"
+msgid "Dismiss"
+msgstr "Ocultar"
+
+#: crates/app/ui/preview.slint:326
+msgctxt "PreviewPane"
+msgid "Files"
+msgstr "Archivos"
+
+#: crates/app/ui/problems.slint:69 crates/app/ui/problems.slint:71
+msgctxt "GroupCard"
+msgid "Show these files"
+msgstr "Mostrar estos archivos"
+
+#: crates/app/ui/problems.slint:108
+msgctxt "ProblemsPanel"
+msgid "Problems"
+msgstr "Problemas"
+
+#: crates/app/ui/problems.slint:113
+msgctxt "ProblemsPanel"
+msgid "No problems: every file can be renamed."
+msgstr "Sin problemas: se pueden renombrar todos los archivos."
+
+#: crates/app/ui/problems.slint:114
+msgctxt "ProblemsPanel"
+msgid ""
+"Files with a problem are not renamed. Pick a fix; nothing changes on disk, "
+"and Ctrl+Z takes a fix back."
+msgstr ""
+"Los archivos con problemas no se renombran. Elige una corrección; nada "
+"cambia en el disco, y Ctrl+Z la deshace."
+
+#: crates/app/ui/problems.slint:125
+msgctxt "ProblemsPanel"
+msgid "GOOD TO KNOW"
+msgstr "CONVIENE SABER"
+
+#: crates/app/ui/problems.slint:132
+msgctxt "ProblemsPanel"
+msgid "{} of {} files have a value for “{}”."
+msgstr "{} de {} archivos tienen un valor para “{}”."
+
+#: crates/app/ui/recipe.slint:115
+msgctxt "InsertPicker"
+msgid "Insert value…"
+msgstr "Insertar valor…"
+
+#: crates/app/ui/recipe.slint:121
+msgctxt "InsertPicker"
+msgid "Hide syntax"
+msgstr "Ocultar sintaxis"
+
+#: crates/app/ui/recipe.slint:121
+msgctxt "InsertPicker"
+msgid "Syntax help"
+msgstr "Ayuda de sintaxis"
+
+#: crates/app/ui/recipe.slint:153
+msgctxt "InsertPicker"
+msgid "Search…"
+msgstr "Buscar…"
+
+#: crates/app/ui/recipe.slint:166
+msgctxt "InsertPicker"
+msgid "Nothing matches"
+msgstr "Sin resultados"
+
+#: crates/app/ui/recipe.slint:232
+msgctxt "InsertPicker"
+msgid "as needed"
+msgstr "según haga falta"
+
+#: crates/app/ui/recipe.slint:292
+msgctxt "ConditionEditor"
+msgid "Value to test"
+msgstr "Valor que se comprueba"
+
+#: crates/app/ui/recipe.slint:300
+msgctxt "ConditionEditor"
+msgid "Comparison"
+msgstr "Comparación"
+
+#: crates/app/ui/recipe.slint:317
+msgctxt "ConditionEditor"
+msgid "jpg, png, …"
+msgstr "jpg, png, …"
+
+#: crates/app/ui/recipe.slint:318
+msgctxt "ConditionEditor"
+msgid "Compare with"
+msgstr "Comparar con"
+
+#: crates/app/ui/recipe.slint:325
+msgctxt "ConditionEditor"
+msgid ""
+"Write a day as 2024-07-15, a month as 2024-07, a year as 2024, or a time as "
+"2024-07-15 14:30."
+msgstr ""
+"Escribe un día como 2024-07-15, un mes como 2024-07, un año como 2024 o una "
+"hora como 2024-07-15 14:30."
+
+#: crates/app/ui/recipe.slint:333
+msgctxt "ConditionEditor"
+msgid "Add a condition"
+msgstr "Añadir una condición"
+
+#: crates/app/ui/recipe.slint:333
+msgctxt "ConditionEditor"
+msgid "Add another"
+msgstr "Añadir otra"
+
+#: crates/app/ui/recipe.slint:348
+msgctxt "ConditionEditor"
+msgid "True for the {} selected files and no others:"
+msgstr "Se cumple en los archivos seleccionados ({}) y en ningún otro:"
+
+#: crates/app/ui/recipe.slint:349
+msgctxt "ConditionEditor"
+msgid "Nothing simple sets the {} selected files apart from the rest."
+msgstr "Nada sencillo distingue los archivos seleccionados ({}) del resto."
+
+#: crates/app/ui/recipe.slint:375
+msgctxt "ConditionEditor"
+msgid "Use the builder"
+msgstr "Usar el editor visual"
+
+#: crates/app/ui/recipe.slint:375
+msgctxt "ConditionEditor"
+msgid "Write it myself"
+msgstr "Escribirla a mano"
+
+#: crates/app/ui/recipe.slint:378
+msgctxt "ConditionEditor"
+msgid "This condition is too detailed for the builder."
+msgstr "Esta condición es demasiado compleja para el editor visual."
+
+#: crates/app/ui/recipe.slint:382
+msgctxt "ConditionEditor"
+msgid "Hide help"
+msgstr "Ocultar ayuda"
+
+#: crates/app/ui/recipe.slint:382
+msgctxt "ConditionEditor"
+msgid "? How to write conditions"
+msgstr "? Cómo escribir condiciones"
+
+#: crates/app/ui/recipe.slint:389
+msgctxt "ConditionEditor"
+msgid ""
+"Compare a value with ==  !=  <  <=  >  >=, test it against a pattern with ~, "
+"or against a list with in. Join with and, or, not, and group with ( ). "
+"exists(value) is true when the file has that value. Text goes in 'quotes'; "
+"values are the same as in templates, without the braces. Click an example to "
+"use it:"
+msgstr ""
+"Compara un valor con ==  !=  <  <=  >  >=, compruébalo con un patrón usando "
+"~ o con una lista usando in. Combina con and, or, not y agrupa con ( ). "
+"exists(value) se cumple cuando el archivo tiene ese valor. El texto va entre "
+"'comillas'; los valores son los mismos que en las plantillas, sin las "
+"llaves. Haz clic en un ejemplo para usarlo:"
+
+#: crates/app/ui/recipe.slint:395
+msgctxt "ConditionEditor"
+msgid "only these file types"
+msgstr "solo estos tipos de archivo"
+
+#: crates/app/ui/recipe.slint:396
+msgctxt "ConditionEditor"
+msgid "only files that have an artist"
+msgstr "solo archivos que tienen artista"
+
+#: crates/app/ui/recipe.slint:397
+msgctxt "ConditionEditor"
+msgid "released in the 2000s"
+msgstr "publicado en la década de 2000"
+
+#: crates/app/ui/recipe.slint:398
+msgctxt "ConditionEditor"
+msgid "name starts with IMG_"
+msgstr "el nombre empieza por IMG_"
+
+#: crates/app/ui/recipe.slint:399
+msgctxt "ConditionEditor"
+msgid "everything but these types"
+msgstr "todo excepto estos tipos"
+
+#: crates/app/ui/recipe.slint:400
+msgctxt "ConditionEditor"
+msgid "larger than 10 MB"
+msgstr "de más de 10 MB"
+
+#: crates/app/ui/recipe.slint:401
+msgctxt "ConditionEditor"
+msgid "taken in 2024 or later"
+msgstr "capturado en 2024 o después"
+
+#: crates/app/ui/recipe.slint:402
+msgctxt "ConditionEditor"
+msgid "folders only"
+msgstr "solo carpetas"
+
+#: crates/app/ui/recipe.slint:304
+msgctxt "ConditionEditor"
+msgid "Remove this condition"
+msgstr "Quitar esta condición"
+
+#: crates/app/ui/recipe.slint:318
+msgctxt "ConditionEditor"
+msgid "Which conditions must hold"
+msgstr "Qué condiciones deben cumplirse"
+
+#: crates/app/ui/recipe.slint:453
+msgctxt "FieldEditor"
+msgid "No file: only the entries above"
+msgstr "Sin archivo: solo las entradas de arriba"
+
+#: crates/app/ui/recipe.slint:453
+msgctxt "FieldEditor"
+msgid "Each file's own folder"
+msgstr "La carpeta de cada archivo"
+
+#: crates/app/ui/recipe.slint:456
+msgctxt "FieldEditor"
+msgid "Use file…"
+msgstr "Elegir archivo…"
+
+#: crates/app/ui/recipe.slint:456
+msgctxt "FieldEditor"
+msgid "Choose…"
+msgstr "Elegir…"
+
+#: crates/app/ui/recipe.slint:467
+msgctxt "FieldEditor"
+msgid ""
+"Values: {{stem}} name, {{modified:%Y-%m-%d}} date with a format, {{n:03}} "
+"number with 3 digits. Change them: {{stem|lower}}, |upper, |title, |"
+"replace('a','b'), {{stem[0..8]}} first 8 characters. Fallback when missing: "
+"{{audio.artist ?? 'Unknown'}}. Text outside {{ }} is kept as typed."
+msgstr ""
+"Valores: {{stem}} nombre, {{modified:%Y-%m-%d}} fecha con formato, {{n:03}} "
+"número de 3 cifras. Para modificarlos: {{stem|lower}}, |upper, |title, |"
+"replace('a','b'), {{stem[0..8]}} primeros 8 caracteres. Alternativa si falta "
+"el valor: {{audio.artist ?? 'Unknown'}}. El texto fuera de {{ }} se conserva "
+"tal como se escribe."
+
+#: crates/app/ui/recipe.slint:726
+msgctxt "GroupHeader"
+msgid "{n} step"
+msgid_plural "{n} steps"
+msgstr[0] "{n} paso"
+msgstr[1] "{n} pasos"
+
+#: crates/app/ui/recipe.slint:741
+msgctxt "GroupHeader"
+msgid "Group actions"
+msgstr "Acciones del grupo"
+
+#: crates/app/ui/recipe.slint:759
+msgctxt "GroupHeader"
+msgid "Rename group…"
+msgstr "Renombrar grupo…"
+
+#: crates/app/ui/recipe.slint:760
+msgctxt "GroupHeader"
+msgid "Move group up"
+msgstr "Subir grupo"
+
+#: crates/app/ui/recipe.slint:761
+msgctxt "GroupHeader"
+msgid "Move group down"
+msgstr "Bajar grupo"
+
+#: crates/app/ui/recipe.slint:762
+msgctxt "GroupHeader"
+msgid "Duplicate group"
+msgstr "Duplicar grupo"
+
+#: crates/app/ui/recipe.slint:763
+msgctxt "GroupHeader"
+msgid "Ungroup (keep the steps)"
+msgstr "Desagrupar (conservar los pasos)"
+
+#: crates/app/ui/recipe.slint:764
+msgctxt "GroupHeader"
+msgid "Delete group and steps"
+msgstr "Eliminar grupo y pasos"
+
+#: crates/app/ui/recipe.slint:897
+msgctxt "StepCardView"
+msgid "Off"
+msgstr "Desactivado"
+
+#: crates/app/ui/recipe.slint:916
+msgctxt "StepCardView"
+msgid "Step actions"
+msgstr "Acciones del paso"
+
+#: crates/app/ui/recipe.slint:939
+msgctxt "StepCardView"
+msgid "Turn off"
+msgstr "Desactivar"
+
+#: crates/app/ui/recipe.slint:939
+msgctxt "StepCardView"
+msgid "Turn on"
+msgstr "Activar"
+
+#: crates/app/ui/recipe.slint:940
+msgctxt "StepCardView"
+msgid "Move up"
+msgstr "Subir"
+
+#: crates/app/ui/recipe.slint:941
+msgctxt "StepCardView"
+msgid "Move down"
+msgstr "Bajar"
+
+#: crates/app/ui/recipe.slint:942
+msgctxt "StepCardView"
+msgid "Duplicate"
+msgstr "Duplicar"
+
+#: crates/app/ui/recipe.slint:943
+msgctxt "StepCardView"
+msgid "Put in a new group…"
+msgstr "Poner en un grupo nuevo…"
+
+#: crates/app/ui/recipe.slint:944
+msgctxt "StepCardView"
+msgid "Add to “{}”"
+msgstr "Añadir a “{}”"
+
+#: crates/app/ui/recipe.slint:945
+msgctxt "StepCardView"
+msgid "Take out of the group"
+msgstr "Sacar del grupo"
+
+#: crates/app/ui/recipe.slint:946
+msgctxt "StepCardView"
+msgid "Save as preset…"
+msgstr "Guardar como preajuste…"
+
+#: crates/app/ui/recipe.slint:947
+msgctxt "StepCardView"
+msgid "Inspect this step"
+msgstr "Inspeccionar este paso"
+
+#: crates/app/ui/recipe.slint:948
+msgctxt "StepCardView"
+msgid "Delete"
+msgstr "Eliminar"
+
+#: crates/app/ui/recipe.slint:984
+msgctxt "StepLibrary"
+msgid "Search steps: number, date, folder, case…"
+msgstr "Buscar pasos: número, fecha, carpeta, mayúsculas…"
+
+#: crates/app/ui/recipe.slint:989
+msgctxt "StepLibrary"
+msgid "No step matches. Try other words, or “Custom name” for anything else."
+msgstr ""
+"Ningún paso coincide. Prueba con otras palabras o usa “Nombre personalizado” "
+"para todo lo demás."
+
+#: crates/app/ui/recipe.slint:1132
+msgctxt "RecipePanel"
+msgid "Open a recipe…"
+msgstr "Abrir una receta…"
+
+#: crates/app/ui/recipe.slint:1135
+msgctxt "RecipePanel"
+msgid "New"
+msgstr "Nueva"
+
+#: crates/app/ui/recipe.slint:1149
+msgctxt "RecipePanel"
+msgid "Save"
+msgstr "Guardar"
+
+#: crates/app/ui/recipe.slint:1150
+msgctxt "RecipePanel"
+msgid "Save as…"
+msgstr "Guardar como…"
+
+#: crates/app/ui/recipe.slint:1160
+msgctxt "RecipePanel"
+msgid "ASKS FOR"
+msgstr "DATOS QUE PIDE"
+
+#: crates/app/ui/recipe.slint:1182
+msgctxt "RecipePanel"
+msgid "Recipe settings"
+msgstr "Ajustes de la receta"
+
+#: crates/app/ui/recipe.slint:1200
+msgctxt "RecipePanel"
+msgid "STEPS"
+msgstr "PASOS"
+
+#: crates/app/ui/recipe.slint:1203
+msgctxt "RecipePanel"
+msgid "No steps yet. Pick a goal on the left, or add a step."
+msgstr "Aún no hay pasos. Elige un objetivo a la izquierda o añade un paso."
+
+#: crates/app/ui/recipe.slint:1280
+msgctxt "RecipePanel"
+msgid "For the selected file"
+msgstr "Para el archivo seleccionado"
+
+#: crates/app/ui/recipe.slint:1292
+msgctxt "RecipePanel"
+msgid "unchanged (the condition doesn't match)"
+msgstr "sin cambios (la condición no se cumple)"
+
+#: crates/app/ui/recipe.slint:1293
+msgctxt "RecipePanel"
+msgid "unchanged (step turned off)"
+msgstr "sin cambios (paso desactivado)"
+
+#: crates/app/ui/recipe.slint:1294
+msgctxt "RecipePanel"
+msgid "not reached (an earlier step has a problem)"
+msgstr "no alcanzado (un paso anterior tiene un problema)"
+
+#: crates/app/ui/recipe.slint:1295
+msgctxt "RecipePanel"
+msgid "named like {}"
+msgstr "con el mismo nombre que {}"
+
+#: crates/app/ui/recipe.slint:1338
+msgctxt "RecipePanel"
+msgid "…or rename by example"
+msgstr "…o renombrar con un ejemplo"
+
+#: crates/app/ui/recipe.slint:1346
+msgctxt "RecipePanel"
+msgid "Add step"
+msgstr "Añadir paso"
+
+#: crates/app/ui/recipe.slint:1010
+msgctxt "RecipePanel"
+msgid "Saved recipes"
+msgstr "Recetas guardadas"
+
+#: crates/app/ui/strings.slint:6
+msgctxt "Strings"
+msgid "name is not valid Unicode"
+msgstr "nombre no válido en Unicode"
+
+#: crates/app/ui/strings.slint:7
+msgctxt "Strings"
+msgid "name is empty"
+msgstr "nombre vacío"
+
+#: crates/app/ui/strings.slint:8
+msgctxt "Strings"
+msgid "contains the character “{}”"
+msgstr "contiene el carácter “{}”"
+
+#: crates/app/ui/strings.slint:9
+msgctxt "Strings"
+msgid "“{}” is a reserved name on Windows"
+msgstr "“{}” es un nombre reservado en Windows"
+
+#: crates/app/ui/strings.slint:10
+msgctxt "Strings"
+msgid "ends with a dot or a space"
+msgstr "termina en un punto o un espacio"
+
+#: crates/app/ui/strings.slint:11
+msgctxt "Strings"
+msgid "name is too long ({})"
+msgstr "nombre demasiado largo ({})"
+
+#: crates/app/ui/strings.slint:12
+msgctxt "Strings"
+msgid "path is too long ({})"
+msgstr "ruta demasiado larga ({})"
+
+#: crates/app/ui/strings.slint:13
+msgctxt "Strings"
+msgid "would leave its folder"
+msgstr "saldría de su carpeta"
+
+#: crates/app/ui/strings.slint:14
+msgctxt "Strings"
+msgid "folders can only be renamed in place"
+msgstr "las carpetas solo se pueden renombrar en su sitio"
+
+#: crates/app/ui/strings.slint:15
+msgctxt "Strings"
+msgid "same new name as {} other item(s)"
+msgstr "mismo nombre nuevo que otros elementos ({})"
+
+#: crates/app/ui/strings.slint:16
+msgctxt "Strings"
+msgid "an item with this name already exists"
+msgstr "ya existe un elemento con este nombre"
+
+#: crates/app/ui/strings.slint:17
+msgctxt "Strings"
+msgid "a parent of the new path is a file"
+msgstr "un elemento superior de la ruta nueva es un archivo"
+
+#: crates/app/ui/strings.slint:18
+msgctxt "Strings"
+msgid "new path is on another drive"
+msgstr "la ruta nueva está en otra unidad"
+
+#: crates/app/ui/strings.slint:19
+msgctxt "Strings"
+msgid "no longer exists"
+msgstr "ya no existe"
+
+#: crates/app/ui/strings.slint:21
+msgctxt "Strings"
+msgid "no value for “{}”"
+msgstr "sin valor para “{}”"
+
+#: crates/app/ui/strings.slint:22
+msgctxt "Strings"
+msgid "another file of this group has a problem"
+msgstr "otro archivo de este grupo tiene un problema"
+
+#: crates/app/ui/strings.slint:23
+msgctxt "Strings"
+msgid "folders can't be copied"
+msgstr "las carpetas no se pueden copiar"
+
+#: crates/app/ui/strings.slint:24
+msgctxt "Strings"
+msgid "the copy would replace the original"
+msgstr "la copia reemplazaría al original"
+
+#: crates/app/ui/strings.slint:25
+msgctxt "Strings"
+msgid "not enough free space on the target drive (needed / free: {})"
+msgstr ""
+"no hay suficiente espacio libre en la unidad de destino (necesario / libre: "
+"{})"
+
+#: crates/app/ui/strings.slint:30
+msgctxt "Strings"
+msgid "Custom name (advanced)"
+msgstr "Nombre personalizado (avanzado)"
+
+#: crates/app/ui/strings.slint:31
+msgctxt "Strings"
+msgid "Number"
+msgstr "Número"
+
+#: crates/app/ui/strings.slint:32
+msgctxt "Strings"
+msgid "Add date"
+msgstr "Añadir fecha"
+
+#: crates/app/ui/strings.slint:33
+msgctxt "Strings"
+msgid "Add file info"
+msgstr "Añadir datos del archivo"
+
+#: crates/app/ui/strings.slint:34
+msgctxt "Strings"
+msgid "Sort into folders"
+msgstr "Clasificar en carpetas"
+
+#: crates/app/ui/strings.slint:35
+msgctxt "Strings"
+msgid "Pad numbers"
+msgstr "Rellenar números"
+
+#: crates/app/ui/strings.slint:36
+msgctxt "Strings"
+msgid "Take apart the name"
+msgstr "Descomponer el nombre"
+
+#: crates/app/ui/strings.slint:37
+msgctxt "Strings"
+msgid "Swap parts"
+msgstr "Intercambiar partes"
+
+#: crates/app/ui/strings.slint:38
+msgctxt "Strings"
+msgid "Shorten"
+msgstr "Acortar"
+
+#: crates/app/ui/strings.slint:39
+msgctxt "Strings"
+msgid "Set new name"
+msgstr "Poner nombre nuevo"
+
+#: crates/app/ui/strings.slint:40
+msgctxt "Strings"
+msgid "Replace"
+msgstr "Reemplazar"
+
+#: crates/app/ui/strings.slint:41
+msgctxt "Strings"
+msgid "Change case"
+msgstr "Cambiar mayúsculas"
+
+#: crates/app/ui/strings.slint:42
+msgctxt "Strings"
+msgid "Insert"
+msgstr "Insertar"
+
+#: crates/app/ui/strings.slint:43
+msgctxt "Strings"
+msgid "Remove"
+msgstr "Quitar"
+
+#: crates/app/ui/strings.slint:44 crates/app/ui/strings.slint:399
+msgctxt "Strings"
+msgid "Extension"
+msgstr "Extensión"
+
+#: crates/app/ui/strings.slint:45
+msgctxt "Strings"
+msgid "Make names safe"
+msgstr "Hacer seguros los nombres"
+
+#: crates/app/ui/strings.slint:46
+msgctxt "Strings"
+msgid "Clean up"
+msgstr "Limpiar"
+
+#: crates/app/ui/strings.slint:47
+msgctxt "Strings"
+msgid "Clear name"
+msgstr "Vaciar nombre"
+
+#: crates/app/ui/strings.slint:48
+msgctxt "Strings"
+msgid "Unknown step"
+msgstr "Paso desconocido"
+
+#: crates/app/ui/strings.slint:52
+msgctxt "Strings"
+msgid ""
+"Build the whole name from values, e.g. {{audio.artist}} - {{audio.title}}. "
+"Use “Insert value” to add them without typing the syntax."
+msgstr ""
+"Construye el nombre completo a partir de valores, p. ej. {{audio.artist}} - "
+"{{audio.title}}. Usa “Insertar valor” para añadirlos sin escribir la "
+"sintaxis."
+
+#: crates/app/ui/strings.slint:53
+msgctxt "Strings"
+msgid "Add a running number before or after the name"
+msgstr "Añade un número correlativo antes o después del nombre"
+
+#: crates/app/ui/strings.slint:54
+msgctxt "Strings"
+msgid "Add when the photo was taken, or the file's date"
+msgstr "Añade la fecha de captura de la foto o la fecha del archivo"
+
+#: crates/app/ui/strings.slint:55
+msgctxt "Strings"
+msgid "Add a tag or detail: artist, album, camera, folder…"
+msgstr "Añade una etiqueta o un detalle: artista, álbum, cámara, carpeta…"
+
+#: crates/app/ui/strings.slint:56
+msgctxt "Strings"
+msgid "Move files into folders by date, artist, type…"
+msgstr "Mueve archivos a carpetas por fecha, artista, tipo…"
+
+#: crates/app/ui/strings.slint:57
+msgctxt "Strings"
+msgid "Give numbers in names leading zeros so they sort right"
+msgstr ""
+"Añade ceros a la izquierda a los números de los nombres para que se ordenen "
+"bien"
+
+#: crates/app/ui/strings.slint:58
+msgctxt "Strings"
+msgid ""
+"Find a piece of the name (episode, date, number, text) and keep it as a "
+"value. Later steps use it as {{part.season}}, {{part.episode}}, "
+"{{part.date}}, {{part.number}} or {{part.text}}; “Insert value” is not "
+"needed, type it into a Custom name or Insert step."
+msgstr ""
+"Busca una parte del nombre (episodio, fecha, número, texto) y la conserva "
+"como valor. Los pasos posteriores la usan como {{part.season}}, "
+"{{part.episode}}, {{part.date}}, {{part.number}} o {{part.text}}; no hace "
+"falta “Insertar valor”: escríbelo en un paso “Nombre personalizado” o "
+"“Insertar”."
+
+#: crates/app/ui/strings.slint:59
+msgctxt "Strings"
+msgid "Swap the text around a separator"
+msgstr "Intercambia el texto a ambos lados de un separador"
+
+#: crates/app/ui/strings.slint:60
+msgctxt "Strings"
+msgid "Cut long names to a maximum length (the extension stays)"
+msgstr ""
+"Recorta los nombres largos a una longitud máxima (la extensión se conserva)"
+
+#: crates/app/ui/strings.slint:61
+msgctxt "Strings"
+msgid "Replace the name with your own text"
+msgstr "Reemplaza el nombre por tu propio texto"
+
+#: crates/app/ui/strings.slint:62
+msgctxt "Strings"
+msgid "Find and replace text or patterns"
+msgstr "Busca y reemplaza texto o patrones"
+
+#: crates/app/ui/strings.slint:63
+msgctxt "Strings"
+msgid "lower, UPPER, Title or Sentence case"
+msgstr "minúsculas, MAYÚSCULAS, Mayúscula En Cada Palabra o Mayúscula inicial"
+
+#: crates/app/ui/strings.slint:64
+msgctxt "Strings"
+msgid "Add text at the start, end or a position"
+msgstr "Añade texto al principio, al final o en una posición"
+
+#: crates/app/ui/strings.slint:65
+msgctxt "Strings"
+msgid "Cut characters, brackets or spaces"
+msgstr "Quita caracteres, paréntesis o espacios"
+
+#: crates/app/ui/strings.slint:66
+msgctxt "Strings"
+msgid "Change or tidy the extension"
+msgstr "Cambia o unifica la extensión"
+
+#: crates/app/ui/strings.slint:67
+msgctxt "Strings"
+msgid "Replace characters not allowed in names"
+msgstr "Reemplaza los caracteres no permitidos en los nombres"
+
+#: crates/app/ui/strings.slint:68
+msgctxt "Strings"
+msgid "Remove [tags], {{extras}} and underscores"
+msgstr "Quita [etiquetas], {{extras}} y guiones bajos"
+
+#: crates/app/ui/strings.slint:69
+msgctxt "Strings"
+msgid "Empty the name, keep the extension, then build a new one"
+msgstr "Vacía el nombre, conserva la extensión y después crea uno nuevo"
+
+#: crates/app/ui/strings.slint:75
+msgctxt "Strings"
+msgid ""
+"New: “Inspect” (top bar) follows one example file through the recipe, step "
+"by step."
+msgstr ""
+"Novedad: “Inspeccionar” (barra superior) sigue un archivo de ejemplo por la "
+"receta, paso a paso."
+
+#: crates/app/ui/strings.slint:79
+msgctxt "Strings"
+msgid "my_file → my file"
+msgstr "mi_archivo → mi archivo"
+
+#: crates/app/ui/strings.slint:80
+msgctxt "Strings"
+msgid "holiday → holiday 2024"
+msgstr "vacaciones → vacaciones 2024"
+
+#: crates/app/ui/strings.slint:81
+msgctxt "Strings"
+msgid "IMG_0042 → 0042"
+msgstr "IMG_0042 → 0042"
+
+#: crates/app/ui/strings.slint:82
+msgctxt "Strings"
+msgid "the cure → The Cure"
+msgstr "the cure → The Cure"
+
+#: crates/app/ui/strings.slint:83
+msgctxt "Strings"
+msgid "Artist - Title → Title - Artist"
+msgstr "Artista - Título → Título - Artista"
+
+#: crates/app/ui/strings.slint:84
+msgctxt "Strings"
+msgid "A very long name → A very…"
+msgstr "Un nombre muy largo → Un nombre…"
+
+#: crates/app/ui/strings.slint:85
+msgctxt "Strings"
+msgid "IMG_0042 → Holiday"
+msgstr "IMG_0042 → Vacaciones"
+
+#: crates/app/ui/strings.slint:86
+msgctxt "Strings"
+msgid "holiday → 001 holiday"
+msgstr "vacaciones → 001 vacaciones"
+
+#: crates/app/ui/strings.slint:87
+msgctxt "Strings"
+msgid "IMG_0042 → 2024-07-15 IMG_0042"
+msgstr "IMG_0042 → 2024-07-15 IMG_0042"
+
+#: crates/app/ui/strings.slint:88
+msgctxt "Strings"
+msgid "Track 1 → Track 01"
+msgstr "Pista 1 → Pista 01"
+
+#: crates/app/ui/strings.slint:89
+msgctxt "Strings"
+msgid "show.s1e2.mkv → season 1, episode 2"
+msgstr "show.s1e2.mkv → temporada 1, episodio 2"
+
+#: crates/app/ui/strings.slint:90
+msgctxt "Strings"
+msgid "song → song - Artist"
+msgstr "canción → canción - Artista"
+
+#: crates/app/ui/strings.slint:91
+msgctxt "Strings"
+msgid "IMG_0042 → 2024/2024-07-15/IMG_0042"
+msgstr "IMG_0042 → 2024/2024-07-15/IMG_0042"
+
+#: crates/app/ui/strings.slint:92
+msgctxt "Strings"
+msgid "My_Song [HD] → My Song"
+msgstr "Mi_canción [HD] → Mi canción"
+
+#: crates/app/ui/strings.slint:93
+msgctxt "Strings"
+msgid "a:b?.txt → a_b_.txt"
+msgstr "a:b?.txt → a_b_.txt"
+
+#: crates/app/ui/strings.slint:94
+msgctxt "Strings"
+msgid ".JPEG → .jpg"
+msgstr ".JPEG → .jpg"
+
+#: crates/app/ui/strings.slint:95
+msgctxt "Strings"
+msgid "IMG_0042.jpg → .jpg"
+msgstr "IMG_0042.jpg → .jpg"
+
+#: crates/app/ui/strings.slint:103
+msgctxt "Strings"
+msgid "New name is already taken"
+msgstr "El nombre nuevo ya está en uso"
+
+#: crates/app/ui/strings.slint:104
+msgctxt "Strings"
+msgid "Character or name other systems don't allow"
+msgstr "Carácter o nombre no permitido en otros sistemas"
+
+#: crates/app/ui/strings.slint:105
+msgctxt "Strings"
+msgid "Name is too long"
+msgstr "Nombre demasiado largo"
+
+#: crates/app/ui/strings.slint:106
+msgctxt "Strings"
+msgid "Path is too long"
+msgstr "Ruta demasiado larga"
+
+#: crates/app/ui/strings.slint:107
+msgctxt "Strings"
+msgid "No value for “{}”"
+msgstr "Sin valor para “{}”"
+
+#: crates/app/ui/strings.slint:108
+msgctxt "Strings"
+msgid "New name would be empty"
+msgstr "El nombre nuevo quedaría vacío"
+
+#: crates/app/ui/strings.slint:109
+msgctxt "Strings"
+msgid "Folders can't be moved or copied this way"
+msgstr "Las carpetas no se pueden mover ni copiar así"
+
+#: crates/app/ui/strings.slint:110
+msgctxt "Strings"
+msgid "Not enough space on the target drive"
+msgstr "No hay suficiente espacio en la unidad de destino"
+
+#: crates/app/ui/strings.slint:111
+msgctxt "Strings"
+msgid "No longer there, or can't be read"
+msgstr "Ya no está o no se puede leer"
+
+#: crates/app/ui/strings.slint:112
+msgctxt "Strings"
+msgid "A step failed: {}"
+msgstr "Ha fallado un paso: {}"
+
+#: crates/app/ui/strings.slint:113
+msgctxt "Strings"
+msgid "Belongs to a file that has a problem"
+msgstr "Pertenece a un archivo que tiene un problema"
+
+#: crates/app/ui/strings.slint:114
+msgctxt "Strings"
+msgid "Can't be renamed like this"
+msgstr "No se puede renombrar así"
+
+#: crates/app/ui/strings.slint:117
+msgctxt "Strings"
+msgid "Choose a shorter destination folder or shorter folder names."
+msgstr ""
+"Elige una carpeta de destino más corta o nombres de carpeta más cortos."
+
+#: crates/app/ui/strings.slint:118
+msgctxt "Strings"
+msgid "Free some space on the target drive, or rename fewer files at once."
+msgstr ""
+"Libera espacio en la unidad de destino o renombra menos archivos a la vez."
+
+#: crates/app/ui/strings.slint:119
+msgctxt "Strings"
+msgid "They are renamed together with that file once its problem is solved."
+msgstr "Se renombran junto con ese archivo en cuanto se resuelve su problema."
+
+#: crates/app/ui/strings.slint:124
+msgctxt "Strings"
+msgid "Enter the text to swap around."
+msgstr "Indica el texto que separa las partes que se intercambian."
+
+#: crates/app/ui/strings.slint:125
+msgctxt "Strings"
+msgid "The length must be at least 1."
+msgstr "La longitud debe ser al menos 1."
+
+#: crates/app/ui/strings.slint:126
+msgctxt "Strings"
+msgid "Contains a character that is not allowed in names."
+msgstr "Contiene un carácter que no está permitido en los nombres."
+
+#: crates/app/ui/strings.slint:127
+msgctxt "Strings"
+msgid "Use 1 for the first match, -1 for the last."
+msgstr "Usa 1 para la primera coincidencia, -1 para la última."
+
+#: crates/app/ui/strings.slint:128
+msgctxt "Strings"
+msgid "Use 1 to 12 digits."
+msgstr "Usa de 1 a 12 cifras."
+
+#: crates/app/ui/strings.slint:129
+msgctxt "Strings"
+msgid "The increment can't be 0."
+msgstr "El incremento no puede ser 0."
+
+#: crates/app/ui/strings.slint:130
+msgctxt "Strings"
+msgid "A date format can't contain {{ or }}."
+msgstr "Un formato de fecha no puede contener {{ ni }}."
+
+#: crates/app/ui/strings.slint:131
+msgctxt "Strings"
+msgid "A date format needs at least one %-code, for example %Y-%m-%d."
+msgstr ""
+"Un formato de fecha necesita al menos un código %, por ejemplo %Y-%m-%d."
+
+#: crates/app/ui/strings.slint:132
+msgctxt "Strings"
+msgid "A folder name can't contain / or \\."
+msgstr "Un nombre de carpeta no puede contener / ni \\."
+
+#: crates/app/ui/strings.slint:133
+msgctxt "Strings"
+msgid "Enter the text that separates the parts."
+msgstr "Indica el texto que separa las partes."
+
+#: crates/app/ui/strings.slint:134
+msgctxt "Strings"
+msgid "Name what to keep, like (?<title>.+)."
+msgstr "Pon nombre a lo que se conserva, por ejemplo (?<title>.+)."
+
+#: crates/app/ui/strings.slint:135
+msgctxt "Strings"
+msgid "This step type is not known to this version."
+msgstr "Esta versión no conoce este tipo de paso."
+
+#: crates/app/ui/strings.slint:136
+msgctxt "Strings"
+msgid "Unknown value “{}” (at position {}). Did you mean “{}”?"
+msgstr "Valor desconocido “{}” (en la posición {}). ¿Querías decir “{}”?"
+
+#: crates/app/ui/strings.slint:137
+msgctxt "Strings"
+msgid "Unknown value “{}” (at position {})."
+msgstr "Valor desconocido “{}” (en la posición {})."
+
+#: crates/app/ui/strings.slint:138
+msgctxt "Strings"
+msgid "Unknown parameter “{}” (at position {})."
+msgstr "Parámetro desconocido “{}” (en la posición {})."
+
+#: crates/app/ui/strings.slint:139
+msgctxt "Strings"
+msgid "Unknown counter “{}” (at position {})."
+msgstr "Contador desconocido “{}” (en la posición {})."
+
+#: crates/app/ui/strings.slint:140
+msgctxt "Strings"
+msgid "Unknown lookup table “{}”."
+msgstr "Tabla de equivalencias desconocida “{}”."
+
+#: crates/app/ui/strings.slint:141
+msgctxt "Strings"
+msgid "Unknown value “{}”."
+msgstr "Valor desconocido “{}”."
+
+#: crates/app/ui/strings.slint:142
+msgctxt "Strings"
+msgid "Not a valid pattern: {}"
+msgstr "Patrón no válido: {}"
+
+#: crates/app/ui/strings.slint:143
+msgctxt "Strings"
+msgid "Not a valid date format: {}"
+msgstr "Formato de fecha no válido: {}"
+
+#: crates/app/ui/strings.slint:144
+msgctxt "Strings"
+msgid "No value for “{}”."
+msgstr "Sin valor para “{}”."
+
+#: crates/app/ui/strings.slint:145
+msgctxt "Strings"
+msgid "“{}” is not a date. Write it like 2024-07-31."
+msgstr "“{}” no es una fecha. Escríbela como 2024-07-31."
+
+#: crates/app/ui/strings.slint:146
+msgctxt "Strings"
+msgid "Counters can't be used here."
+msgstr "Aquí no se pueden usar contadores."
+
+#: crates/app/ui/strings.slint:147
+msgctxt "Strings"
+msgid "Parts taken from the name can't be used here."
+msgstr "Aquí no se pueden usar partes extraídas del nombre."
+
+#: crates/app/ui/strings.slint:148
+msgctxt "Strings"
+msgid "Applies to {} of {} files."
+msgstr "Se aplica a {} de {} archivos."
+
+#: crates/app/ui/strings.slint:150
+msgctxt "Strings"
+msgid "Name of the group"
+msgstr "Nombre del grupo"
+
+#: crates/app/ui/strings.slint:151
+msgctxt "Strings"
+msgid "Group"
+msgstr "Grupo"
+
+#: crates/app/ui/strings.slint:152
+msgctxt "Strings"
+msgid "{} (copy)"
+msgstr "{} (copia)"
+
+#: crates/app/ui/strings.slint:154
+msgctxt "Strings"
+msgid "Added the step “{}”"
+msgstr "Paso “{}” añadido"
+
+#: crates/app/ui/strings.slint:157
+msgctxt "Strings"
+msgid "Added “{}” to the name"
+msgstr "“{}” añadido al nombre"
+
+#: crates/app/ui/strings.slint:161
+msgctxt "Strings"
+msgid "solves {}, but {} new"
+msgstr "resuelve {}, pero crea {}"
+
+#: crates/app/ui/strings.slint:162
+msgctxt "Strings"
+msgid "solves {}"
+msgstr "resuelve {}"
+
+#: crates/app/ui/strings.slint:165
+msgctxt "Strings"
+msgid "Add (2), (3), … to the clashing names"
+msgstr "Añadir (2), (3), … a los nombres en conflicto"
+
+#: crates/app/ui/strings.slint:166
+msgctxt "Strings"
+msgid "Add “{}” to every name"
+msgstr "Añadir “{}” a todos los nombres"
+
+#: crates/app/ui/strings.slint:167
+msgctxt "Strings"
+msgid "Add a “Make names safe” step"
+msgstr "Añadir un paso “Hacer seguros los nombres”"
+
+#: crates/app/ui/strings.slint:168
+msgctxt "Strings"
+msgid "Stop checking for Windows & Mac"
+msgstr "Dejar de comprobar para Windows y Mac"
+
+#: crates/app/ui/strings.slint:169
+msgctxt "Strings"
+msgid "Use “Unknown” instead"
+msgstr "Usar “Unknown” en su lugar"
+
+#: crates/app/ui/strings.slint:170
+msgctxt "Strings"
+msgid "Leave those names as they are"
+msgstr "Dejar esos nombres como están"
+
+#: crates/app/ui/strings.slint:171
+msgctxt "Strings"
+msgid "Use the file's own date instead"
+msgstr "Usar la fecha del propio archivo"
+
+#: crates/app/ui/strings.slint:172
+msgctxt "Strings"
+msgid "Skip that step for files without it"
+msgstr "Omitir ese paso en los archivos que no lo tengan"
+
+#: crates/app/ui/strings.slint:173
+msgctxt "Strings"
+msgid "Keep the original name for these"
+msgstr "Conservar el nombre original de estos"
+
+#: crates/app/ui/strings.slint:174
+msgctxt "Strings"
+msgid "Leave these files out"
+msgstr "Excluir estos archivos"
+
+#: crates/app/ui/strings.slint:175
+msgctxt "Strings"
+msgid "Take them off the list"
+msgstr "Quitarlos de la lista"
+
+#: crates/app/ui/strings.slint:176
+msgctxt "Strings"
+msgid "Look again"
+msgstr "Volver a comprobar"
+
+#: crates/app/ui/strings.slint:177
+msgctxt "Strings"
+msgid "Show the step"
+msgstr "Mostrar el paso"
+
+#: crates/app/ui/strings.slint:182
+msgctxt "Strings"
+msgid "Sort photos into day folders"
+msgstr "Clasificar fotos en carpetas por día"
+
+#: crates/app/ui/strings.slint:183
+msgctxt "Strings"
+msgid "Organise music by its tags"
+msgstr "Organizar música por etiquetas"
+
+#: crates/app/ui/strings.slint:184
+msgctxt "Strings"
+msgid "Name series episodes (S01E01)"
+msgstr "Nombrar episodios de series (S01E01)"
+
+#: crates/app/ui/strings.slint:185
+msgctxt "Strings"
+msgid "Anime: overall and season number"
+msgstr "Anime: número global y de temporada"
+
+#: crates/app/ui/strings.slint:186
+msgctxt "Strings"
+msgid "Put the date in front"
+msgstr "Poner la fecha delante"
+
+#: crates/app/ui/strings.slint:187
+msgctxt "Strings"
+msgid "Number files"
+msgstr "Numerar archivos"
+
+#: crates/app/ui/strings.slint:188
+msgctxt "Strings"
+msgid "Clean up messy names"
+msgstr "Limpiar nombres desordenados"
+
+#: crates/app/ui/strings.slint:189
+msgctxt "Strings"
+msgid "Spaces instead of underscores"
+msgstr "Espacios en vez de guiones bajos"
+
+#: crates/app/ui/strings.slint:190
+msgctxt "Strings"
+msgid "Capitalise Every Word"
+msgstr "Mayúscula En Cada Palabra"
+
+#: crates/app/ui/strings.slint:191
+msgctxt "Strings"
+msgid "Tidy extensions"
+msgstr "Unificar extensiones"
+
+#: crates/app/ui/strings.slint:192
+msgctxt "Strings"
+msgid "Add a checksum"
+msgstr "Añadir suma de verificación"
+
+#: crates/app/ui/strings.slint:210
+msgctxt "Strings"
+msgid "As steps you can adjust"
+msgstr "Como pasos que puedes ajustar"
+
+#: crates/app/ui/strings.slint:211
+msgctxt "Strings"
+msgid "As one custom name (template)"
+msgstr "Como un nombre personalizado (plantilla)"
+
+#: crates/app/ui/strings.slint:212
+msgctxt "Strings"
+msgid "The same, with the number kept as typed"
+msgstr "Lo mismo, con el número tal como se escribió"
+
+#: crates/app/ui/strings.slint:217
+msgctxt "Strings"
+msgid "{}: the number in the current name"
+msgstr "{}: el número del nombre actual"
+
+#: crates/app/ui/strings.slint:218
+msgctxt "Strings"
+msgid "{}: counts up, starting at {}"
+msgstr "{}: cuenta a partir de {}"
+
+#: crates/app/ui/strings.slint:219
+msgctxt "Strings"
+msgid "{}: the same for every file"
+msgstr "{}: igual para todos los archivos"
+
+#: crates/app/ui/strings.slint:222
+msgctxt "Strings"
+msgid "{} of {} files are built differently and get no name this way"
+msgstr "{} de {} archivos tienen otra estructura y así no obtienen nombre"
+
+#: crates/app/ui/strings.slint:224
+msgctxt "Strings"
+msgid "Recipe built from your example"
+msgstr "Receta creada a partir de tu ejemplo"
+
+#: crates/app/ui/strings.slint:227
+msgctxt "Strings"
+msgid "Add files…"
+msgstr "Añadir archivos…"
+
+#: crates/app/ui/strings.slint:228
+msgctxt "Strings"
+msgid "Rename by example…"
+msgstr "Renombrar con un ejemplo…"
+
+#: crates/app/ui/strings.slint:229
+msgctxt "Strings"
+msgid "Add folder…"
+msgstr "Añadir carpeta…"
+
+#: crates/app/ui/strings.slint:230
+msgctxt "Strings"
+msgid "Clear the file list"
+msgstr "Vaciar la lista"
+
+#: crates/app/ui/strings.slint:231
+msgctxt "Strings"
+msgid "Rename the files now"
+msgstr "Renombrar los archivos ahora"
+
+#: crates/app/ui/strings.slint:232
+msgctxt "Strings"
+msgid "Undo"
+msgstr "Deshacer"
+
+#: crates/app/ui/strings.slint:233
+msgctxt "Strings"
+msgid "Redo"
+msgstr "Rehacer"
+
+#: crates/app/ui/strings.slint:234
+msgctxt "Strings"
+msgid "Show problems and fixes"
+msgstr "Mostrar problemas y correcciones"
+
+#: crates/app/ui/strings.slint:235
+msgctxt "Strings"
+msgid "Show file details"
+msgstr "Mostrar detalles del archivo"
+
+#: crates/app/ui/strings.slint:236
+msgctxt "Strings"
+msgid "Open the history"
+msgstr "Abrir el historial"
+
+#: crates/app/ui/strings.slint:237
+msgctxt "Strings"
+msgid "Open settings"
+msgstr "Abrir los ajustes"
+
+#: crates/app/ui/strings.slint:238
+msgctxt "Strings"
+msgid "Switch to Rename (all files)"
+msgstr "Cambiar a Renombrar (todos los archivos)"
+
+#: crates/app/ui/strings.slint:239
+msgctxt "Strings"
+msgid "Switch to Inspect (one file, step by step)"
+msgstr "Cambiar a Inspeccionar (un archivo, paso a paso)"
+
+#: crates/app/ui/strings.slint:240
+msgctxt "Strings"
+msgid "New recipe"
+msgstr "Nueva receta"
+
+#: crates/app/ui/strings.slint:241
+msgctxt "Strings"
+msgid "Save the recipe"
+msgstr "Guardar la receta"
+
+#: crates/app/ui/strings.slint:242
+msgctxt "Strings"
+msgid "Save the recipe as…"
+msgstr "Guardar la receta como…"
+
+#: crates/app/ui/strings.slint:245
+msgctxt "Strings"
+msgid "Add step: {}"
+msgstr "Añadir paso: {}"
+
+#: crates/app/ui/strings.slint:246
+msgctxt "Strings"
+msgid "Start with: {}"
+msgstr "Empezar con: {}"
+
+#: crates/app/ui/strings.slint:247
+msgctxt "Strings"
+msgid "Open recipe: {}"
+msgstr "Abrir receta: {}"
+
+#: crates/app/ui/strings.slint:249
+msgctxt "Strings"
+msgid "Command"
+msgstr "Comando"
+
+#: crates/app/ui/strings.slint:250 crates/app/ui/strings.slint:645
+msgctxt "Strings"
+msgid "Step"
+msgstr "Paso"
+
+#: crates/app/ui/strings.slint:251
+msgctxt "Strings"
+msgid "Goal"
+msgstr "Objetivo"
+
+#: crates/app/ui/strings.slint:252
+msgctxt "Strings"
+msgid "Recipe"
+msgstr "Receta"
+
+#: crates/app/ui/strings.slint:256
+msgctxt "Strings"
+msgid "{} copies: remove “Copy of”, “(1)”"
+msgstr "{} copias: quitar “Copy of”, “(1)”"
+
+#: crates/app/ui/strings.slint:257
+msgctxt "Strings"
+msgid "{} with underscores: use spaces"
+msgstr "{} con guiones bajos: usar espacios"
+
+#: crates/app/ui/strings.slint:258
+msgctxt "Strings"
+msgid "{} all upper or lower case: Capitalise Words"
+msgstr "{} solo en mayúsculas o minúsculas: Mayúscula En Cada Palabra"
+
+#: crates/app/ui/strings.slint:259
+msgctxt "Strings"
+msgid "{} untidy extensions: tidy them"
+msgstr "{} extensiones desiguales: unificarlas"
+
+#: crates/app/ui/strings.slint:260
+msgctxt "Strings"
+msgid "{} camera names: name by date taken"
+msgstr "{} nombres de cámara: usar la fecha de captura"
+
+#: crates/app/ui/strings.slint:261
+msgctxt "Strings"
+msgid "{} short numbers: pad with zeros"
+msgstr "{} números cortos: rellenar con ceros"
+
+#: crates/app/ui/strings.slint:262
+msgctxt "Strings"
+msgid "{} with [tags]: remove them"
+msgstr "{} con [etiquetas]: quitarlas"
+
+#: crates/app/ui/strings.slint:263
+msgctxt "Strings"
+msgid "{} with stray spaces: trim them"
+msgstr "{} con espacios sobrantes: quitarlos"
+
+#: crates/app/ui/strings.slint:267
+msgctxt "Strings"
+msgid "Mostly photos ({} of {}). Start with:"
+msgstr "Sobre todo fotos ({} de {}). Empezar con:"
+
+#: crates/app/ui/strings.slint:268
+msgctxt "Strings"
+msgid "Mostly music ({} of {}). Start with:"
+msgstr "Sobre todo música ({} de {}). Empezar con:"
+
+#: crates/app/ui/strings.slint:269
+msgctxt "Strings"
+msgid "Mostly videos ({} of {}). Start with:"
+msgstr "Sobre todo vídeos ({} de {}). Empezar con:"
+
+#: crates/app/ui/strings.slint:275
+msgctxt "Strings"
+msgid ""
+"Add a number [position], separated by [separator]. Start at [start], written "
+"as [digits]."
+msgstr ""
+"Añade un número [position]. Separador: [separator]. Empieza en [start]; "
+"cifras: [digits]."
+
+#: crates/app/ui/strings.slint:276
+msgctxt "Strings"
+msgid ""
+"Add [source] [position], written as [format] [custom_format] and separated "
+"by [separator]."
+msgstr ""
+"Añade [source] [position]. Separador: [separator]. Formato: [format] "
+"[custom_format]"
+
+#: crates/app/ui/strings.slint:277
+msgctxt "Strings"
+msgid ""
+"Add the [field] [position], separated by [separator]. If a file has none: "
+"[if_missing] [missing_text]"
+msgstr ""
+"Añade el valor [field] [position]. Separador: [separator]. Si un archivo no "
+"lo tiene: [if_missing] [missing_text]"
+
+#: crates/app/ui/strings.slint:278
+msgctxt "Strings"
+msgid "Sort into folders by [source] [by]."
+msgstr "Clasifica en carpetas según [source] [by]."
+
+#: crates/app/ui/strings.slint:279
+msgctxt "Strings"
+msgid "Pad [which] with zeros to [digits] digits."
+msgstr "Rellena [which] con ceros hasta [digits] cifras."
+
+#: crates/app/ui/strings.slint:280
+msgctxt "Strings"
+msgid ""
+"Find [what] [separator] [pattern] in the name and keep it for later steps."
+msgstr ""
+"Busca en el nombre [what] [separator] [pattern] y conserva lo encontrado "
+"para pasos posteriores."
+
+#: crates/app/ui/strings.slint:281
+msgctxt "Strings"
+msgid "Swap the parts around [at] [separator]"
+msgstr "Intercambia las partes a ambos lados de [at] aparición de [separator]"
+
+#: crates/app/ui/strings.slint:282
+msgctxt "Strings"
+msgid "Shorten names to at most [max] characters."
+msgstr "Acorta los nombres a [max] caracteres como máximo."
+
+#: crates/app/ui/strings.slint:283
+msgctxt "Strings"
+msgid "Replace the whole name with this text: [text]"
+msgstr "Reemplaza el nombre completo por este texto: [text]"
+
+#: crates/app/ui/strings.slint:284
+msgctxt "Strings"
+msgid "Remove the name and keep only the extension."
+msgstr "Quita el nombre y conserva solo la extensión."
+
+#: crates/app/ui/strings.slint:285
+msgctxt "Strings"
+msgid "Build [scope] from this template: [pattern]"
+msgstr "Construye [scope] con esta plantilla: [pattern]"
+
+#: crates/app/ui/strings.slint:286
+msgctxt "Strings"
+msgid "Find [find] and replace it with [replace] in [scope]."
+msgstr "Busca [find] y reemplázalo por [replace] en [scope]."
+
+#: crates/app/ui/strings.slint:287
+msgctxt "Strings"
+msgid "Change [scope] to [mode]."
+msgstr "Pasa [scope] a [mode]."
+
+#: crates/app/ui/strings.slint:288
+msgctxt "Strings"
+msgid "Insert this text [position]: [text]"
+msgstr "Inserta este texto [position]: [text]"
+
+#: crates/app/ui/strings.slint:289
+msgctxt "Strings"
+msgid ""
+"Remove [first] characters from the start and [last] from the end of [scope]."
+msgstr "En [scope], quita [first] caracteres del principio y [last] del final."
+
+#: crates/app/ui/strings.slint:290
+msgctxt "Strings"
+msgid "Make the extension [case]."
+msgstr "Formato de la extensión: [case]."
+
+#: crates/app/ui/strings.slint:291
+msgctxt "Strings"
+msgid ""
+"Make names safe for [target], replacing forbidden characters with "
+"[replacement]."
+msgstr ""
+"Haz que los nombres sean seguros en [target] y reemplaza los caracteres no "
+"permitidos por [replacement]."
+
+#: crates/app/ui/strings.slint:292
+msgctxt "Strings"
+msgid "Tidy up [scope]: turn the characters [separators] into spaces."
+msgstr "Limpia [scope]: convierte los caracteres [separators] en espacios."
+
+#: crates/app/ui/strings.slint:297
+msgctxt "Strings"
+msgid "FILES"
+msgstr "ARCHIVOS"
+
+#: crates/app/ui/strings.slint:298
+msgctxt "Strings"
+msgid "ORDER AND NUMBERS"
+msgstr "ORDEN Y NÚMEROS"
+
+#: crates/app/ui/strings.slint:299
+msgctxt "Strings"
+msgid "RESULT"
+msgstr "RESULTADO"
+
+#: crates/app/ui/strings.slint:300
+msgctxt "Strings"
+msgid "LOOKUP TABLE"
+msgstr "TABLA DE EQUIVALENCIAS"
+
+#: crates/app/ui/strings.slint:304
+msgctxt "Strings"
+msgid "Take files ending in [filter.extensions] (empty: every file)."
+msgstr ""
+"Toma los archivos con extensión [filter.extensions] (vacío: todos los "
+"archivos)."
+
+#: crates/app/ui/strings.slint:305
+msgctxt "Strings"
+msgid ""
+"Go through them [order.by]. Numbers start at [counter.start], go up by "
+"[counter.step] and count [counter.reset_on]."
+msgstr ""
+"Recórrelos [order.by]. La numeración empieza en [counter.start], aumenta en "
+"[counter.step] y es [counter.reset_on]."
+
+#: crates/app/ui/strings.slint:306
+msgctxt "Strings"
+msgid "[output.mode]. If a new name is already taken: [run.policy]."
+msgstr "[output.mode]. Si un nombre nuevo ya está en uso: [run.policy]."
+
+#: crates/app/ui/strings.slint:310
+msgctxt "Strings"
+msgid "in the order they were added"
+msgstr "en el orden en que se añadieron"
+
+#: crates/app/ui/strings.slint:311
+msgctxt "Strings"
+msgid "by name"
+msgstr "por nombre"
+
+#: crates/app/ui/strings.slint:312
+msgctxt "Strings"
+msgid "by modification date"
+msgstr "por fecha de modificación"
+
+#: crates/app/ui/strings.slint:313
+msgctxt "Strings"
+msgid "by creation date"
+msgstr "por fecha de creación"
+
+#: crates/app/ui/strings.slint:314
+msgctxt "Strings"
+msgid "by size"
+msgstr "por tamaño"
+
+#: crates/app/ui/strings.slint:315
+msgctxt "Strings"
+msgid "across all files"
+msgstr "común a todos los archivos"
+
+#: crates/app/ui/strings.slint:316
+msgctxt "Strings"
+msgid "separately in each folder"
+msgstr "independiente en cada carpeta"
+
+#: crates/app/ui/strings.slint:317
+msgctxt "Strings"
+msgid "Rename the files where they are"
+msgstr "Renombrar los archivos en su sitio"
+
+#: crates/app/ui/strings.slint:318
+msgctxt "Strings"
+msgid "Move the files to a folder"
+msgstr "Mover los archivos a una carpeta"
+
+#: crates/app/ui/strings.slint:319
+msgctxt "Strings"
+msgid "Copy the files to a folder"
+msgstr "Copiar los archivos a una carpeta"
+
+#: crates/app/ui/strings.slint:320
+msgctxt "Strings"
+msgid "stop"
+msgstr "detenerse"
+
+#: crates/app/ui/strings.slint:321
+msgctxt "Strings"
+msgid "skip those files"
+msgstr "omitir esos archivos"
+
+#: crates/app/ui/strings.slint:322
+msgctxt "Strings"
+msgid "add (2), (3), …"
+msgstr "añadir (2), (3), …"
+
+#: crates/app/ui/strings.slint:323
+msgctxt "Strings"
+msgid "before the name"
+msgstr "antes del nombre"
+
+#: crates/app/ui/strings.slint:324
+msgctxt "Strings"
+msgid "after the name"
+msgstr "después del nombre"
+
+#: crates/app/ui/strings.slint:325
+msgctxt "Strings"
+msgid "instead of the name"
+msgstr "en lugar del nombre"
+
+#: crates/app/ui/strings.slint:326
+msgctxt "Strings"
+msgid "a space"
+msgstr "un espacio"
+
+#: crates/app/ui/strings.slint:327
+msgctxt "Strings"
+msgid "a dash with spaces ( - )"
+msgstr "un guion con espacios ( - )"
+
+#: crates/app/ui/strings.slint:328
+msgctxt "Strings"
+msgid "an underscore (_)"
+msgstr "un guion bajo (_)"
+
+#: crates/app/ui/strings.slint:329
+msgctxt "Strings"
+msgid "a dash (-)"
+msgstr "un guion (-)"
+
+#: crates/app/ui/strings.slint:330
+msgctxt "Strings"
+msgid "a dot (.)"
+msgstr "un punto (.)"
+
+#: crates/app/ui/strings.slint:331
+msgctxt "Strings"
+msgid "a comma (, )"
+msgstr "una coma (, )"
+
+#: crates/app/ui/strings.slint:332
+msgctxt "Strings"
+msgid "nothing"
+msgstr "ninguno"
+
+#: crates/app/ui/strings.slint:333
+msgctxt "Strings"
+msgid "short as possible"
+msgstr "las necesarias"
+
+#: crates/app/ui/strings.slint:334
+msgctxt "Strings"
+msgid "without leading zeros"
+msgstr "sin ceros a la izquierda"
+
+#: crates/app/ui/strings.slint:335
+msgctxt "Strings"
+msgid "the date taken (photos, videos, songs)"
+msgstr "la fecha de captura (fotos, vídeos, canciones)"
+
+#: crates/app/ui/strings.slint:336
+msgctxt "Strings"
+msgid "the date the file was modified"
+msgstr "la fecha de modificación del archivo"
+
+#: crates/app/ui/strings.slint:337
+msgctxt "Strings"
+msgid "the date the file was created"
+msgstr "la fecha de creación del archivo"
+
+#: crates/app/ui/strings.slint:338
+msgctxt "Strings"
+msgid "my own format:"
+msgstr "personalizado:"
+
+#: crates/app/ui/strings.slint:339
+msgctxt "Strings"
+msgid "show a problem"
+msgstr "mostrar un problema"
+
+#: crates/app/ui/strings.slint:340
+msgctxt "Strings"
+msgid "leave the name unchanged"
+msgstr "dejar el nombre sin cambios"
+
+#: crates/app/ui/strings.slint:341
+msgctxt "Strings"
+msgid "use this text:"
+msgstr "usar este texto:"
+
+#: crates/app/ui/strings.slint:342
+msgctxt "Strings"
+msgid "the season and episode (S01E02, 1x02)"
+msgstr "la temporada y el episodio (S01E02, 1x02)"
+
+#: crates/app/ui/strings.slint:343
+msgctxt "Strings"
+msgid "a date (2024-07-15, 20240715)"
+msgstr "una fecha (2024-07-15, 20240715)"
+
+#: crates/app/ui/strings.slint:344 crates/app/ui/strings.slint:351
+msgctxt "Strings"
+msgid "the first number"
+msgstr "el primer número"
+
+#: crates/app/ui/strings.slint:345 crates/app/ui/strings.slint:352
+msgctxt "Strings"
+msgid "the last number"
+msgstr "el último número"
+
+#: crates/app/ui/strings.slint:346
+msgctxt "Strings"
+msgid "the text in brackets"
+msgstr "el texto entre paréntesis o corchetes"
+
+#: crates/app/ui/strings.slint:347
+msgctxt "Strings"
+msgid "the text before"
+msgstr "el texto antes de"
+
+#: crates/app/ui/strings.slint:348
+msgctxt "Strings"
+msgid "the text after"
+msgstr "el texto después de"
+
+#: crates/app/ui/strings.slint:349
+msgctxt "Strings"
+msgid "my own pattern:"
+msgstr "un patrón propio:"
+
+#: crates/app/ui/strings.slint:350
+msgctxt "Strings"
+msgid "all numbers"
+msgstr "todos los números"
+
+#: crates/app/ui/strings.slint:353
+msgctxt "Strings"
+msgid "the first"
+msgstr "la primera"
+
+#: crates/app/ui/strings.slint:354
+msgctxt "Strings"
+msgid "the last"
+msgstr "la última"
+
+#: crates/app/ui/strings.slint:355
+msgctxt "Strings"
+msgid "the name without extension"
+msgstr "el nombre sin extensión"
+
+#: crates/app/ui/strings.slint:356
+msgctxt "Strings"
+msgid "the extension"
+msgstr "la extensión"
+
+#: crates/app/ui/strings.slint:357
+msgctxt "Strings"
+msgid "the whole name"
+msgstr "el nombre completo"
+
+#: crates/app/ui/strings.slint:358
+msgctxt "Strings"
+msgid "folders and name"
+msgstr "las carpetas y el nombre"
+
+#: crates/app/ui/strings.slint:359
+msgctxt "Strings"
+msgid "unchanged"
+msgstr "sin cambios"
+
+#: crates/app/ui/strings.slint:360 crates/app/ui/strings.slint:682
+msgctxt "Strings"
+msgid "lower case"
+msgstr "minúsculas"
+
+#: crates/app/ui/strings.slint:361 crates/app/ui/strings.slint:683
+msgctxt "Strings"
+msgid "UPPER CASE"
+msgstr "MAYÚSCULAS"
+
+#: crates/app/ui/strings.slint:362
+msgctxt "Strings"
+msgid "every system"
+msgstr "todos los sistemas"
+
+#: crates/app/ui/strings.slint:363
+msgctxt "Strings"
+msgid "this computer"
+msgstr "este equipo"
+
+#: crates/app/ui/strings.slint:375
+msgctxt "Strings"
+msgid "TEXT"
+msgstr "TEXTO"
+
+#: crates/app/ui/strings.slint:376
+msgctxt "Strings"
+msgid "NUMBERS & DATES"
+msgstr "NÚMEROS Y FECHAS"
+
+#: crates/app/ui/strings.slint:377
+msgctxt "Strings"
+msgid "MEDIA INFO"
+msgstr "DATOS MULTIMEDIA"
+
+#: crates/app/ui/strings.slint:378
+msgctxt "Strings"
+msgid "FOLDERS"
+msgstr "CARPETAS"
+
+#: crates/app/ui/strings.slint:379
+msgctxt "Strings"
+msgid "CLEAN-UP"
+msgstr "LIMPIEZA"
+
+#: crates/app/ui/strings.slint:380
+msgctxt "Strings"
+msgid "ADVANCED"
+msgstr "AVANZADO"
+
+#: crates/app/ui/strings.slint:385
+msgctxt "Strings"
+msgid "File"
+msgstr "Archivo"
+
+#: crates/app/ui/strings.slint:386
+msgctxt "Strings"
+msgid "Dates"
+msgstr "Fechas"
+
+#: crates/app/ui/strings.slint:387
+msgctxt "Strings"
+msgid "Numbering"
+msgstr "Numeración"
+
+#: crates/app/ui/strings.slint:388
+msgctxt "Strings"
+msgid "Music"
+msgstr "Música"
+
+#: crates/app/ui/strings.slint:389
+msgctxt "Strings"
+msgid "Photo"
+msgstr "Foto"
+
+#: crates/app/ui/strings.slint:390
+msgctxt "Strings"
+msgid "Video"
+msgstr "Vídeo"
+
+#: crates/app/ui/strings.slint:391
+msgctxt "Strings"
+msgid "Document"
+msgstr "Documento"
+
+#: crates/app/ui/strings.slint:392
+msgctxt "Strings"
+msgid "Checksum (computed when renaming)"
+msgstr "Suma de verificación (se calcula al renombrar)"
+
+#: crates/app/ui/strings.slint:397 crates/app/ui/strings.slint:680
+msgctxt "Strings"
+msgid "Whole name"
+msgstr "Nombre completo"
+
+#: crates/app/ui/strings.slint:398 crates/app/ui/strings.slint:678
+msgctxt "Strings"
+msgid "Name without extension"
+msgstr "Nombre sin extensión"
+
+#: crates/app/ui/strings.slint:400 crates/app/ui/strings.slint:556
+msgctxt "Strings"
+msgid "Original name"
+msgstr "Nombre original"
+
+#: crates/app/ui/strings.slint:401
+msgctxt "Strings"
+msgid "Original name without extension"
+msgstr "Nombre original sin extensión"
+
+#: crates/app/ui/strings.slint:402
+msgctxt "Strings"
+msgid "Original extension"
+msgstr "Extensión original"
+
+#: crates/app/ui/strings.slint:403
+msgctxt "Strings"
+msgid "Folder"
+msgstr "Carpeta"
+
+#: crates/app/ui/strings.slint:404
+msgctxt "Strings"
+msgid "Folder above"
+msgstr "Carpeta superior"
+
+#: crates/app/ui/strings.slint:405
+msgctxt "Strings"
+msgid "Size in bytes"
+msgstr "Tamaño en bytes"
+
+#: crates/app/ui/strings.slint:406 crates/app/ui/strings.slint:700
+msgctxt "Strings"
+msgid "Size"
+msgstr "Tamaño"
+
+#: crates/app/ui/strings.slint:407
+msgctxt "Strings"
+msgid "Document title"
+msgstr "Título del documento"
+
+#: crates/app/ui/strings.slint:408
+msgctxt "Strings"
+msgid "Author"
+msgstr "Autor"
+
+#: crates/app/ui/strings.slint:409
+msgctxt "Strings"
+msgid "Pages"
+msgstr "Páginas"
+
+#: crates/app/ui/strings.slint:410
+msgctxt "Strings"
+msgid "Document date"
+msgstr "Fecha del documento"
+
+#: crates/app/ui/strings.slint:411
+msgctxt "Strings"
+msgid "Video codec"
+msgstr "Códec de vídeo"
+
+#: crates/app/ui/strings.slint:412
+msgctxt "Strings"
+msgid "Audio codec"
+msgstr "Códec de audio"
+
+#: crates/app/ui/strings.slint:413
+msgctxt "Strings"
+msgid "Frames per second"
+msgstr "Fotogramas por segundo"
+
+#: crates/app/ui/strings.slint:414
+msgctxt "Strings"
+msgid "HDR"
+msgstr "HDR"
+
+#: crates/app/ui/strings.slint:415
+msgctxt "Strings"
+msgid "Resolution (1080p, 4K)"
+msgstr "Resolución (1080p, 4K)"
+
+#: crates/app/ui/strings.slint:416
+msgctxt "Strings"
+msgid "Title (in the picture)"
+msgstr "Título (en la imagen)"
+
+#: crates/app/ui/strings.slint:417
+msgctxt "Strings"
+msgid "Caption"
+msgstr "Pie de foto"
+
+#: crates/app/ui/strings.slint:418
+msgctxt "Strings"
+msgid "Photographer"
+msgstr "Fotógrafo"
+
+#: crates/app/ui/strings.slint:419
+msgctxt "Strings"
+msgid "Keywords"
+msgstr "Palabras clave"
+
+#: crates/app/ui/strings.slint:420
+msgctxt "Strings"
+msgid "Rating (stars)"
+msgstr "Valoración (estrellas)"
+
+#: crates/app/ui/strings.slint:421
+msgctxt "Strings"
+msgid "City"
+msgstr "Ciudad"
+
+#: crates/app/ui/strings.slint:422
+msgctxt "Strings"
+msgid "State or region"
+msgstr "Estado o región"
+
+#: crates/app/ui/strings.slint:423
+msgctxt "Strings"
+msgid "Country"
+msgstr "País"
+
+#: crates/app/ui/strings.slint:424
+msgctxt "Strings"
+msgid "Label"
+msgstr "Sello"
+
+#: crates/app/ui/strings.slint:425
+msgctxt "Strings"
+msgid "Catalogue number"
+msgstr "Número de catálogo"
+
+#: crates/app/ui/strings.slint:426
+msgctxt "Strings"
+msgid "ISRC"
+msgstr "ISRC"
+
+#: crates/app/ui/strings.slint:427
+msgctxt "Strings"
+msgid "Key"
+msgstr "Tonalidad"
+
+#: crates/app/ui/strings.slint:428
+msgctxt "Strings"
+msgid "Mood"
+msgstr "Estado de ánimo"
+
+#: crates/app/ui/strings.slint:429
+msgctxt "Strings"
+msgid "Language"
+msgstr "Idioma"
+
+#: crates/app/ui/strings.slint:430
+msgctxt "Strings"
+msgid "Conductor"
+msgstr "Director de orquesta"
+
+#: crates/app/ui/strings.slint:431
+msgctxt "Strings"
+msgid "Work"
+msgstr "Obra"
+
+#: crates/app/ui/strings.slint:432
+msgctxt "Strings"
+msgid "Subtitle"
+msgstr "Subtítulo"
+
+#: crates/app/ui/strings.slint:433
+msgctxt "Strings"
+msgid "Release type"
+msgstr "Tipo de lanzamiento"
+
+#: crates/app/ui/strings.slint:434
+msgctxt "Strings"
+msgid "MusicBrainz recording id"
+msgstr "ID de grabación de MusicBrainz"
+
+#: crates/app/ui/strings.slint:435
+msgctxt "Strings"
+msgid "MusicBrainz release id"
+msgstr "ID de lanzamiento de MusicBrainz"
+
+#: crates/app/ui/strings.slint:436
+msgctxt "Strings"
+msgid "Tempo (BPM)"
+msgstr "Tempo (BPM)"
+
+#: crates/app/ui/strings.slint:437
+msgctxt "Strings"
+msgid "Original year"
+msgstr "Año original"
+
+#: crates/app/ui/strings.slint:438
+msgctxt "Strings"
+msgid "Compilation"
+msgstr "Recopilatorio"
+
+#: crates/app/ui/strings.slint:439
+msgctxt "Strings"
+msgid "Bit depth"
+msgstr "Profundidad de bits"
+
+#: crates/app/ui/strings.slint:440
+msgctxt "Strings"
+msgid "Best date (taken, else the file's date)"
+msgstr "Mejor fecha (captura o, si falta, la del archivo)"
+
+#: crates/app/ui/strings.slint:441
+msgctxt "Strings"
+msgid "Best artist (album artist, else artist)"
+msgstr "Mejor artista (del álbum o, si falta, artista)"
+
+#: crates/app/ui/strings.slint:442
+msgctxt "Strings"
+msgid "Created"
+msgstr "Fecha de creación"
+
+#: crates/app/ui/strings.slint:443
+msgctxt "Strings"
+msgid "Modified"
+msgstr "Fecha de modificación"
+
+#: crates/app/ui/strings.slint:444
+msgctxt "Strings"
+msgid "Running number"
+msgstr "Número correlativo"
+
+#: crates/app/ui/strings.slint:445 crates/app/ui/strings.slint:543
+msgctxt "Strings"
+msgid "Title"
+msgstr "Título"
+
+#: crates/app/ui/strings.slint:446 crates/app/ui/strings.slint:541
+msgctxt "Strings"
+msgid "Artist"
+msgstr "Artista"
+
+#: crates/app/ui/strings.slint:447 crates/app/ui/strings.slint:544
+msgctxt "Strings"
+msgid "Album"
+msgstr "Álbum"
+
+#: crates/app/ui/strings.slint:448 crates/app/ui/strings.slint:542
+msgctxt "Strings"
+msgid "Album artist"
+msgstr "Artista del álbum"
+
+#: crates/app/ui/strings.slint:449
+msgctxt "Strings"
+msgid "Track number"
+msgstr "Número de pista"
+
+#: crates/app/ui/strings.slint:450
+msgctxt "Strings"
+msgid "Number of tracks"
+msgstr "Número de pistas"
+
+#: crates/app/ui/strings.slint:451 crates/app/ui/strings.slint:546
+msgctxt "Strings"
+msgid "Disc number"
+msgstr "Número de disco"
+
+#: crates/app/ui/strings.slint:452
+msgctxt "Strings"
+msgid "Number of discs"
+msgstr "Número de discos"
+
+#: crates/app/ui/strings.slint:453 crates/app/ui/strings.slint:547
+msgctxt "Strings"
+msgid "Year"
+msgstr "Año"
+
+#: crates/app/ui/strings.slint:454
+msgctxt "Strings"
+msgid "Release date"
+msgstr "Fecha de lanzamiento"
+
+#: crates/app/ui/strings.slint:455 crates/app/ui/strings.slint:548
+msgctxt "Strings"
+msgid "Genre"
+msgstr "Género"
+
+#: crates/app/ui/strings.slint:456 crates/app/ui/strings.slint:549
+msgctxt "Strings"
+msgid "Composer"
+msgstr "Compositor"
+
+#: crates/app/ui/strings.slint:457
+msgctxt "Strings"
+msgid "Comment"
+msgstr "Comentario"
+
+#: crates/app/ui/strings.slint:458
+msgctxt "Strings"
+msgid "Length (seconds)"
+msgstr "Duración (segundos)"
+
+#: crates/app/ui/strings.slint:459
+msgctxt "Strings"
+msgid "Bitrate (kbit/s)"
+msgstr "Tasa de bits (kbit/s)"
+
+#: crates/app/ui/strings.slint:460
+msgctxt "Strings"
+msgid "Sample rate (Hz)"
+msgstr "Frecuencia de muestreo (Hz)"
+
+#: crates/app/ui/strings.slint:461
+msgctxt "Strings"
+msgid "Channels"
+msgstr "Canales"
+
+#: crates/app/ui/strings.slint:462
+msgctxt "Strings"
+msgid "Audio format"
+msgstr "Formato de audio"
+
+#: crates/app/ui/strings.slint:463
+msgctxt "Strings"
+msgid "Photo taken"
+msgstr "Fecha de captura (foto)"
+
+#: crates/app/ui/strings.slint:464 crates/app/ui/strings.slint:550
+msgctxt "Strings"
+msgid "Camera maker"
+msgstr "Fabricante de la cámara"
+
+#: crates/app/ui/strings.slint:465 crates/app/ui/strings.slint:551
+msgctxt "Strings"
+msgid "Camera model"
+msgstr "Modelo de cámara"
+
+#: crates/app/ui/strings.slint:466 crates/app/ui/strings.slint:552
+msgctxt "Strings"
+msgid "Lens"
+msgstr "Objetivo"
+
+#: crates/app/ui/strings.slint:467
+msgctxt "Strings"
+msgid "ISO"
+msgstr "ISO"
+
+#: crates/app/ui/strings.slint:468
+msgctxt "Strings"
+msgid "Aperture (f/)"
+msgstr "Apertura (f/)"
+
+#: crates/app/ui/strings.slint:469
+msgctxt "Strings"
+msgid "Exposure time"
+msgstr "Tiempo de exposición"
+
+#: crates/app/ui/strings.slint:470
+msgctxt "Strings"
+msgid "Focal length (mm)"
+msgstr "Distancia focal (mm)"
+
+#: crates/app/ui/strings.slint:471
+msgctxt "Strings"
+msgid "Photo width (px)"
+msgstr "Anchura de la foto (px)"
+
+#: crates/app/ui/strings.slint:472
+msgctxt "Strings"
+msgid "Photo height (px)"
+msgstr "Altura de la foto (px)"
+
+#: crates/app/ui/strings.slint:473
+msgctxt "Strings"
+msgid "Orientation"
+msgstr "Orientación"
+
+#: crates/app/ui/strings.slint:474
+msgctxt "Strings"
+msgid "Latitude"
+msgstr "Latitud"
+
+#: crates/app/ui/strings.slint:475
+msgctxt "Strings"
+msgid "Longitude"
+msgstr "Longitud"
+
+#: crates/app/ui/strings.slint:476
+msgctxt "Strings"
+msgid "Video recorded"
+msgstr "Fecha de grabación (vídeo)"
+
+#: crates/app/ui/strings.slint:477
+msgctxt "Strings"
+msgid "Video length (seconds)"
+msgstr "Duración del vídeo (segundos)"
+
+#: crates/app/ui/strings.slint:478
+msgctxt "Strings"
+msgid "Video width (px)"
+msgstr "Anchura del vídeo (px)"
+
+#: crates/app/ui/strings.slint:479
+msgctxt "Strings"
+msgid "Video height (px)"
+msgstr "Altura del vídeo (px)"
+
+#: crates/app/ui/strings.slint:480
+msgctxt "Strings"
+msgid "Device maker"
+msgstr "Fabricante del dispositivo"
+
+#: crates/app/ui/strings.slint:481
+msgctxt "Strings"
+msgid "Device model"
+msgstr "Modelo del dispositivo"
+
+#: crates/app/ui/strings.slint:482
+msgctxt "Strings"
+msgid "Taken or recorded"
+msgstr "Fecha de captura (foto o vídeo)"
+
+#: crates/app/ui/strings.slint:483
+msgctxt "Strings"
+msgid "Width (photo or video)"
+msgstr "Anchura (foto o vídeo)"
+
+#: crates/app/ui/strings.slint:484
+msgctxt "Strings"
+msgid "Height (photo or video)"
+msgstr "Altura (foto o vídeo)"
+
+#: crates/app/ui/strings.slint:497
+msgctxt "Strings"
+msgid "is before"
+msgstr "es anterior a"
+
+#: crates/app/ui/strings.slint:498
+msgctxt "Strings"
+msgid "is at the latest"
+msgstr "es como muy tarde"
+
+#: crates/app/ui/strings.slint:499
+msgctxt "Strings"
+msgid "is after"
+msgstr "es posterior a"
+
+#: crates/app/ui/strings.slint:500
+msgctxt "Strings"
+msgid "is at the earliest"
+msgstr "es como muy pronto"
+
+#: crates/app/ui/strings.slint:501
+msgctxt "Strings"
+msgid "is"
+msgstr "es"
+
+#: crates/app/ui/strings.slint:502
+msgctxt "Strings"
+msgid "is not"
+msgstr "no es"
+
+#: crates/app/ui/strings.slint:503
+msgctxt "Strings"
+msgid "is one of"
+msgstr "es uno de"
+
+#: crates/app/ui/strings.slint:504
+msgctxt "Strings"
+msgid "contains"
+msgstr "contiene"
+
+#: crates/app/ui/strings.slint:505
+msgctxt "Strings"
+msgid "starts with"
+msgstr "empieza por"
+
+#: crates/app/ui/strings.slint:506
+msgctxt "Strings"
+msgid "ends with"
+msgstr "termina en"
+
+#: crates/app/ui/strings.slint:507
+msgctxt "Strings"
+msgid "matches pattern"
+msgstr "coincide con el patrón"
+
+#: crates/app/ui/strings.slint:508
+msgctxt "Strings"
+msgid "is less than / before"
+msgstr "es menor que / anterior a"
+
+#: crates/app/ui/strings.slint:509
+msgctxt "Strings"
+msgid "is at most"
+msgstr "es como máximo"
+
+#: crates/app/ui/strings.slint:510
+msgctxt "Strings"
+msgid "is more than / after"
+msgstr "es mayor que / posterior a"
+
+#: crates/app/ui/strings.slint:511
+msgctxt "Strings"
+msgid "is at least"
+msgstr "es como mínimo"
+
+#: crates/app/ui/strings.slint:512
+msgctxt "Strings"
+msgid "has a value"
+msgstr "tiene un valor"
+
+#: crates/app/ui/strings.slint:513
+msgctxt "Strings"
+msgid "has no value"
+msgstr "no tiene ningún valor"
+
+#: crates/app/ui/strings.slint:514
+msgctxt "Strings"
+msgid "all must be true"
+msgstr "se cumplen todas"
+
+#: crates/app/ui/strings.slint:515
+msgctxt "Strings"
+msgid "any may be true"
+msgstr "se cumple alguna"
+
+#: crates/app/ui/strings.slint:516
+msgctxt "Strings"
+msgid "Before the name"
+msgstr "Antes del nombre"
+
+#: crates/app/ui/strings.slint:517
+msgctxt "Strings"
+msgid "After the name"
+msgstr "Después del nombre"
+
+#: crates/app/ui/strings.slint:518
+msgctxt "Strings"
+msgid "Instead of the name"
+msgstr "En lugar del nombre"
+
+#: crates/app/ui/strings.slint:519
+msgctxt "Strings"
+msgid "As many as needed"
+msgstr "Las necesarias"
+
+#: crates/app/ui/strings.slint:520
+msgctxt "Strings"
+msgid "No leading zeros"
+msgstr "Sin ceros a la izquierda"
+
+#: crates/app/ui/strings.slint:531
+msgctxt "Strings"
+msgid "When taken (photos, videos, songs)"
+msgstr "Fecha de captura (fotos, vídeos, canciones)"
+
+#: crates/app/ui/strings.slint:532
+msgctxt "Strings"
+msgid "File modified"
+msgstr "Fecha de modificación"
+
+#: crates/app/ui/strings.slint:533
+msgctxt "Strings"
+msgid "File created"
+msgstr "Fecha de creación"
+
+#: crates/app/ui/strings.slint:540
+msgctxt "Strings"
+msgid "Custom…"
+msgstr "Personalizado…"
+
+#: crates/app/ui/strings.slint:545
+msgctxt "Strings"
+msgid "Track number (01)"
+msgstr "Número de pista (01)"
+
+#: crates/app/ui/strings.slint:553
+msgctxt "Strings"
+msgid "ISO (ISO 400)"
+msgstr "ISO (ISO 400)"
+
+#: crates/app/ui/strings.slint:554
+msgctxt "Strings"
+msgid "Resolution (6000x4000)"
+msgstr "Resolución (6000x4000)"
+
+#: crates/app/ui/strings.slint:555
+msgctxt "Strings"
+msgid "Folder name"
+msgstr "Nombre de carpeta"
+
+#: crates/app/ui/strings.slint:557
+msgctxt "Strings"
+msgid "Show a problem"
+msgstr "Mostrar un problema"
+
+#: crates/app/ui/strings.slint:558
+msgctxt "Strings"
+msgid "Leave the name unchanged"
+msgstr "Dejar el nombre sin cambios"
+
+#: crates/app/ui/strings.slint:559
+msgctxt "Strings"
+msgid "Use a text instead"
+msgstr "Usar un texto en su lugar"
+
+#: crates/app/ui/strings.slint:565
+msgctxt "Strings"
+msgid "Artist / Album"
+msgstr "Artista / Álbum"
+
+#: crates/app/ui/strings.slint:566
+msgctxt "Strings"
+msgid "Album artist / Album"
+msgstr "Artista del álbum / Álbum"
+
+#: crates/app/ui/strings.slint:567
+msgctxt "Strings"
+msgid "File type (jpg, mp3, …)"
+msgstr "Tipo de archivo (jpg, mp3, …)"
+
+#: crates/app/ui/strings.slint:569
+msgctxt "Strings"
+msgid "First letter (A, B, …)"
+msgstr "Primera letra (A, B, …)"
+
+#: crates/app/ui/strings.slint:570
+msgctxt "Strings"
+msgid "All files"
+msgstr "Todos los archivos"
+
+#: crates/app/ui/strings.slint:571
+msgctxt "Strings"
+msgid "With problems"
+msgstr "Con problemas"
+
+#: crates/app/ui/strings.slint:572
+msgctxt "Strings"
+msgid "Changed"
+msgstr "Con cambios"
+
+#: crates/app/ui/strings.slint:573
+msgctxt "Strings"
+msgid "Unchanged"
+msgstr "Sin cambios"
+
+#: crates/app/ui/strings.slint:574
+msgctxt "Strings"
+msgid "Another folder"
+msgstr "Otra carpeta"
+
+#: crates/app/ui/strings.slint:575
+msgctxt "Strings"
+msgid "Space"
+msgstr "Espacio"
+
+#: crates/app/ui/strings.slint:576
+msgctxt "Strings"
+msgid "Dash with spaces ( - )"
+msgstr "Guion con espacios ( - )"
+
+#: crates/app/ui/strings.slint:577
+msgctxt "Strings"
+msgid "Underscore (_)"
+msgstr "Guion bajo (_)"
+
+#: crates/app/ui/strings.slint:578
+msgctxt "Strings"
+msgid "Dash (-)"
+msgstr "Guion (-)"
+
+#: crates/app/ui/strings.slint:579
+msgctxt "Strings"
+msgid "Dot (.)"
+msgstr "Punto (.)"
+
+#: crates/app/ui/strings.slint:580
+msgctxt "Strings"
+msgid "Comma (, )"
+msgstr "Coma (, )"
+
+#: crates/app/ui/strings.slint:581
+msgctxt "Strings"
+msgid "Nothing"
+msgstr "Ninguno"
+
+#: crates/app/ui/strings.slint:582
+msgctxt "Strings"
+msgid "Season and episode (S01E02, 1x02)"
+msgstr "Temporada y episodio (S01E02, 1x02)"
+
+#: crates/app/ui/strings.slint:583
+msgctxt "Strings"
+msgid "A date (2024-07-15, 20240715)"
+msgstr "Una fecha (2024-07-15, 20240715)"
+
+#: crates/app/ui/strings.slint:584 crates/app/ui/strings.slint:591
+msgctxt "Strings"
+msgid "The first number"
+msgstr "El primer número"
+
+#: crates/app/ui/strings.slint:585 crates/app/ui/strings.slint:592
+msgctxt "Strings"
+msgid "The last number"
+msgstr "El último número"
+
+#: crates/app/ui/strings.slint:586
+msgctxt "Strings"
+msgid "Text in brackets"
+msgstr "Texto entre paréntesis o corchetes"
+
+#: crates/app/ui/strings.slint:587
+msgctxt "Strings"
+msgid "Text before a separator"
+msgstr "Texto antes de un separador"
+
+#: crates/app/ui/strings.slint:588
+msgctxt "Strings"
+msgid "Text after a separator"
+msgstr "Texto después de un separador"
+
+#: crates/app/ui/strings.slint:589
+msgctxt "Strings"
+msgid "My own pattern"
+msgstr "Un patrón propio"
+
+#: crates/app/ui/strings.slint:590
+msgctxt "Strings"
+msgid "All numbers"
+msgstr "Todos los números"
+
+#: crates/app/ui/strings.slint:593
+msgctxt "Strings"
+msgid "The first occurrence"
+msgstr "La primera aparición"
+
+#: crates/app/ui/strings.slint:594
+msgctxt "Strings"
+msgid "The last occurrence"
+msgstr "La última aparición"
+
+#: crates/app/ui/strings.slint:599
+msgctxt "Strings"
+msgid "Start at"
+msgstr "Empezar en"
+
+#: crates/app/ui/strings.slint:600
+msgctxt "Strings"
+msgid "Count up by"
+msgstr "Incremento"
+
+#: crates/app/ui/strings.slint:601
+msgctxt "Strings"
+msgid "Digits"
+msgstr "Cifras"
+
+#: crates/app/ui/strings.slint:602
+msgctxt "Strings"
+msgid "Separator"
+msgstr "Separador"
+
+#: crates/app/ui/strings.slint:603
+msgctxt "Strings"
+msgid "Style"
+msgstr "Estilo"
+
+#: crates/app/ui/strings.slint:604 crates/app/ui/strings.slint:647
+msgctxt "Strings"
+msgid "Count"
+msgstr "Numeración"
+
+#: crates/app/ui/strings.slint:605
+msgctxt "Strings"
+msgid "Which date"
+msgstr "Qué fecha"
+
+#: crates/app/ui/strings.slint:606
+msgctxt "Strings"
+msgid "Use the file's modified date when there is none"
+msgstr "Usar la fecha de modificación del archivo si no hay ninguna"
+
+#: crates/app/ui/strings.slint:607
+msgctxt "Strings"
+msgid "Format"
+msgstr "Formato"
+
+#: crates/app/ui/strings.slint:608
+msgctxt "Strings"
+msgid ""
+"Custom format (%Y year, %m month, %d day, %H hour, %M minute, %B month name)"
+msgstr ""
+"Formato personalizado (%Y año, %m mes, %d día, %H hora, %M minuto, %B nombre "
+"del mes)"
+
+#: crates/app/ui/strings.slint:609
+msgctxt "Strings"
+msgid "Value"
+msgstr "Valor"
+
+#: crates/app/ui/strings.slint:610
+msgctxt "Strings"
+msgid "When a file has no value"
+msgstr "Si un archivo no tiene valor"
+
+#: crates/app/ui/strings.slint:611
+msgctxt "Strings"
+msgid "Text to use instead"
+msgstr "Texto alternativo"
+
+#: crates/app/ui/strings.slint:612
+msgctxt "Strings"
+msgid "Sort by"
+msgstr "Clasificar por"
+
+#: crates/app/ui/strings.slint:613
+msgctxt "Strings"
+msgid "Folder for files without a value (empty: show a problem)"
+msgstr "Carpeta para archivos sin valor (vacío: mostrar un problema)"
+
+#: crates/app/ui/strings.slint:614
+msgctxt "Strings"
+msgid "Which numbers"
+msgstr "Qué números"
+
+#: crates/app/ui/strings.slint:615
+msgctxt "Strings"
+msgid "What to find"
+msgstr "Qué buscar"
+
+#: crates/app/ui/strings.slint:616
+msgctxt "Strings"
+msgid "Also cut it out of the name"
+msgstr "Quitarlo también del nombre"
+
+#: crates/app/ui/strings.slint:617
+msgctxt "Strings"
+msgid "Swap around"
+msgstr "Intercambiar en"
+
+#: crates/app/ui/strings.slint:618
+msgctxt "Strings"
+msgid "Maximum characters"
+msgstr "Máximo de caracteres"
+
+#: crates/app/ui/strings.slint:619
+msgctxt "Strings"
+msgid "Cut between words"
+msgstr "Cortar entre palabras"
+
+#: crates/app/ui/strings.slint:620
+msgctxt "Strings"
+msgid "End shortened names with …"
+msgstr "Terminar los nombres acortados con …"
+
+#: crates/app/ui/strings.slint:621
+msgctxt "Strings"
+msgid "Template"
+msgstr "Plantilla"
+
+#: crates/app/ui/strings.slint:622
+msgctxt "Strings"
+msgid "Applies to"
+msgstr "Se aplica a"
+
+#: crates/app/ui/strings.slint:623
+msgctxt "Strings"
+msgid "Find"
+msgstr "Buscar"
+
+#: crates/app/ui/strings.slint:624
+msgctxt "Strings"
+msgid "Replace with"
+msgstr "Reemplazar por"
+
+#: crates/app/ui/strings.slint:625
+msgctxt "Strings"
+msgid "Regular expression"
+msgstr "Expresión regular"
+
+#: crates/app/ui/strings.slint:626
+msgctxt "Strings"
+msgid "Match case"
+msgstr "Distinguir mayúsculas y minúsculas"
+
+#: crates/app/ui/strings.slint:627
+msgctxt "Strings"
+msgid "Only match number (empty = all, -1 = last)"
+msgstr "Solo la coincidencia número (vacío = todas, -1 = última)"
+
+#: crates/app/ui/strings.slint:628
+msgctxt "Strings"
+msgid "Case"
+msgstr "Mayúsculas"
+
+#: crates/app/ui/strings.slint:629
+msgctxt "Strings"
+msgid "Text"
+msgstr "Texto"
+
+#: crates/app/ui/strings.slint:630
+msgctxt "Strings"
+msgid "Where"
+msgstr "Posición"
+
+#: crates/app/ui/strings.slint:631
+msgctxt "Strings"
+msgid "At character (overrides Where; negative counts from the end)"
+msgstr ""
+"En el carácter (tiene prioridad sobre “Posición”; si es negativo, cuenta "
+"desde el final)"
+
+#: crates/app/ui/strings.slint:632
+msgctxt "Strings"
+msgid "Remove characters at the start"
+msgstr "Quitar caracteres del principio"
+
+#: crates/app/ui/strings.slint:633
+msgctxt "Strings"
+msgid "Remove characters at the end"
+msgstr "Quitar caracteres del final"
+
+#: crates/app/ui/strings.slint:634
+msgctxt "Strings"
+msgid "Remove from character"
+msgstr "Quitar desde el carácter"
+
+#: crates/app/ui/strings.slint:635
+msgctxt "Strings"
+msgid "How many"
+msgstr "Cuántos"
+
+#: crates/app/ui/strings.slint:636
+msgctxt "Strings"
+msgid "Remove text in brackets"
+msgstr "Quitar el texto entre paréntesis, corchetes o llaves"
+
+#: crates/app/ui/strings.slint:637
+msgctxt "Strings"
+msgid "Trim spaces at both ends"
+msgstr "Quitar los espacios de ambos extremos"
+
+#: crates/app/ui/strings.slint:638
+msgctxt "Strings"
+msgid "Also trim these characters"
+msgstr "Recortar también estos caracteres"
+
+#: crates/app/ui/strings.slint:639
+msgctxt "Strings"
+msgid "Collapse repeated spaces"
+msgstr "Unir espacios repetidos"
+
+#: crates/app/ui/strings.slint:640
+msgctxt "Strings"
+msgid "Set extension to (empty removes it)"
+msgstr "Cambiar la extensión a (vacío la quita)"
+
+#: crates/app/ui/strings.slint:641
+msgctxt "Strings"
+msgid "Extension case"
+msgstr "Formato de la extensión"
+
+#: crates/app/ui/strings.slint:642
+msgctxt "Strings"
+msgid "Safe on"
+msgstr "Seguros en"
+
+#: crates/app/ui/strings.slint:643
+msgctxt "Strings"
+msgid "Replace forbidden characters with"
+msgstr "Reemplazar los caracteres no permitidos por"
+
+#: crates/app/ui/strings.slint:644
+msgctxt "Strings"
+msgid "Numbers start at"
+msgstr "La numeración empieza en"
+
+#: crates/app/ui/strings.slint:646
+msgctxt "Strings"
+msgid "Digits (empty = as needed, 0 = pad to the largest)"
+msgstr "Cifras (vacío = las necesarias, 0 = rellenar hasta el mayor)"
+
+#: crates/app/ui/strings.slint:648
+msgctxt "Strings"
+msgid "Order (decides the numbers)"
+msgstr "Orden (determina los números)"
+
+#: crates/app/ui/strings.slint:649
+msgctxt "Strings"
+msgid "Reverse order"
+msgstr "Orden inverso"
+
+#: crates/app/ui/strings.slint:650
+msgctxt "Strings"
+msgid "Only these extensions (comma separated)"
+msgstr "Solo estas extensiones (separadas por comas)"
+
+#: crates/app/ui/strings.slint:651
+msgctxt "Strings"
+msgid "Only for files where… (empty: all files)"
+msgstr "Solo para archivos donde… (vacío: todos los archivos)"
+
+#: crates/app/ui/strings.slint:652
+msgctxt "Strings"
+msgid ""
+"Remove character kinds (digits, letters, whitespace, punctuation, non_ascii)"
+msgstr ""
+"Quitar clases de caracteres (digits, letters, whitespace, punctuation, "
+"non_ascii)"
+
+#: crates/app/ui/strings.slint:653
+msgctxt "Strings"
+msgid "Rename extensions (jpeg=jpg, tif=tiff)"
+msgstr "Renombrar extensiones (jpeg=jpg, tif=tiff)"
+
+#: crates/app/ui/strings.slint:654
+msgctxt "Strings"
+msgid "Plain ASCII (Ä becomes A)"
+msgstr "ASCII puro (Ä se convierte en A)"
+
+#: crates/app/ui/strings.slint:655
+msgctxt "Strings"
+msgid "Remove [square brackets]"
+msgstr "Quitar [corchetes]"
+
+#: crates/app/ui/strings.slint:656
+msgctxt "Strings"
+msgid "Remove {{curly brackets}}"
+msgstr "Quitar {{llaves}}"
+
+#: crates/app/ui/strings.slint:657
+msgctxt "Strings"
+msgid "Remove (round brackets)"
+msgstr "Quitar (paréntesis)"
+
+#: crates/app/ui/strings.slint:658
+msgctxt "Strings"
+msgid "Turn these characters into spaces"
+msgstr "Convertir estos caracteres en espacios"
+
+#: crates/app/ui/strings.slint:659
+msgctxt "Strings"
+msgid "Only rename files where…"
+msgstr "Renombrar solo archivos donde…"
+
+#: crates/app/ui/strings.slint:660
+msgctxt "Strings"
+msgid "Keep RAW, JPG and sidecar files together"
+msgstr "Mantener juntos los archivos RAW, JPG y asociados"
+
+#: crates/app/ui/strings.slint:661
+msgctxt "Strings"
+msgid "Result"
+msgstr "Resultado"
+
+#: crates/app/ui/strings.slint:662
+msgctxt "Strings"
+msgid "…or read the table from a CSV file (two columns: from, to)"
+msgstr "…o leer la tabla de un archivo CSV (dos columnas: de, a)"
+
+#: crates/app/ui/strings.slint:663
+msgctxt "Strings"
+msgid "When a new name is already taken"
+msgstr "Si un nombre nuevo ya está en uso"
+
+#: crates/app/ui/strings.slint:664
+msgctxt "Strings"
+msgid "Check names for Windows & Mac too"
+msgstr "Comprobar los nombres también para Windows y Mac"
+
+#: crates/app/ui/strings.slint:665
+msgctxt "Strings"
+msgid "Destination folder"
+msgstr "Carpeta de destino"
+
+#: crates/app/ui/strings.slint:666
+msgctxt "Strings"
+msgid "Verify copies"
+msgstr "Verificar las copias"
+
+#: crates/app/ui/strings.slint:667
+msgctxt "Strings"
+msgid "Lookup table “map” (from = to; …) — use {{stem|lookup('map')}}"
+msgstr ""
+"Tabla de equivalencias “map” (de = a; …) — se usa con {{stem|lookup('map')}}"
+
+#: crates/app/ui/strings.slint:673
+msgctxt "Strings"
+msgid ""
+"Also checks every new name against the rules of Windows and macOS (no < > : "
+"\" \\ | ? *, no names like CON or NUL, no dot or space at the end, length "
+"limits), so files survive a USB stick, a NAS or another computer. Names that "
+"break a rule show as problems; nothing is changed. The “Make names safe” "
+"step fixes them."
+msgstr ""
+"Comprueba además cada nombre nuevo según las reglas de Windows y macOS (sin "
+"< > : \" \\ | ? *, sin nombres como CON o NUL, sin punto ni espacio al "
+"final, límites de longitud), para que los archivos sobrevivan a una memoria "
+"USB, un NAS u otro equipo. Los nombres que incumplen una regla aparecen como "
+"problemas; no se cambia nada. El paso “Hacer seguros los nombres” los "
+"corrige."
+
+#: crates/app/ui/strings.slint:681
+msgctxt "Strings"
+msgid "Folders and name (/ creates folders)"
+msgstr "Carpetas y nombre (/ crea carpetas)"
+
+#: crates/app/ui/strings.slint:684
+msgctxt "Strings"
+msgid "Title Case"
+msgstr "Mayúscula En Cada Palabra"
+
+#: crates/app/ui/strings.slint:685
+msgctxt "Strings"
+msgid "Sentence case"
+msgstr "Mayúscula inicial"
+
+#: crates/app/ui/strings.slint:686
+msgctxt "Strings"
+msgid "At the start"
+msgstr "Al principio"
+
+#: crates/app/ui/strings.slint:687
+msgctxt "Strings"
+msgid "At the end"
+msgstr "Al final"
+
+#: crates/app/ui/strings.slint:688
+msgctxt "Strings"
+msgid "Keep as is"
+msgstr "Dejar como está"
+
+#: crates/app/ui/strings.slint:689
+msgctxt "Strings"
+msgid "Windows, macOS and Linux"
+msgstr "Windows, macOS y Linux"
+
+#: crates/app/ui/strings.slint:690
+msgctxt "Strings"
+msgid "This computer only"
+msgstr "Solo este equipo"
+
+#: crates/app/ui/strings.slint:691
+msgctxt "Strings"
+msgid "Stop on conflicts"
+msgstr "Detenerse si hay conflictos"
+
+#: crates/app/ui/strings.slint:692
+msgctxt "Strings"
+msgid "Skip conflicting items"
+msgstr "Omitir los elementos en conflicto"
+
+#: crates/app/ui/strings.slint:693
+msgctxt "Strings"
+msgid "Add (2), (3), …"
+msgstr "Añadir (2), (3), …"
+
+#: crates/app/ui/strings.slint:694
+msgctxt "Strings"
+msgid "Follow the system"
+msgstr "Según el sistema"
+
+#: crates/app/ui/strings.slint:695
+msgctxt "Strings"
+msgid "Across all items"
+msgstr "Común a todos los elementos"
+
+#: crates/app/ui/strings.slint:696
+msgctxt "Strings"
+msgid "Separately in each folder"
+msgstr "Independiente en cada carpeta"
+
+#: crates/app/ui/strings.slint:697
+msgctxt "Strings"
+msgid "As added"
+msgstr "Según se añadieron"
+
+#: crates/app/ui/strings.slint:698
+msgctxt "Strings"
+msgid "Modification date"
+msgstr "Fecha de modificación"
+
+#: crates/app/ui/strings.slint:699
+msgctxt "Strings"
+msgid "Creation date"
+msgstr "Fecha de creación"
+
+#: crates/app/ui/strings.slint:701
+msgctxt "Strings"
+msgid "Light"
+msgstr "Claro"
+
+#: crates/app/ui/strings.slint:702
+msgctxt "Strings"
+msgid "Dark"
+msgstr "Oscuro"
+
+#: crates/app/ui/strings.slint:703
+msgctxt "Strings"
+msgid "Rename in place"
+msgstr "Renombrar en su sitio"
+
+#: crates/app/ui/strings.slint:704
+msgctxt "Strings"
+msgid "Move to a folder"
+msgstr "Mover a una carpeta"
+
+#: crates/app/ui/strings.slint:705
+msgctxt "Strings"
+msgid "Copy to a folder"
+msgstr "Copiar a una carpeta"
+
+#: crates/app/ui/strings.slint:710
+msgctxt "Strings"
+msgid "{} to rename · {} with problems · {} unchanged"
+msgstr "{} por renombrar · {} con problemas · {} sin cambios"
+
+#: crates/app/ui/strings.slint:716
+msgctxt "Strings"
+msgid "Copy"
+msgstr "Copiar"
+
+#: crates/app/ui/strings.slint:717
+msgctxt "Strings"
+msgid "Copy {n} item"
+msgid_plural "Copy {n} items"
+msgstr[0] "Copiar {n} elemento"
+msgstr[1] "Copiar {n} elementos"
+
+#: crates/app/ui/strings.slint:720
+msgctxt "Strings"
+msgid "Move"
+msgstr "Mover"
+
+#: crates/app/ui/strings.slint:721
+msgctxt "Strings"
+msgid "Move {n} item"
+msgid_plural "Move {n} items"
+msgstr[0] "Mover {n} elemento"
+msgstr[1] "Mover {n} elementos"
+
+#: crates/app/ui/strings.slint:723
+msgctxt "Strings"
+msgid "Rename"
+msgstr "Renombrar"
+
+#: crates/app/ui/strings.slint:724
+msgctxt "Strings"
+msgid "Rename {n} item"
+msgid_plural "Rename {n} items"
+msgstr[0] "Renombrar {n} elemento"
+msgstr[1] "Renombrar {n} elementos"
+
+#: crates/app/ui/strings.slint:728
+msgctxt "Strings"
+msgid "Reading metadata {} / {}…"
+msgstr "Leyendo metadatos {} / {}…"
+
+#: crates/app/ui/strings.slint:732
+msgctxt "Strings"
+msgid "{n} companion file added"
+msgid_plural "{n} companion files added"
+msgstr[0] "{n} archivo asociado añadido"
+msgstr[1] "{n} archivos asociados añadidos"
+
+#: crates/app/ui/strings.slint:736
+msgctxt "Strings"
+msgid "{n} not meeting the condition"
+msgid_plural "{n} not meeting the condition"
+msgstr[0] "{n} no cumple la condición"
+msgstr[1] "{n} no cumplen la condición"
+
+#: crates/app/ui/strings.slint:740
+msgctxt "Strings"
+msgid "Copied {n} item"
+msgid_plural "Copied {n} items"
+msgstr[0] "{n} elemento copiado"
+msgstr[1] "{n} elementos copiados"
+
+#: crates/app/ui/strings.slint:744
+msgctxt "Strings"
+msgid "Moved {n} item"
+msgid_plural "Moved {n} items"
+msgstr[0] "{n} elemento movido"
+msgstr[1] "{n} elementos movidos"
+
+#: crates/app/ui/strings.slint:748
+msgctxt "Strings"
+msgid "Renamed {n} item"
+msgid_plural "Renamed {n} items"
+msgstr[0] "{n} elemento renombrado"
+msgstr[1] "{n} elementos renombrados"
+
+#: crates/app/ui/strings.slint:752
+msgctxt "Strings"
+msgid "Undid {n} change"
+msgid_plural "Undid {n} changes"
+msgstr[0] "{n} cambio deshecho"
+msgstr[1] "{n} cambios deshechos"
+
+#: crates/app/ui/strings.slint:756
+msgctxt "Strings"
+msgid "{n} item does not match the recipe’s filter"
+msgid_plural "{n} items do not match the recipe’s filter"
+msgstr[0] "{n} elemento no coincide con el filtro de la receta"
+msgstr[1] "{n} elementos no coinciden con el filtro de la receta"
+
+#: crates/app/ui/strings.slint:760
+msgctxt "Strings"
+msgid "{n} hidden item skipped"
+msgid_plural "{n} hidden items skipped"
+msgstr[0] "{n} elemento oculto omitido"
+msgstr[1] "{n} elementos ocultos omitidos"
+
+#: crates/app/ui/strings.slint:764
+msgctxt "Strings"
+msgid "{n} path could not be read"
+msgid_plural "{n} paths could not be read"
+msgstr[0] "No se ha podido leer {n} ruta"
+msgstr[1] "No se han podido leer {n} rutas"
+
+#: crates/app/ui/strings.slint:768
+msgctxt "Strings"
+msgid "{n} saved item no longer exists"
+msgid_plural "{n} saved items no longer exist"
+msgstr[0] "{n} elemento guardado ya no existe"
+msgstr[1] "{n} elementos guardados ya no existen"
+
+#: crates/app/ui/strings.slint:772
+msgctxt "Strings"
+msgid "{} changes applied, {} skipped"
+msgstr "Cambios aplicados: {}; omitidos: {}"
+
+#: crates/app/ui/strings.slint:776
+msgctxt "Strings"
+msgid "{} of {} changes had been applied when it stopped."
+msgstr "Al detenerse se habían aplicado {} de {} cambios."
+
+#: crates/app/ui/strings.slint:779
+msgctxt "Strings"
+msgid "Could not show “{}” in its folder."
+msgstr "No se ha podido mostrar “{}” en su carpeta."
+
+#: crates/app/ui/strings.slint:780
+msgctxt "Strings"
+msgid ""
+"Could not open “{}”. Is it still there, and is an application set for this "
+"kind of file?"
+msgstr ""
+"No se ha podido abrir “{}”. ¿Sigue ahí y hay una aplicación asignada a este "
+"tipo de archivo?"
+
+#: crates/app/ui/strings.slint:782
+msgctxt "Strings"
+msgid "Discard the unsaved changes to this recipe?"
+msgstr "¿Descartar los cambios sin guardar de esta receta?"
+
+#: crates/app/ui/strings.slint:783
+msgctxt "Strings"
+msgid "Save recipe as"
+msgstr "Guardar receta como"
+
+#: crates/app/ui/strings.slint:784
+msgctxt "Strings"
+msgid "Save step as preset"
+msgstr "Guardar paso como preajuste"
+
+#: crates/app/ui/strings.slint:785
+msgctxt "Strings"
+msgid "Nothing was renamed: all changes were rolled back"
+msgstr "No se ha renombrado nada: se han revertido todos los cambios"
+
+#: crates/app/ui/strings.slint:787
+msgctxt "Strings"
+msgid "Untitled recipe"
+msgstr "Receta sin título"
+
+#: crates/app/ui/strings.slint:788
+msgctxt "Strings"
+msgid "Could not rename {}: {}"
+msgstr "No se ha podido renombrar {}: {}"
+
+#: crates/app/ui/strings.slint:789
+msgctxt "Strings"
+msgid "The file changed on disk since the preview."
+msgstr "El archivo ha cambiado en el disco desde la vista previa."
+
+#: crates/app/ui/workbench.slint:103
+msgctxt "FlowItem"
+msgid "skipped"
+msgstr "omitido"
+
+#: crates/app/ui/workbench.slint:103
+msgctxt "FlowItem"
+msgid "off"
+msgstr "desactivado"
+
+#: crates/app/ui/workbench.slint:103
+msgctxt "FlowItem"
+msgid "not reached"
+msgstr "no alcanzado"
+
+#: crates/app/ui/workbench.slint:103
+msgctxt "FlowItem"
+msgid "stopped above"
+msgstr "detenido antes"
+
+#: crates/app/ui/workbench.slint:115
+msgctxt "FlowItem"
+msgid "no change for this file"
+msgstr "sin cambios en este archivo"
+
+#: crates/app/ui/workbench.slint:147 crates/app/ui/workbench.slint:171
+msgctxt "FlowItem"
+msgid "Stop here"
+msgstr "Detener aquí"
+
+#: crates/app/ui/workbench.slint:170
+msgctxt "FlowItem"
+msgid "Turn off"
+msgstr "Desactivar"
+
+#: crates/app/ui/workbench.slint:170
+msgctxt "FlowItem"
+msgid "Turn on"
+msgstr "Activar"
+
+#: crates/app/ui/workbench.slint:171
+msgctxt "FlowItem"
+msgid "Don't stop here"
+msgstr "No detener aquí"
+
+#: crates/app/ui/workbench.slint:172
+msgctxt "FlowItem"
+msgid "Move up"
+msgstr "Subir"
+
+#: crates/app/ui/workbench.slint:173
+msgctxt "FlowItem"
+msgid "Move down"
+msgstr "Bajar"
+
+#: crates/app/ui/workbench.slint:174
+msgctxt "FlowItem"
+msgid "Duplicate"
+msgstr "Duplicar"
+
+#: crates/app/ui/workbench.slint:175
+msgctxt "FlowItem"
+msgid "Delete"
+msgstr "Eliminar"
+
+#: crates/app/ui/workbench.slint:139
+msgctxt "FlowItem"
+msgid "Step actions"
+msgstr "Acciones del paso"
+
+#: crates/app/ui/workbench.slint:213
+msgctxt "Inspector"
+msgid "Recipe as text"
+msgstr "Receta como texto"
+
+#: crates/app/ui/workbench.slint:213
+msgctxt "Inspector"
+msgid "Recipe settings"
+msgstr "Ajustes de la receta"
+
+#: crates/app/ui/workbench.slint:221
+msgctxt "Inspector"
+msgid "Form"
+msgstr "Formulario"
+
+#: crates/app/ui/workbench.slint:221
+msgctxt "Inspector"
+msgid "Text"
+msgstr "Texto"
+
+#: crates/app/ui/workbench.slint:234
+msgctxt "Inspector"
+msgid "Changes apply as you type once the text is valid."
+msgstr ""
+"Los cambios se aplican mientras escribes, en cuanto el texto es válido."
+
+#: crates/app/ui/workbench.slint:420
+msgctxt "WorkbenchPage"
+msgid "Add files to pick an example"
+msgstr "Añade archivos para elegir un ejemplo"
+
+#: crates/app/ui/workbench.slint:430
+msgctxt "WorkbenchPage"
+msgid "🎲 Random"
+msgstr "🎲 Al azar"
+
+#: crates/app/ui/workbench.slint:442
+msgctxt "WorkbenchPage"
+msgid "ⓘ Details"
+msgstr "ⓘ Detalles"
+
+#: crates/app/ui/workbench.slint:443
+msgctxt "WorkbenchPage"
+msgid "📌 Pinned"
+msgstr "📌 Fijado"
+
+#: crates/app/ui/workbench.slint:443
+msgctxt "WorkbenchPage"
+msgid "📌 Pin"
+msgstr "📌 Fijar"
+
+#: crates/app/ui/workbench.slint:455
+msgctxt "WorkbenchPage"
+msgid "Type part of a file name, Enter picks the first match"
+msgstr ""
+"Escribe parte de un nombre de archivo; Intro elige la primera coincidencia"
+
+#: crates/app/ui/workbench.slint:468
+msgctxt "WorkbenchPage"
+msgid "Companion file: named like {}"
+msgstr "Archivo asociado: con el mismo nombre que {}"
+
+#: crates/app/ui/workbench.slint:489
+msgctxt "WorkbenchPage"
+msgid "Step {} · {}: "
+msgstr "Paso {} · {}: "
+
+#: crates/app/ui/workbench.slint:496
+msgctxt "WorkbenchPage"
+msgid "Go to step"
+msgstr "Ir al paso"
+
+#: crates/app/ui/workbench.slint:545
+msgctxt "WorkbenchPage"
+msgid "Stopped after step {} — later steps aren't applied, renaming is off"
+msgstr ""
+"Detenido tras el paso {}: los pasos posteriores no se aplican y no se puede "
+"renombrar"
+
+#: crates/app/ui/workbench.slint:546
+msgctxt "WorkbenchPage"
+msgid "Clear"
+msgstr "Quitar"
+
+#: crates/app/ui/workbench.slint:561
+msgctxt "WorkbenchPage"
+msgid "Recipe"
+msgstr "Receta"
+
+#: crates/app/ui/workbench.slint:563
+msgctxt "WorkbenchPage"
+msgid "{} files"
+msgstr "{} archivos"
+
+#: crates/app/ui/workbench.slint:617
+msgctxt "WorkbenchPage"
+msgid "Add step"
+msgstr "Añadir paso"
+
+#: crates/app/ui/workbench.slint:728
+msgctxt "WorkbenchPage"
+msgid "Keyboard"
+msgstr "Teclado"
+
+#: crates/app/ui/workbench.slint:730
+msgctxt "WorkbenchPage"
+msgid "Random example"
+msgstr "Ejemplo al azar"
+
+#: crates/app/ui/workbench.slint:731
+msgctxt "WorkbenchPage"
+msgid "Previous / next example"
+msgstr "Ejemplo anterior / siguiente"
+
+#: crates/app/ui/workbench.slint:732
+msgctxt "WorkbenchPage"
+msgid "Pin or unpin the example"
+msgstr "Fijar o soltar el ejemplo"
+
+#: crates/app/ui/workbench.slint:733
+msgctxt "WorkbenchPage"
+msgid "Search for a file"
+msgstr "Buscar un archivo"
+
+#: crates/app/ui/workbench.slint:734
+msgctxt "WorkbenchPage"
+msgid "Select step"
+msgstr "Seleccionar paso"
+
+#: crates/app/ui/workbench.slint:735
+msgctxt "WorkbenchPage"
+msgid "Move the selected step"
+msgstr "Mover el paso seleccionado"
+
+#: crates/app/ui/workbench.slint:736
+msgctxt "WorkbenchPage"
+msgid "Space"
+msgstr "Espacio"
+
+#: crates/app/ui/workbench.slint:736
+msgctxt "WorkbenchPage"
+msgid "Turn the selected step on or off"
+msgstr "Activar o desactivar el paso seleccionado"
+
+#: crates/app/ui/workbench.slint:737
+msgctxt "WorkbenchPage"
+msgid "Stop here / clear the stop"
+msgstr "Detener aquí / quitar la detención"
+
+#: crates/app/ui/workbench.slint:738
+msgctxt "WorkbenchPage"
+msgid "Recipe as text"
+msgstr "Receta como texto"
+
+#: crates/app/ui/workbench.slint:739
+msgctxt "WorkbenchPage"
+msgid "Rename"
+msgstr "Renombrar"
+
+#: crates/app/ui/workbench.slint:421
+msgctxt "WorkbenchPage"
+msgid "Previous example"
+msgstr "Ejemplo anterior"
+
+#: crates/app/ui/workbench.slint:422
+msgctxt "WorkbenchPage"
+msgid "Next example"
+msgstr "Ejemplo siguiente"
+
+#: crates/app/ui/workbench.slint:429
+msgctxt "WorkbenchPage"
+msgid "Pick examples from"
+msgstr "Elegir ejemplos de"
+
+#: crates/app/ui/workbench.slint:522
+msgctxt "WorkbenchPage"
+msgid "Unpin"
+msgstr "Soltar"
+
+#: crates/app/ui/strings.slint:284
+msgctxt "Strings"
+msgid "System"
+msgstr "Sistema"
+
+#: crates/app/ui/app.slint:814
+msgctxt "AppWindow"
+msgid "Close"
+msgstr "Cerrar"
+
+#: crates/app/ui/strings.slint:136
+msgctxt "Strings"
+msgid "This setting is not known to this version."
+msgstr "Esta versión no conoce este ajuste."
+
+#: crates/app/ui/strings.slint:136
+msgctxt "Strings"
+msgid "There is nothing to undo."
+msgstr "No hay nada que deshacer."
+
+#: crates/app/ui/strings.slint:137
+msgctxt "Strings"
+msgid "The file has changed since."
+msgstr "El archivo ha cambiado desde entonces."
+
+#: crates/app/ui/strings.slint:138
+msgctxt "Strings"
+msgid "The copy was changed since it was made. It was kept."
+msgstr "La copia se ha modificado después de crearla. Se ha conservado."
+
+#: crates/app/ui/strings.slint:139
+msgctxt "Strings"
+msgid "The original is gone. The copy was kept."
+msgstr "El original ya no está. Se ha conservado la copia."
+
+#: crates/app/ui/strings.slint:140
+msgctxt "Strings"
+msgid "The copy changed before the move was finished. The original was kept."
+msgstr ""
+"La copia cambió antes de que terminara el traslado. Se ha conservado el "
+"original."
+
+#: crates/app/ui/strings.slint:141
+msgctxt "Strings"
+msgid "The original changed while it was being moved. Both files were kept."
+msgstr ""
+"El original cambió mientras se movía. Se han conservado los dos archivos."
+
+#: crates/app/ui/strings.slint:796
+msgctxt "Strings"
+msgid "and {n} more item"
+msgid_plural "and {n} more items"
+msgstr[0] "y {n} elemento más"
+msgstr[1] "y {n} elementos más"
+
+#: crates/app/ui/app.slint:811
+msgctxt "AppWindow"
+msgid "Not everything could be put back"
+msgstr "No se ha podido restaurar todo"
+
+#: crates/app/ui/app.slint:813
+msgctxt "AppWindow"
+msgid "These items stay as they are. Nothing has been overwritten."
+msgstr "Estos elementos se quedan como están. No se ha sobrescrito nada."
+
+#: crates/app/ui/strings.slint:787
+msgctxt "Strings"
+msgid ""
+"A saved file is damaged. It was kept as {}; the app uses what it could read "
+"of it."
+msgstr ""
+"Un archivo guardado está dañado. Se ha conservado como {}; la aplicación usa "
+"lo que ha podido leer de él."
+
+#: crates/app/ui/strings.slint:808
+msgctxt "Strings"
+msgid ""
+"The recipe text has an error. Discard it and go back to the last recipe "
+"without one?"
+msgstr ""
+"El texto de la receta tiene un error. ¿Descartarlo y volver a la última "
+"receta sin errores?"
+
+#: crates/app/ui/strings.slint:809
+msgctxt "Strings"
+msgid "The recipe text has an error. Nothing was saved."
+msgstr "El texto de la receta tiene un error. No se ha guardado nada."
+
+#: crates/app/ui/strings.slint:790
+msgctxt "Strings"
+msgid "Settings and session can't be saved: {}"
+msgstr "No se pueden guardar los ajustes ni la sesión: {}"
+
+#: crates/app/ui/strings.slint:733
+msgctxt "Strings"
+msgid ""
+"Reading was cancelled, so the list may not match the recipe. Any change "
+"starts it again."
+msgstr ""
+"Se ha cancelado la lectura, por lo que la lista puede no coincidir con la "
+"receta. Cualquier cambio la reinicia."
+
+#: crates/app/ui/datepick.slint:37
+msgctxt "Dates"
+msgid "{} {}"
+msgstr "{} de {}"

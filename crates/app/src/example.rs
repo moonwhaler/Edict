@@ -14,10 +14,6 @@ use edict_engine::steps::StepConfig;
 
 use crate::recipe_edit;
 
-/// Date formats tried, most specific first.
-pub const DATE_FORMATS: &[&str] =
-    &["%Y-%m-%d %H.%M.%S", "%Y%m%d_%H%M%S", "%Y-%m-%d", "%Y%m%d", "%d.%m.%Y", "%Y_%m_%d", "%Y-%m", "%Y"];
-
 /// Readings tried for one name; more only repeat unlikely ones.
 const MAX_READINGS: usize = 48;
 
@@ -103,18 +99,42 @@ pub struct Proposal {
     pub notes: Vec<Note>,
 }
 
-/// Splits a wanted name into its stem and, when it ends in the file's own
-/// extension (in any case) or the file has none, that extension.
+/// Splits a wanted name into its stem and the extension typed with it: the
+/// file's own (in any case), or another one it changes to. None for a file
+/// without one, and when the typed name ends without an extension.
 fn split<'a>(wanted: &'a str, ext: &str) -> (&'a str, Option<&'a str>) {
+    if ext.is_empty() {
+        return (wanted, None);
+    }
+    let own = wanted.len().checked_sub(ext.len() + 1).and_then(|at| wanted.split_at_checked(at));
+    if let Some((stem, end)) = own
+        && !stem.is_empty()
+        && end.strip_prefix('.').is_some_and(|e| e.eq_ignore_ascii_case(ext))
+    {
+        return (stem, Some(&end[1..]));
+    }
     match wanted.rsplit_once('.') {
-        Some((stem, e))
-            if !stem.is_empty()
-                && (e.eq_ignore_ascii_case(ext)
-                    || (!ext.is_empty() && e.len() <= 5 && e.chars().all(char::is_alphanumeric))) =>
-        {
-            (stem, Some(e))
-        }
+        Some((stem, e)) if !stem.is_empty() && looks_like_extension(e) => (stem, Some(e)),
         _ => (wanted, None),
+    }
+}
+
+/// "jpeg", "MP3" and "7z" do; the ends of "v1.5" and "Mr.Smith" don't.
+fn looks_like_extension(e: &str) -> bool {
+    let letters = || e.chars().filter(|c| c.is_alphabetic());
+    e.len() <= 5
+        && e.chars().all(char::is_alphanumeric)
+        && letters().next().is_some()
+        && (letters().all(char::is_lowercase) || letters().all(char::is_uppercase))
+}
+
+/// The whole name meant by `typed`: without an extension, the file keeps its own.
+pub fn full_name(typed: &str, ext: &str) -> String {
+    let typed = typed.trim();
+    if typed.is_empty() || ext.is_empty() || split(typed, ext).1.is_some() {
+        typed.to_owned()
+    } else {
+        format!("{typed}.{ext}")
     }
 }
 
@@ -335,14 +355,16 @@ fn segments(facts: &Facts, wanted: &str, mode: Mode) -> Vec<Seg> {
                     .filter(|&i| numbers[i] == value && (base.is_none() || i + 1 == last_number))
                     .map(|i| Use::Source(i + 1))
                     .collect();
-                let uses = match role {
-                    Role::Season => [vec![Use::Fixed], from_name, vec![Use::Counter]].concat(),
-                    // "E01", "T007": padded like a count. "mp3", "x264": part of the word.
-                    Role::Word if rest.starts_with('0') && digits > 1 => {
-                        [from_name, vec![Use::Counter, Use::Fixed]].concat()
-                    }
-                    Role::Word => [from_name, vec![Use::Fixed, Use::Counter]].concat(),
-                    Role::Plain | Role::Episode => [from_name, vec![Use::Counter, Use::Fixed]].concat(),
+                // "E01", "T007": padded like a count. "mp3", "x264": part of the word.
+                let padded = rest.starts_with('0') && digits > 1;
+                // Too small for the file's place, counting would start below zero.
+                let counts = value >= facts.index as u64 && (role != Role::Word || padded);
+                let uses = if role == Role::Season {
+                    [vec![Use::Fixed], from_name, vec![Use::Counter]].concat()
+                } else if counts {
+                    [from_name, vec![Use::Counter, Use::Fixed]].concat()
+                } else {
+                    [from_name, vec![Use::Fixed, Use::Counter]].concat()
                 };
                 offer(&mut best, digits, Seg::Number { text: rest[..digits].to_owned(), value, uses });
             }
@@ -626,7 +648,9 @@ fn as_steps(facts: &Facts, segs: &[Part]) -> Option<Vec<StepConfig>> {
     let mut steps = Vec::new();
     match &segs[at] {
         Part::Stem("") => {}
-        Part::Stem("spaces") => steps.push(step("type = \"clean\"\nseparators = \"_.\"")?),
+        Part::Stem("spaces") => {
+            steps.push(step("type = \"clean\"\nsquare = false\ncurly = false\nseparators = \"_.\"")?);
+        }
         Part::Stem(mode) => steps.push(step(&format!("type = \"case\"\nmode = \"{mode}\""))?),
         _ => return None,
     }
@@ -783,6 +807,9 @@ pub fn propose(facts: &Facts, wanted: &str) -> Vec<Proposal> {
 
 #[cfg(test)]
 mod tests {
+    use edict_engine::counter::Pad;
+    use edict_engine::steps::{DATE_FORMATS, Place};
+
     use super::*;
 
     fn facts() -> Facts {
@@ -835,15 +862,10 @@ mod tests {
         );
         let steps = &got[0];
         assert_eq!(kinds(steps), ["date", "number"]);
-        let t = text(steps);
-        assert!(
-            t.contains("format = \"%Y-%m-%d\"")
-                && t.contains("position = \"start\"")
-                && t.contains("separator = \" \""),
-            "{t}"
-        );
+        let [StepConfig::Date(date), StepConfig::Number(number)] = &steps.recipe.steps[..] else { unreachable!() };
+        assert_eq!((&*date.format, date.position, &*date.separator), ("%Y-%m-%d", Place::Start, " "));
         // The third file gets 003: counting starts at 1.
-        assert!(t.contains("start = 1") && t.contains("digits = 3") && t.contains("separator = \" - \""), "{t}");
+        assert_eq!((number.start, number.digits, &*number.separator), (1, Pad::Width(3), " - "));
         let template = &got[1];
         assert!(text(template).contains("{best.date:%Y-%m-%d} {stem} - {n:03}"), "{}", text(template));
         assert_eq!(template.recipe.counters[0].start, 1);
@@ -871,6 +893,31 @@ mod tests {
         let got = propose(&facts(), "holiday IMG_0042.jpeg");
         assert_eq!(kinds(&got[0]), ["insert", "extension"]);
         assert!(text(&got[0]).contains("set = \"jpeg\""));
+    }
+
+    #[test]
+    fn a_dot_in_the_name_is_not_an_extension() {
+        assert_eq!(full_name("Album v1.5", "mp3"), "Album v1.5.mp3");
+        assert_eq!(full_name("Mr.Smith", "mp3"), "Mr.Smith.mp3");
+        assert_eq!(full_name(" Album ", "mp3"), "Album.mp3");
+        assert_eq!(full_name("Album.MP3", "mp3"), "Album.MP3");
+        assert_eq!(full_name("Album.flac", "mp3"), "Album.flac");
+        assert_eq!(full_name("backup.tar.gz", "tar.gz"), "backup.tar.gz");
+        assert_eq!(full_name("notes 1.5", ""), "notes 1.5");
+        assert_eq!(full_name("", "mp3"), "");
+        assert_eq!(split("v1.5.mp3", "mp3"), ("v1.5", Some("mp3")));
+        assert_eq!(split("naïve–é", "jpg"), ("naïve–é", None));
+        // No step touches the extension.
+        let got = propose(&named("Album", 0), &full_name("Album v1.5", "jpg"));
+        assert!(!got.is_empty() && got.iter().all(|p| !kinds(p).contains(&"extension")), "{got:#?}");
+    }
+
+    #[test]
+    fn underscores_become_spaces_and_tags_stay() {
+        let got = propose(&named("Show_[1080p]", 0), "Show [1080p].jpg");
+        assert_eq!(kinds(&got[0]), ["clean"]);
+        let t = text(&got[0]);
+        assert!(t.contains("square = false") && t.contains("curly = false"), "{t}");
     }
 
     /// The number in the name is written anew with more digits and used

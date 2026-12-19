@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use super::fields::{Field, FieldKind, unset};
 use super::guided::dash;
-use super::{CheckCtx, EvalCtx, FieldIssue, NameParts, Step, StepError, yes};
+use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, yes};
 
 /// Which occurrence of the separator to swap around.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,11 +33,14 @@ pub struct Swap {
 
 impl Default for Swap {
     fn default() -> Self {
-        Self { separator: dash(), at: At::First, enabled: true, when: None, group: None }
+        unset()
     }
 }
 
 impl Swap {
+    pub(super) const FIELDS: &[Field] =
+        &[Field::new("separator", FieldKind::Text), Field::choice("at", &["first", "last"])];
+
     pub fn swap(&self, s: &str) -> String {
         if self.separator.is_empty() {
             return s.to_owned();
@@ -64,6 +68,10 @@ impl Step for Swap {
         } else {
             Vec::new()
         }
+    }
+
+    fn summary(&self, _label: Label<'_>) -> String {
+        format!("A{0}B → B{0}A", self.separator)
     }
 }
 

@@ -6,7 +6,7 @@ mod cached;
 mod fake;
 mod real;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -54,6 +54,12 @@ impl Identity {
         }
     }
 
+    /// Whether `other` is the same file with the same content, judged by size
+    /// and modification time.
+    pub fn unchanged(&self, other: &Identity) -> bool {
+        self.same_file(other) && self.len == other.len && self.mtime_ns == other.mtime_ns
+    }
+
     pub fn dev(&self) -> Option<u64> {
         self.id.map(|id| id.dev)
     }
@@ -69,9 +75,11 @@ pub trait Fs: Send + Sync {
     /// Removes an empty directory.
     fn remove_dir(&self, path: &Path) -> io::Result<()>;
 
-    /// Copies a file's content into a new file `to` (which must not exist),
-    /// keeping its modification time and permissions, and syncs it to disk.
-    /// Checks `cancel` between blocks; a cancelled or failed copy removes `to`.
+    /// Copies a file into a new file `to` (which must not exist), keeping its
+    /// modification time, permissions and, where the target volume can store
+    /// them, extended attributes; syncs it to disk. A symlink is copied as a
+    /// link. Checks `cancel` between blocks (the error kind is then
+    /// `Interrupted`); a cancelled or failed copy removes `to`.
     fn copy_file(&self, from: &Path, to: &Path, cancel: &std::sync::atomic::AtomicBool) -> io::Result<()>;
     /// Removes a file (never a directory).
     fn remove_file(&self, path: &Path) -> io::Result<()>;
@@ -114,9 +122,13 @@ impl ItemKindExt for ItemKind {
     }
 }
 
-/// Byte-by-byte comparison of two files.
+/// Byte-by-byte comparison of two files; links are compared by where they
+/// point.
 pub fn same_content_std(a: &Path, b: &Path) -> io::Result<bool> {
     use std::io::Read;
+    if std::fs::symlink_metadata(a)?.is_symlink() || std::fs::symlink_metadata(b)?.is_symlink() {
+        return Ok(std::fs::read_link(a)? == std::fs::read_link(b)?);
+    }
     let (mut fa, mut fb) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
     if fa.metadata()?.len() != fb.metadata()?.len() {
         return Ok(false);
@@ -189,7 +201,7 @@ pub fn probe_case(fs: &dyn Fs, dir: &Path) -> CaseMode {
 /// (a case-insensitive `stat` cannot tell `a.txt` from `A.txt`).
 pub struct DirCache<'a> {
     fs: &'a dyn Fs,
-    dirs: HashMap<PathBuf, Option<Vec<OsString>>>,
+    dirs: HashMap<PathBuf, HashSet<OsString>>,
 }
 
 impl<'a> DirCache<'a> {
@@ -203,7 +215,10 @@ impl<'a> DirCache<'a> {
             return false;
         };
         let fs = self.fs;
-        let listing = self.dirs.entry(parent.to_path_buf()).or_insert_with(|| fs.read_dir(parent).ok());
-        listing.as_ref().is_some_and(|l| l.iter().any(|n| n == name))
+        let listing = self
+            .dirs
+            .entry(parent.to_path_buf())
+            .or_insert_with(|| fs.read_dir(parent).unwrap_or_default().into_iter().collect());
+        listing.contains(name)
     }
 }

@@ -3,9 +3,9 @@
 //! `Tracks` element of Matroska/WebM files. Only headers are read, never
 //! picture data, and never more than a fixed number of bytes.
 
-use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+
+use crate::source::Source;
 
 /// Most header bytes read from one file.
 const CAP: usize = 8 * 1024 * 1024;
@@ -16,7 +16,24 @@ pub struct Tech {
     pub audio: Option<String>,
     pub fps: Option<f64>,
     pub hdr: Option<&'static str>,
+    pub width: Option<u32>,
     pub height: Option<u32>,
+    pub header: Option<Header>,
+    /// The file has QuickTime's creation date, which carries its UTC offset.
+    pub own_offset: bool,
+}
+
+/// An MP4 or MOV movie header. Either value is `None` where the recorder
+/// left it unknown.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Header {
+    pub created: Option<jiff::Timestamp>,
+    /// In seconds, rounded up.
+    pub duration: Option<i64>,
+}
+
+fn be64(b: &[u8], at: usize) -> Option<u64> {
+    Some(u64::from_be_bytes(b.get(at..at + 8)?.try_into().ok()?))
 }
 
 fn be32(b: &[u8], at: usize) -> Option<u32> {
@@ -49,8 +66,8 @@ fn boxes(mut b: &[u8]) -> Vec<([u8; 4], &[u8])> {
         let (Some(size), Ok(kind)) = (be32(b, 0), <[u8; 4]>::try_from(&b[4..8])) else { break };
         let (header, size) = match size {
             0 => (8, b.len()),
-            1 => match b.get(8..16).and_then(|s| <[u8; 8]>::try_from(s).ok()) {
-                Some(s) => (16, usize::try_from(u64::from_be_bytes(s)).unwrap_or(usize::MAX)),
+            1 => match be64(b, 8) {
+                Some(s) => (16, usize::try_from(s).unwrap_or(usize::MAX)),
                 None => break,
             },
             n => (8, n as usize),
@@ -88,9 +105,33 @@ fn mp4_codec(fourcc: &[u8; 4]) -> String {
     .to_owned()
 }
 
+/// Reads an `mvhd` box body; version 1 stores 64-bit times.
+fn movie_header(b: &[u8]) -> Option<Header> {
+    /// From 1904, where MP4 times start, to 1970.
+    const EPOCH: i64 = 2_082_844_800;
+    let (created, timescale, duration) = match b.first()? {
+        1 => (be64(b, 4)?, be32(b, 20)?, be64(b, 24)?),
+        _ => (be32(b, 4)?.into(), be32(b, 12)?, be32(b, 16).map(|d| if d == u32::MAX { u64::MAX } else { d.into() })?),
+    };
+    // Writers that don't know the time store zero, counted from 1904 or 1970.
+    let created = i64::try_from(created).ok().map(|s| s - EPOCH).filter(|s| *s > 0);
+    // All ones: unknown.
+    let known = Some(duration).filter(|d| *d != u64::MAX);
+    let ms = known.and_then(|d| (u128::from(d) * 1000).checked_div(timescale.into()));
+    Some(Header {
+        created: created.and_then(|s| jiff::Timestamp::from_second(s).ok()),
+        duration: ms.and_then(|ms| i64::try_from(ms.div_ceil(1000)).ok()).filter(|s| *s > 0),
+    })
+}
+
 /// Reads the tracks of a `moov` box body.
 pub fn parse_moov(moov: &[u8]) -> Tech {
-    let mut t = Tech::default();
+    let mut t = Tech {
+        header: child(moov, b"mvhd").and_then(movie_header),
+        own_offset: child(moov, b"meta")
+            .is_some_and(|m| crate::xmp::find(m, b"com.apple.quicktime.creationdate").is_some()),
+        ..Tech::default()
+    };
     for (_, trak) in boxes(moov).into_iter().filter(|(k, _)| k == b"trak") {
         let Some(mdia) = child(trak, b"mdia") else { continue };
         let handler = child(mdia, b"hdlr").and_then(|h| h.get(8..12));
@@ -102,6 +143,7 @@ pub fn parse_moov(moov: &[u8]) -> Tech {
             Some(b"vide") if t.codec.is_none() => {
                 t.codec = Some(mp4_codec(&fourcc));
                 // Visual sample entry: 8 bytes, 16 predefined, width, height.
+                t.width = be16(body, 24).map(u32::from).filter(|w| *w > 0);
                 t.height = be16(body, 26).map(u32::from).filter(|h| *h > 0);
                 // Colour information, where the entry carries it.
                 if let Some(at) = body.windows(8).position(|w| w == b"colrnclx") {
@@ -134,8 +176,8 @@ pub fn parse_moov(moov: &[u8]) -> Tech {
 }
 
 /// Finds and reads the `moov` box of an MP4/MOV file, wherever it sits.
-fn read_mp4(f: &mut File) -> Option<Tech> {
-    let len = f.metadata().ok()?.len();
+fn read_mp4(f: &mut Source) -> Option<Tech> {
+    let len = f.len()?;
     let mut pos = 0u64;
     // A well-formed file has a handful of top-level boxes.
     for _ in 0..64 {
@@ -262,7 +304,9 @@ pub fn parse_mkv(file: &[u8]) -> Tech {
                 if let Some(video) = get(0xE0) {
                     let v = elements(video);
                     let vget = |id: u32| v.iter().find(|(k, _)| *k == id).map(|(_, b)| *b);
-                    t.height = vget(0xBA).map(uint).and_then(|h| u32::try_from(h).ok()).filter(|h| *h > 0);
+                    let pixels = |id| vget(id).map(uint).and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0);
+                    t.width = pixels(0xB0);
+                    t.height = pixels(0xBA);
                     t.hdr = vget(0x55B0)
                         .and_then(|colour| elements(colour).into_iter().find(|(k, _)| *k == 0x55BA))
                         .and_then(|(_, tr)| hdr(uint(tr)));
@@ -276,30 +320,29 @@ pub fn parse_mkv(file: &[u8]) -> Tech {
 }
 
 /// The technical data of a video file, by its container.
-pub fn read(path: &Path) -> Option<Tech> {
-    let mut f = File::open(path).ok()?;
-    let mut magic = [0u8; 4];
-    f.read_exact(&mut magic).ok()?;
-    if magic == [0x1A, 0x45, 0xDF, 0xA3] {
-        f.seek(SeekFrom::Start(0)).ok()?;
-        let mut head = Vec::new();
-        f.take(CAP as u64).read_to_end(&mut head).ok()?;
-        return Some(parse_mkv(&head));
+pub fn read(src: &mut Source) -> Option<Tech> {
+    if src.read_at(0, 4)? == [0x1A, 0x45, 0xDF, 0xA3] {
+        return Some(parse_mkv(&src.read_at(0, CAP)?));
     }
-    read_mp4(&mut f)
+    read_mp4(src)
 }
 
-/// "4K", "1080p" and so on, by the picture's height.
-pub fn resolution_label(height: i64) -> String {
-    match height {
-        h if h >= 4320 => "8K".into(),
-        h if h >= 2160 => "4K".into(),
-        h if h >= 1440 => "1440p".into(),
-        h if h >= 1080 => "1080p".into(),
-        h if h >= 720 => "720p".into(),
-        h if h >= 480 => "480p".into(),
-        h => format!("{h}p"),
-    }
+/// "4K", "1080p" and so on: the largest 16:9 class that one side of the
+/// picture fills, so a cropped or upright video keeps its class.
+pub fn resolution_label(width: u32, height: u32) -> String {
+    const CLASSES: [(u32, u32, &str); 6] = [
+        (7680, 4320, "8K"),
+        (3840, 2160, "4K"),
+        (2560, 1440, "1440p"),
+        (1920, 1080, "1080p"),
+        (1280, 720, "720p"),
+        (848, 480, "480p"),
+    ];
+    let (long, short) = (width.max(height), width.min(height));
+    CLASSES
+        .iter()
+        .find(|(l, s, _)| long >= *l || short >= *s)
+        .map_or_else(|| format!("{short}p"), |(_, _, name)| (*name).to_owned())
 }
 
 #[cfg(test)]
@@ -394,8 +437,47 @@ mod tests {
         assert_eq!(parse_moov(&bx(b"trak", &[1, 2, 3])), Tech::default());
         assert_eq!(parse_mkv(&[0x1A, 0x45, 0xDF, 0xA3, 0xFF, 0xFF]), Tech::default());
         assert_eq!(parse_mkv(&[]), Tech::default());
-        assert_eq!(resolution_label(2160), "4K");
-        assert_eq!(resolution_label(1080), "1080p");
-        assert_eq!(resolution_label(360), "360p");
+    }
+
+    #[test]
+    fn resolution_by_both_sides() {
+        for (width, height, label) in [
+            (3840, 2160, "4K"),
+            (1920, 1080, "1080p"),
+            (1920, 800, "1080p"),
+            (1080, 1920, "1080p"),
+            (1440, 1080, "1080p"),
+            (4096, 1716, "4K"),
+            (720, 576, "480p"),
+            (640, 360, "360p"),
+        ] {
+            assert_eq!(resolution_label(width, height), label, "{width}x{height}");
+        }
+    }
+
+    #[test]
+    fn movie_headers_with_32_and_64_bit_times() {
+        let created = 2_082_844_800u64 + 1_720_952_553;
+        let head = |version: u8, created: u64, timescale: u32, duration: u64| {
+            let mut b = vec![version, 0, 0, 0];
+            if version == 1 {
+                b.extend([created.to_be_bytes(), created.to_be_bytes()].concat());
+                b.extend(timescale.to_be_bytes());
+                b.extend(duration.to_be_bytes());
+            } else {
+                for v in [created as u32, created as u32, timescale, duration as u32] {
+                    b.extend(v.to_be_bytes());
+                }
+            }
+            parse_moov(&bx(b"mvhd", &b)).header.unwrap()
+        };
+        for version in [0, 1] {
+            let h = head(version, created, 1000, 94_001);
+            assert_eq!((h.created.unwrap().as_second(), h.duration), (1_720_952_553, Some(95)));
+            assert_eq!(head(version, 0, 0, 5), Header { created: None, duration: None });
+            let unknown = head(version, created, 1000, u64::MAX);
+            assert_eq!((unknown.created, unknown.duration), (h.created, None));
+        }
+        assert_eq!(head(1, created, 1, 1 << 33).duration, Some(1 << 33));
     }
 }

@@ -27,7 +27,8 @@ pub fn reference_markdown() -> String {
     let _ = writeln!(
         s,
         "A token without a value (no tag, no date) is **missing**: the row is blocked unless a `??` fallback \
-         provides a value. Text produced by expressions never contains `/` or `\\\\` (they become `_`); only \
+         provides a value. A file whose content can't be read is blocked even with a fallback. \
+         Text produced by expressions never contains `/` or `\\\\` (they become `_`); only \
          literal `/` in a template with `scope = \"path\"` creates folders. Dates use local time unless `|utc` is used.\n"
     );
     let _ = writeln!(s, "## Tokens\n");
@@ -56,7 +57,7 @@ pub fn reference_markdown() -> String {
          those files. Values are written like template expressions, without braces.\n\n\
 | Form | Meaning |\n|---|---|\n\
 | `a == b`, `a != b` | Equal / not equal. Text ignores case, numbers compare as numbers |\n\
-| `<`, `<=`, `>`, `>=` | Order: numbers, dates (`exif.date >= '2024-01-01'`), else text. A date without a time stands for the whole day: `== '2024-07-14'` is true all that day and `<= '2024-07-14'` includes it. With a time (`'2024-07-14 10:30'`) it is exact to the minute, or to the second when seconds are written. A year (`'2024'`) or a month (`'2024-07'`) alone stands for all of it. |\n\
+| `<`, `<=`, `>`, `>=` | Order: numbers, dates (`exif.date >= '2024-01-01'`), else text. A date without a time stands for the whole day: `== '2024-07-14'` is true all that day and `<= '2024-07-14'` includes it. With a time (`'2024-07-14 10:30'`) it is exact to the minute, or to the second when seconds are written. A year (`'2024'`) or a month (`'2024-07'`) alone stands for all of it. Other text compared with a date token is an error. |\n\
 | `a ~ 'regex'` | Regular expression search (`(?i)` for case-insensitive) |\n\
 | `ext in ['jpg', 'png']` | One of a list |\n\
 | `exists(audio.album)` | The token has a value |\n\
@@ -67,7 +68,8 @@ pub fn reference_markdown() -> String {
         s,
         "A missing value makes a step condition a row problem (as in templates) unless it is guarded with \
          `exists()` or `??`. In `[filter] when` a missing value means \"not matching\". Counters (`n`) \
-         can be used in step conditions, not in the filter."
+         and `part.NAME` can be used in step conditions, but not in the filter or in a number step: those are \
+         checked on the original name, before the steps run."
     );
     s
 }

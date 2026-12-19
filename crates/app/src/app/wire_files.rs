@@ -2,22 +2,26 @@
 
 use super::*;
 
+fn pick_files() -> Vec<PathBuf> {
+    rfd::FileDialog::new().pick_files().unwrap_or_default()
+}
+
+fn pick_folders() -> Vec<PathBuf> {
+    rfd::FileDialog::new().pick_folders().unwrap_or_default()
+}
+
 pub(super) fn wire_files(ui: &AppWindow, ctx: &Ctx) {
-    macro_rules! on {
-        ($name:ident, |$c:ident $(, $arg:ident)*| $body:block) => {{
-            let $c = ctx.clone();
-            ui.$name(move |$($arg),*| $body);
-        }};
-    }
+    let files = ui.global::<Files>();
+    let selection = ui.global::<Selection>();
 
     // Intake
-    on!(on_add_files, |c| {
+    on!(ctx, files.on_add_files, |c| {
         c.add_paths(pick_files());
     });
-    on!(on_add_folder, |c| {
+    on!(ctx, files.on_add_folder, |c| {
         c.add_paths(pick_folders());
     });
-    on!(on_paste_paths, |c| {
+    on!(ctx, files.on_paste_paths, |c| {
         let text = arboard::Clipboard::new().and_then(|mut cb| cb.get_text()).unwrap_or_default();
         let paths = text
             .lines()
@@ -28,28 +32,25 @@ pub(super) fn wire_files(ui: &AppWindow, ctx: &Ctx) {
             .collect();
         c.add_paths(paths);
     });
-    on!(on_open_recent, |c, i| {
+    on!(ctx, files.on_open_recent, |c, i| {
         let path = c.st.borrow().settings.recent.get(i as usize).cloned();
         if let Some(p) = path.filter(|p| p.exists()) {
             c.add_paths(vec![p]);
         }
     });
-    on!(on_clear_items, |c| {
-        {
-            let mut st = c.st.borrow_mut();
-            st.inputs.paths.clear();
-            st.excluded.clear();
-            st.removed.clear();
-        }
+    on!(ctx, files.on_clear, |c| {
+        c.st.borrow_mut().clear_files();
         c.model.clear();
+        c.checkpoint();
         c.changed(true);
         c.show_counts();
     });
-    on!(on_recursive_changed, |c, v| {
-        c.st.borrow_mut().inputs.recursive = v;
+    on!(ctx, files.on_recursive_changed, |c, v| {
+        c.st.borrow_mut().set_recursive(v);
         if let Some(ui) = c.ui() {
-            ui.set_recursive(v);
+            ui.global::<Files>().set_recursive(v);
         }
+        c.checkpoint();
         c.changed(true);
     });
     {
@@ -63,8 +64,7 @@ pub(super) fn wire_files(ui: &AppWindow, ctx: &Ctx) {
                 }
                 // Files may have changed while the window was in the background.
                 winit::event::WindowEvent::Focused(true) => {
-                    c.worker.fs.invalidate_all();
-                    c.changed(false);
+                    c.changed(true);
                     EventResult::Propagate
                 }
                 _ => EventResult::Propagate,
@@ -73,54 +73,37 @@ pub(super) fn wire_files(ui: &AppWindow, ctx: &Ctx) {
     }
 
     // Preview table
-    on!(on_filter_changed, |c, f| {
+    on!(ctx, files.on_filter_changed, |c, f| {
         c.model.set_filter(f);
         if let Some(ui) = c.ui() {
-            ui.set_filter(f);
+            ui.global::<Files>().set_filter(f);
         }
     });
-    on!(on_row_pressed, |c, i, shift, ctrl| {
-        let anchor = c.st.borrow().anchor;
-        c.model.press(i as usize, shift, ctrl, anchor);
-        if !shift {
-            c.st.borrow_mut().anchor = Some(i as usize);
-        }
-        c.refresh_tokens();
-        c.request_trace();
-        c.refresh_selection();
-    });
-    on!(on_select_all, |c| {
+    on!(ctx, selection.on_press, |c, i, shift, ctrl| { c.press_row(i as usize, shift, ctrl) });
+    on!(ctx, selection.on_select_all, |c| {
         c.model.select_all();
         c.refresh_selection();
     });
-    on!(on_toggle_exclude, |c, i| {
+    on!(ctx, files.on_toggle_exclude, |c, i| {
         let Some(path) = c.model.source(i as usize) else { return };
         {
             let mut st = c.st.borrow_mut();
-            if !st.excluded.remove(&path) {
-                st.excluded.insert(path);
+            if st.is_excluded(&path) {
+                st.include(&[path]);
+            } else {
+                st.exclude([path]);
             }
         }
         c.checkpoint();
         c.changed(false);
     });
-    on!(on_remove_selected, |c| {
-        let sel = c.model.selection();
-        if sel.is_empty() {
-            return;
+    on!(ctx, files.on_cancel_preview, |c| {
+        c.worker.cancel();
+        if let Some(ui) = c.ui() {
+            let files = ui.global::<Files>();
+            files.set_progress(SharedString::new());
+            files.set_note(ui.global::<Strings>().invoke_preview_cancelled());
+            files.set_busy(false);
         }
-        {
-            let mut st = c.st.borrow_mut();
-            for p in &sel {
-                if let Some(pos) = st.inputs.paths.iter().position(|x| x == p) {
-                    st.inputs.paths.remove(pos);
-                } else {
-                    st.removed.insert(p.clone());
-                }
-            }
-        }
-        c.model.deselect(&sel);
-        c.checkpoint();
-        c.changed(false);
     });
 }

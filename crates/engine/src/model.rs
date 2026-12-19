@@ -20,11 +20,13 @@ pub struct Item {
     pub kind: ItemKind,
     /// Companion group (RAW + JPG + XMP, ...), see [`crate::companions`].
     pub group: Option<crate::companions::Group>,
+    /// Why the recipe's filter condition can't be decided for this file.
+    pub unreadable: Option<Problem>,
 }
 
 impl Item {
     pub fn new(path: PathBuf, root: PathBuf, kind: ItemKind) -> Self {
-        Self { path, root, kind, group: None }
+        Self { path, root, kind, group: None, unreadable: None }
     }
 }
 

@@ -3,8 +3,9 @@ use std::sync::{LazyLock, OnceLock};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use super::fields::{Field, FieldKind, unset};
 use super::guided::dash;
-use super::{CheckCtx, EvalCtx, FieldIssue, NameParts, Step, StepError, yes};
+use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, choice_value, yes};
 use crate::value::Value;
 
 /// What to look for in the name.
@@ -52,10 +53,10 @@ pub struct Extract {
     #[serde(default = "dash")]
     pub separator: String,
     /// For `pattern`: a regular expression with named groups.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(default)]
     pub pattern: String,
     /// Also cut the piece out of the name.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub remove: bool,
     #[serde(default = "yes")]
     pub enabled: bool,
@@ -71,16 +72,7 @@ pub struct Extract {
 
 impl Default for Extract {
     fn default() -> Self {
-        Self {
-            what: What::Episode,
-            separator: dash(),
-            pattern: String::new(),
-            remove: false,
-            enabled: true,
-            when: None,
-            group: None,
-            compiled: OnceLock::new(),
-        }
+        unset()
     }
 }
 
@@ -93,6 +85,16 @@ fn number(s: &str) -> Value {
 }
 
 impl Extract {
+    pub(super) const FIELDS: &[Field] = &[
+        Field::choice(
+            "what",
+            &["episode", "date", "first_number", "last_number", "brackets", "before", "after", "pattern"],
+        ),
+        Field::new("separator", FieldKind::Text).only_if(&[("what", &["before", "after"])]),
+        Field::new("pattern", FieldKind::Text).only_if(&[("what", &["pattern"])]),
+        Field::new("remove", FieldKind::Switch),
+    ];
+
     fn own(&self) -> Result<&Regex, StepError> {
         self.compiled
             .get_or_init(|| Regex::new(&self.pattern).map_err(|e| e.to_string()))
@@ -201,6 +203,17 @@ impl Step for Extract {
             },
             _ => Vec::new(),
         }
+    }
+
+    fn summary(&self, label: Label<'_>) -> String {
+        let parts = match self.what {
+            What::Episode => "{part.season} {part.episode}",
+            What::Date => "{part.date} {part.year}",
+            What::FirstNumber | What::LastNumber => "{part.number}",
+            What::Brackets | What::Before | What::After => "{part.text}",
+            What::Pattern => "{part.…}",
+        };
+        format!("{} → {parts}", label("what", &choice_value(&self.what)))
     }
 }
 

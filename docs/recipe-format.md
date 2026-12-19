@@ -61,7 +61,7 @@ pad = 3
 | `include`, `exclude` | Glob patterns on the file name, e.g. `"IMG_*"`. |
 | `kind` | `"files"` (default), `"dirs"` or `"both"`. |
 | `recursive`, `max_depth`, `hidden` | Defaults for scanning folders. |
-| `when` | A condition each file must meet, e.g. `"exif.date >= '2024-01-01'"`. A file whose condition needs a value it doesn't have counts as not matching. Counters can't be used here. |
+| `when` | A condition each file must meet, e.g. `"exif.date >= '2024-01-01'"`. A file whose condition needs a value it doesn't have counts as not matching. Counters and `{part.NAME}` can't be used here. |
 
 With companion groups, a group stays when any of its files that is not a
 sidecar passes the name filter; `when` is checked on the group's primary.
@@ -87,7 +87,7 @@ afterwards) or `"path"` (folders below the root plus the stem, joined with
 | `sanitize` | `target` (`"portable"` default, or `"current_os"`), `replacement` (default `"_"`), `ascii` (transliterate to plain ASCII first: "Ä" becomes "A"). |
 | `clean` | `square`, `curly` (default `true`), `round` (default `false`): remove bracketed segments; `separators` (default `"_"`): characters that become spaces; then whitespace is collapsed and separators trimmed at both ends. |
 | `clear` | No settings. Empties the name and keeps the extension and folders, so the following steps build a new name (`clear`, then insert `photo {n:03}`). If nothing is added afterwards, the row reports an empty name. |
-| `number` | Adds a running number. `start` (1), `increment` (1), `digits` (`"auto"`: as many as the largest number needs; or a width, 0 = none), `style` (`decimal`, `alpha`, `alpha_upper`, `roman`, `roman_upper`), `position` (`start`, `end`, `replace`; default `start`), `separator` (`" "`), `reset` (`"batch"`, `"folder"`, or a template like for counters). Numbers follow `[order]`; companions take none. With `when`, only matching files are counted (checked on the original name), so the sequence has no gaps. |
+| `number` | Adds a running number. `start` (1), `increment` (1), `digits` (`"auto"`: as many as the largest number needs; or a width, 0 = none), `style` (`decimal`, `alpha`, `alpha_upper`, `roman`, `roman_upper`), `position` (`start`, `end`, `replace`; default `start`), `separator` (`" "`), `reset` (`"batch"`, `"folder"`, or a template like for counters). Numbers follow `[order]`; companions take none. With `when`, only matching files are counted and numbered, so the sequence has no gaps. `when` and a `reset` template see the original name, whatever earlier steps did to it; counters and `{part.NAME}` can't be used in them. |
 | `date` | Adds a date. `source` (`taken`: photo/video/song date; `modified`; `created`), `fallback` (true: the modified time when the date is missing), `format` (strftime, default `%Y-%m-%d`; `/` in a format becomes `_`), `position` (default `start`), `separator` (`" "`). |
 | `info` | Adds a value from the file. `field`: `artist`, `albumartist`, `title`, `album`, `track` (2 digits), `disc`, `year`, `genre`, `composer`, `camera_make`, `camera_model`, `lens`, `iso`, `resolution`, `parent`, `original_name`. `position` (default `end`), `separator` (`" - "`), `if_missing` (`problem`, `skip`: leave the name, `text`: use `missing_text`). |
 | `folders` | Moves files into folders, replacing the folders below the root (or the destination). `by`: `year`, `year_month`, `year_slash_month`, `day`, `year_slash_day` (default), `artist_album`, `albumartist_album`, `extension`, `camera`, `first_letter`. `source` and `fallback` as for `date`. `missing_folder`: folder name for missing values (empty: the row shows a problem). |
@@ -110,8 +110,8 @@ case_sensitive = false    # default
 
 Used with the `lookup` filter: `{audio.artist|lookup('artists') ?? audio.artist}`.
 A value without an entry is missing, so `??` decides what happens. A recipe
-that has not been saved to a file yet can't use `file` (the path is relative
-to the recipe).
+that is not saved to a file can't use `file` (the path is relative to the
+recipe). `file` must be a regular file.
 
 ## Companions
 
@@ -126,10 +126,10 @@ Files in the same folder with the same name apart from the extension
 (`IMG_1.CR3`, `IMG_1.JPG`, `IMG_1.xmp`, also `IMG_1.CR3.xmp`) form a group.
 Siblings on disk join even when only one of them was added. The primary is the
 member whose extension comes first in `primary`; only the primary runs the
-steps and takes a counter number, the others take its new folder and name and
-keep their own extension. A group is renamed completely or not at all:
-a problem on any member blocks the whole group, conflict fixes and skips apply
-to the whole group.
+steps and takes a counter number, the others take its new folder and name
+(without its extension) and keep their own extension. A group is renamed
+completely or not at all: a problem on any member blocks the whole group,
+conflict fixes and skips apply to the whole group.
 
 ## Output
 
@@ -146,11 +146,13 @@ folder (so a `scope = "path"` template creates the structure there). Without
 originals. Copies keep the modification time and permissions; extended
 attributes, ACLs and alternate data streams are not copied. Moves to another
 drive copy the file, make it durable, and only then delete the original.
-Folders can only be renamed in place. The command line can override this
+Folders can only be renamed in place; so can named pipes, sockets and devices,
+which are never opened. The command line can override this
 table with `--copy-to DIR` or `--move-to DIR`.
 
-Undo removes copies only while they are exactly as they were created; a copy
-that was edited afterwards is kept and reported.
+Undo removes copies only while they are exactly as they were created and their
+original exists; a copy that was edited afterwards, or whose original is gone,
+is kept and reported.
 
 ## Names, extensions and folders
 
@@ -169,6 +171,8 @@ A recipe that this version cannot fully understand still loads, but
 - unknown step types (`step[2].type: unknown step type "teleport"`)
 - invalid templates or conditions, unknown tokens, parameters, counters or
   lookup tables
+- text that is not a date compared with a date token
+  (`modified >= '1.7.2024'`; dates are written `2024-07-01`)
 - a `schema` newer than supported
 
 A rename tool never silently ignores part of a recipe.

@@ -11,12 +11,13 @@
 //! `$param`, `'text'`, `3`, `stem|lower`, `audio.albumartist ?? audio.artist`.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::ops::Range;
 
 use super::eval::{EvalError, Lookup, eval_value};
 use super::{Expr, FilterCall, Primary, Reference, TemplateError, filters, parser};
-use crate::natural;
-use crate::value::Value;
+use crate::value::{Value, ValueKind};
+use crate::{natural, tokens};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CmpOp {
@@ -102,6 +103,62 @@ impl Condition {
             .filter_map(|f| filters::check(&f.name, &f.args).err().map(|m| TemplateError::new(m, f.span.clone())))
             .collect()
     }
+
+    /// Text compared with a date token that can't be read as a date. Looks at
+    /// quoted text and at the parameters in `params`.
+    pub fn unreadable_dates(&self, params: &HashMap<String, Value>) -> Vec<TemplateError> {
+        let mut out = Vec::new();
+        nodes(&self.root, &mut |c| {
+            let CondExpr::Cmp { lhs, op, rhs, .. } = c else { return };
+            if *op == CmpOp::Match {
+                return;
+            }
+            for (date, texts) in [(lhs, rhs), (rhs, lhs)] {
+                let texts = match (date, texts) {
+                    (Operand::Expr(d), Operand::Expr(t)) if is_date(d) => std::slice::from_ref(t),
+                    (Operand::Expr(d), Operand::List(ts)) if is_date(d) => ts,
+                    _ => continue,
+                };
+                for (text, span) in texts.iter().filter_map(|t| written_text(t, params)) {
+                    if date_text(text).is_none() {
+                        out.push(TemplateError::new(unreadable_date(text).to_string(), span));
+                    }
+                }
+            }
+        });
+        out
+    }
+}
+
+/// Whether an expression gives a date whenever it gives a value.
+fn is_date(e: &Expr) -> bool {
+    e.alts.iter().all(|p| {
+        let Primary::Token(name) = &p.primary else { return false };
+        tokens::find(name).is_some_and(|t| t.kind == ValueKind::DateTime)
+            && p.slice.is_none()
+            && p.filters.iter().all(|f| f.name == "utc")
+    })
+}
+
+/// The text of an expression that is only quoted text or a parameter.
+fn written_text<'a>(e: &'a Expr, params: &'a HashMap<String, Value>) -> Option<(&'a str, Range<usize>)> {
+    let [p] = e.alts.as_slice() else { return None };
+    if p.slice.is_some() || !p.filters.is_empty() {
+        return None;
+    }
+    let text = match &p.primary {
+        Primary::Str(s) => s,
+        Primary::Param(name) => match params.get(name)? {
+            Value::Str(s) => s,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some((text, p.span.clone()))
+}
+
+fn unreadable_date(text: &str) -> EvalError {
+    EvalError::Format { message: format!("unreadable date \"{text}\", write it like 2024-07-31") }
 }
 
 fn expr_refs(e: &Expr, out: &mut Vec<Reference>) {
@@ -112,25 +169,27 @@ fn expr_refs(e: &Expr, out: &mut Vec<Reference>) {
     }
 }
 
+/// Visits every operand.
 fn walk<'a>(c: &'a CondExpr, f: &mut impl FnMut(&'a Operand)) {
-    match c {
-        CondExpr::Or(v) | CondExpr::And(v) => v.iter().for_each(|c| walk(c, f)),
-        CondExpr::Not(c) => walk(c, f),
-        CondExpr::Cmp { lhs, rhs, .. } => {
-            for o in [lhs, rhs] {
-                if let Operand::Group(g) = o {
-                    walk(g, f);
-                } else {
-                    f(o);
-                }
-            }
-        }
-        CondExpr::Truthy(o) => {
-            if let Operand::Group(g) = o {
-                walk(g, f);
-            } else {
-                f(o);
-            }
+    nodes(c, &mut |c| match c {
+        CondExpr::Cmp { lhs, rhs, .. } => [lhs, rhs].into_iter().for_each(&mut *f),
+        CondExpr::Truthy(o) => f(o),
+        CondExpr::Or(_) | CondExpr::And(_) | CondExpr::Not(_) => {}
+    });
+}
+
+/// Visits `c` and every condition inside it, also those in parentheses.
+fn nodes<'a>(c: &'a CondExpr, f: &mut dyn FnMut(&'a CondExpr)) {
+    f(c);
+    let operands = match c {
+        CondExpr::Or(v) | CondExpr::And(v) => return v.iter().for_each(|c| nodes(c, f)),
+        CondExpr::Not(c) => return nodes(c, f),
+        CondExpr::Cmp { lhs, rhs, .. } => vec![lhs, rhs],
+        CondExpr::Truthy(o) => vec![o],
+    };
+    for o in operands {
+        if let Operand::Group(g) = o {
+            nodes(g, f);
         }
     }
 }
@@ -184,10 +243,10 @@ fn eval_cond(c: &CondExpr, l: &dyn Lookup) -> Result<bool, EvalError> {
                     match op {
                         CmpOp::Eq => equal(&a, &b),
                         CmpOp::Ne => !equal(&a, &b),
-                        CmpOp::Lt => compare(&a, &b) == Ordering::Less,
-                        CmpOp::Le => compare(&a, &b) != Ordering::Greater,
-                        CmpOp::Gt => compare(&a, &b) == Ordering::Greater,
-                        CmpOp::Ge => compare(&a, &b) != Ordering::Less,
+                        CmpOp::Lt => compare(&a, &b)?.is_lt(),
+                        CmpOp::Le => compare(&a, &b)?.is_le(),
+                        CmpOp::Gt => compare(&a, &b)?.is_gt(),
+                        CmpOp::Ge => compare(&a, &b)?.is_ge(),
                         CmpOp::Match | CmpOp::In => unreachable!("handled above"),
                     }
                 }
@@ -254,22 +313,25 @@ fn date_text(s: &str) -> Option<DateText> {
 
 /// Where a file's date stands against a written one. A day compares by
 /// day, so `== '2024-07-14'` is true all that day and `<=` includes it.
-fn date_cmp(x: &jiff::ZonedDateTime, s: &str) -> Option<Ordering> {
+fn date_cmp(x: &jiff::ZonedDateTime, s: &str) -> Result<Ordering, EvalError> {
     let at = x.datetime();
-    Some(match date_text(s)? {
+    Ok(match date_text(s).ok_or_else(|| unreadable_date(s))? {
         DateText::Year(y) => at.year().cmp(&y),
         DateText::Month(y, m) => (at.year(), at.month()).cmp(&(y, m)),
         DateText::Day(d) => at.date().cmp(&d),
-        DateText::Minute(m) => at.with().second(0).subsec_nanosecond(0).build().ok()?.cmp(&m),
-        DateText::Second(m) => at.with().subsec_nanosecond(0).build().ok()?.cmp(&m),
+        DateText::Minute(m) => (at.date(), at.hour(), at.minute()).cmp(&(m.date(), m.hour(), m.minute())),
+        DateText::Second(m) => {
+            (at.date(), at.hour(), at.minute(), at.second()).cmp(&(m.date(), m.hour(), m.minute(), m.second()))
+        }
     })
 }
 
-fn compare(a: &Value, b: &Value) -> Ordering {
-    match (a, b) {
+/// Order of two values. A date and text that is not a date have none.
+fn compare(a: &Value, b: &Value) -> Result<Ordering, EvalError> {
+    Ok(match (a, b) {
         (Value::DateTime(x), Value::DateTime(y)) => x.timestamp().cmp(&y.timestamp()),
-        (Value::DateTime(x), Value::Str(s)) => date_cmp(x, s).unwrap_or(Ordering::Equal),
-        (Value::Str(s), Value::DateTime(y)) => date_cmp(y, s).map_or(Ordering::Equal, Ordering::reverse),
+        (Value::DateTime(x), Value::Str(s)) => date_cmp(x, s)?,
+        (Value::Str(s), Value::DateTime(y)) => date_cmp(y, s)?.reverse(),
         // A bare number beside a date is a year: `modified >= 2024`.
         (Value::DateTime(x), Value::Int(y)) => i64::from(x.year()).cmp(y),
         (Value::Int(y), Value::DateTime(x)) => y.cmp(&i64::from(x.year())),
@@ -280,22 +342,15 @@ fn compare(a: &Value, b: &Value) -> Ordering {
                 _ => natural::compare(&a.to_string().to_lowercase(), &b.to_string().to_lowercase()),
             }
         }
-    }
+    })
 }
 
 /// Equality: numbers numerically, dates against dates or date text, text
-/// without regard to case (`ext == 'jpg'` matches `JPG`).
+/// without regard to case (`ext == 'jpg'` matches `JPG`). Text that is not a
+/// date never equals a date.
 fn equal(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::DateTime(_), _) | (_, Value::DateTime(_)) => {
-            compare(a, b) == Ordering::Equal && {
-                // A date text that doesn't parse never equals a date.
-                match (a, b) {
-                    (Value::DateTime(_), Value::Str(s)) | (Value::Str(s), Value::DateTime(_)) => date_text(s).is_some(),
-                    _ => true,
-                }
-            }
-        }
+        (Value::DateTime(_), _) | (_, Value::DateTime(_)) => compare(a, b) == Ok(Ordering::Equal),
         _ => {
             let numeric = matches!(a, Value::Int(_) | Value::Float(_)) || matches!(b, Value::Int(_) | Value::Float(_));
             match (numeric, number(a), number(b)) {

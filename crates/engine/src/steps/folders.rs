@@ -1,9 +1,10 @@
-use serde::{Deserialize, Serialize};
-
-use super::{CheckCtx, EvalCtx, FieldIssue, NameParts, Step, StepError, check_template, yes};
 use std::sync::OnceLock;
 
+use serde::{Deserialize, Serialize};
+
+use super::fields::{Field, FieldKind, unset};
 use super::guided::{DateSource, date_expr};
+use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, check_template, choice_value, yes};
 use crate::template::Template;
 
 /// How files are sorted into folders.
@@ -33,6 +34,9 @@ pub enum FolderBy {
     FirstLetter,
 }
 
+/// The choices that read a date.
+const BY_DATE: &[&str] = &["year_slash_day", "day", "year", "year_month", "year_slash_month"];
+
 /// Moves files into folders built from their date, tags or type. The folders
 /// replace the ones below the root (or below the destination of a move/copy).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,20 +64,32 @@ pub struct Folders {
 
 impl Default for Folders {
     fn default() -> Self {
-        Self {
-            by: FolderBy::YearSlashDay,
-            source: DateSource::Taken,
-            fallback: true,
-            missing_folder: String::new(),
-            enabled: true,
-            when: None,
-            group: None,
-            compiled: OnceLock::new(),
-        }
+        unset()
     }
 }
 
 impl Folders {
+    pub(super) const FIELDS: &[Field] = &[
+        Field::choice(
+            "by",
+            &[
+                "year_slash_day",
+                "day",
+                "year",
+                "year_month",
+                "year_slash_month",
+                "artist_album",
+                "albumartist_album",
+                "extension",
+                "camera",
+                "first_letter",
+            ],
+        ),
+        Field::choice("source", DateSource::CHOICES).only_if(&[("by", BY_DATE)]),
+        Field::new("fallback", FieldKind::Switch).only_if(&[("by", BY_DATE), ("source", DateSource::WITH_FALLBACK)]),
+        Field::new("missing_folder", FieldKind::Text),
+    ];
+
     /// One template per folder level.
     pub fn segments(&self) -> Vec<String> {
         let d = date_expr(self.source, self.fallback);
@@ -132,5 +148,9 @@ impl Step for Folders {
 
     fn templates(&self) -> Vec<String> {
         self.segments()
+    }
+
+    fn summary(&self, label: Label<'_>) -> String {
+        label("by", &choice_value(&self.by))
     }
 }

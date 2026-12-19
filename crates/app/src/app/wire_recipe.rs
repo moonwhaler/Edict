@@ -41,83 +41,171 @@ fn change_condition(c: &Ctx, key: &str, typing: bool, change: impl FnOnce(&mut c
     }
 }
 
-pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
+/// Moves step `from` into gap `slot`; the selection stays on its step.
+fn move_step(c: &Ctx, from: i32, slot: i32) {
     {
-        use crate::cond_edit::{Row, ops_for};
-        let conditions = ui.global::<crate::Conditions>();
-        conditions.set_tokens(ModelRc::new(VecModel::from(
-            cond_tokens().into_iter().map(SharedString::from).collect::<Vec<_>>(),
-        )));
-        let c = ctx.clone();
-        conditions.on_add(move |key| {
-            // Start from something true for the selected file: its own extension.
-            let ext = c
-                .focus_path()
-                .and_then(|p| p.extension().map(|e| e.to_string_lossy().to_lowercase()))
-                .unwrap_or_else(|| "jpg".into());
-            change_condition(&c, &key, false, |s| s.rows.push(Row { token: "ext".into(), op: "is", value: ext }));
-        });
-        let c = ctx.clone();
-        conditions.on_use_like(move |key, index| {
-            if let Some(row) = c.like_row(index) {
-                change_condition(&c, &key, false, |s| s.rows.push(row));
+        let mut st = c.st.borrow_mut();
+        let (Ok(from), Ok(slot)) = (usize::try_from(from), usize::try_from(slot)) else { return };
+        let Some(to) = recipe_edit::move_to(&mut st.recipe.steps, from, slot) else { return };
+        // Dropped between two steps of a group it joins; moved away from its
+        // own group it leaves.
+        recipe_edit::settle_group(&mut st.recipe, to);
+        st.selected_step = recipe_edit::follow_move(st.selected_step, from, to);
+        st.wb.step_moved(from, to);
+    }
+    c.recipe_changed();
+}
+
+/// An edit of one of the recipe's settings.
+fn edit_option(c: &Ctx, key: &str, e: Edit) {
+    // Two settings shown with the recipe belong to the app, not the file.
+    match (key, &e) {
+        ("run.policy", Edit::Choice(i)) => c.st.borrow_mut().checks.policy = *i as i32,
+        ("run.portable", Edit::Switch(v)) => c.st.borrow_mut().checks.portable = *v,
+        _ => {}
+    }
+    if key.starts_with("run.") {
+        c.checks_changed();
+        return;
+    }
+    if recipe_edit::apply_option(&mut c.st.borrow_mut().recipe, key, e).is_ok() {
+        c.recipe_changed();
+        // The filter decides which items exist: scan again.
+        if key.starts_with("filter.") {
+            c.changed(true);
+        }
+    }
+}
+
+/// An edit of one of the selected step's settings.
+fn edit_step(c: &Ctx, key: &str, e: Edit) {
+    let i = c.st.borrow().selected_step;
+    if i < 0 {
+        return;
+    }
+    let typed = match &e {
+        Edit::Text(t) => Some(t.clone()),
+        _ => None,
+    };
+    {
+        let mut st = c.st.borrow_mut();
+        if recipe_edit::apply(&mut st.recipe, i as usize, key, e).is_err() {
+            return;
+        }
+        st.history.typing = typed.is_some();
+        if matches!(key, "format" | "custom_format") {
+            st.typed_format = typed;
+        }
+    }
+    c.recipe_changed();
+}
+
+/// An edit made in either form; the recipe's settings have a dot in their key.
+fn edit_field(c: &Ctx, key: &str, e: Edit) {
+    if key.contains('.') { edit_option(c, key, e) } else { edit_step(c, key, e) }
+}
+
+fn wire_fields(ui: &AppWindow, ctx: &Ctx) {
+    let fields = ui.global::<Fields>();
+    on!(ctx, fields.on_edited, |c, key, text| edit_field(&c, &key, Edit::Text(text.to_string())));
+    on!(ctx, fields.on_toggled, |c, key, on| edit_field(&c, &key, Edit::Switch(on)));
+    on!(ctx, fields.on_chosen, |c, key, i| edit_field(&c, &key, Edit::Choice(i.max(0) as usize)));
+    on!(ctx, fields.on_pick, |c, key| {
+        // The lookup table is a file; everything else picked here a folder.
+        let picked = if key == "lookup.file" {
+            rfd::FileDialog::new().add_filter("CSV", &["csv", "tsv", "txt"]).pick_file()
+        } else {
+            rfd::FileDialog::new().pick_folder()
+        };
+        if let Some(path) = picked {
+            edit_field(&c, &key, Edit::Text(path.display().to_string()));
+        }
+    });
+    on!(ctx, fields.on_insert, |c, key, token| {
+        let i = c.st.borrow().selected_step;
+        if i >= 0 && recipe_edit::insert_token(&mut c.st.borrow_mut().recipe, i as usize, &key, &token).is_ok() {
+            c.recipe_changed();
+        }
+    });
+}
+
+fn wire_conditions(ui: &AppWindow, ctx: &Ctx) {
+    use crate::cond_edit::{Row, ops_for};
+    let conditions = ui.global::<Conditions>();
+    conditions.set_tokens(list(cond_tokens().into_iter().map(SharedString::from)));
+    on!(ctx, conditions.on_add, |c, key| {
+        // Start from something true for the selected file: its own extension.
+        let ext = c
+            .focus_path()
+            .and_then(|p| p.extension().map(|e| e.to_string_lossy().to_lowercase()))
+            .unwrap_or_else(|| "jpg".into());
+        change_condition(&c, &key, false, |s| s.rows.push(Row { token: "ext".into(), op: "is", value: ext }));
+    });
+    on!(ctx, conditions.on_use_like, |c, key, index| {
+        if let Some(row) = c.like_row(index) {
+            change_condition(&c, &key, false, |s| s.rows.push(row));
+        }
+    });
+    on!(ctx, conditions.on_remove, |c, key, row| {
+        change_condition(&c, &key, false, |s| {
+            if (row as usize) < s.rows.len() {
+                s.rows.remove(row as usize);
             }
         });
-        let c = ctx.clone();
-        conditions.on_remove(move |key, row| {
-            change_condition(&c, &key, false, |s| {
-                if (row as usize) < s.rows.len() {
-                    s.rows.remove(row as usize);
-                }
-            });
+    });
+    on!(ctx, conditions.on_set_token, |c, key, row, token| {
+        change_condition(&c, &key, false, |s| {
+            let Some(r) = s.rows.get_mut(row.max(0) as usize) else { return };
+            r.token = token.to_string();
+            // A comparison the new value can't do falls back to "is".
+            if !ops_for(&r.token).contains(&r.op) {
+                r.op = "is";
+            }
+            r.value.clear();
         });
-        let c = ctx.clone();
-        conditions.on_set_token(move |key, row, token| {
-            change_condition(&c, &key, false, |s| {
-                let Some(r) = s.rows.get_mut(row.max(0) as usize) else { return };
-                r.token = token.to_string();
-                // A comparison the new value can't do falls back to "is".
-                if !ops_for(&r.token).contains(&r.op) {
-                    r.op = "is";
-                }
-                r.value.clear();
-            });
+    });
+    on!(ctx, conditions.on_set_op, |c, key, row, op| {
+        change_condition(&c, &key, false, |s| {
+            let Some(r) = s.rows.get_mut(row.max(0) as usize) else { return };
+            if let Some(op) = ops_for(&r.token).iter().find(|o| **o == op.as_str()) {
+                r.op = op;
+            }
         });
-        let c = ctx.clone();
-        conditions.on_set_op(move |key, row, op| {
-            change_condition(&c, &key, false, |s| {
-                let Some(r) = s.rows.get_mut(row.max(0) as usize) else { return };
-                if let Some(op) = ops_for(&r.token).iter().find(|o| **o == op.as_str()) {
-                    r.op = op;
-                }
-            });
+    });
+    on!(ctx, conditions.on_set_value, |c, key, row, value| {
+        change_condition(&c, &key, true, |s| {
+            if let Some(r) = s.rows.get_mut(row.max(0) as usize) {
+                r.value = value.to_string();
+            }
         });
-        let c = ctx.clone();
-        conditions.on_set_value(move |key, row, value| {
-            change_condition(&c, &key, true, |s| {
-                if let Some(r) = s.rows.get_mut(row.max(0) as usize) {
-                    r.value = value.to_string();
-                }
-            });
-        });
-        let c = ctx.clone();
-        conditions.on_set_any(move |key, any| change_condition(&c, &key, false, |s| s.any = any));
-    }
-    macro_rules! on {
-        ($name:ident, |$c:ident $(, $arg:ident)*| $body:block) => {{
-            let $c = ctx.clone();
-            ui.$name(move |$($arg),*| $body);
-        }};
-    }
+    });
+    on!(ctx, conditions.on_set_any, |c, key, any| change_condition(&c, &key, false, |s| s.any = any));
+}
+
+/// Asks for the name to save the recipe under.
+fn ask_name(c: &Ctx) {
+    let Some(ui) = c.ui() else { return };
+    c.st.borrow_mut().prompt = Some(Prompt::SaveAs);
+    ui.set_prompt_value(c.st.borrow().recipe.name.clone().into());
+    ui.set_prompt_title(ui.global::<Strings>().invoke_save_as_title());
+}
+
+pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
+    let recipe = ui.global::<CurrentRecipe>();
+    let options = ui.global::<OptionsForm>();
+    let library = ui.global::<Library>();
+
+    wire_conditions(ui, ctx);
+    wire_fields(ui, ctx);
 
     // Recipe and library
-    on!(on_library_selected, |c, i| {
+    on!(ctx, recipe.on_open, |c, i| {
         c.discard_guard(Pending::Load(i as usize));
     });
-    on!(on_new_recipe, |c| {
+    on!(ctx, recipe.on_new, |c| {
         c.discard_guard(Pending::New);
     });
-    on!(on_confirm_done, |c, ok| {
+    on!(ctx, ui.on_confirm_done, |c, ok| {
         if let Some(ui) = c.ui() {
             ui.set_confirm_text(SharedString::new());
         }
@@ -127,111 +215,29 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
             _ => c.refresh_recipe(),
         }
     });
-    on!(on_toggle_options, |c| {
+    on!(ctx, options.on_toggle, |c| {
         {
             let mut st = c.st.borrow_mut();
             st.options_open = !st.options_open;
         }
         c.refresh_recipe();
     });
-    let option = |c: &Ctx, key: &str, e: Edit| {
-        // Two settings shown with the recipe belong to the app, not the file.
-        match (key, &e) {
-            ("run.policy", Edit::Choice(i)) => {
-                c.st.borrow_mut().settings.policy = *i as i32;
-                if let Some(ui) = c.ui() {
-                    ui.set_policy(*i as i32);
-                }
-            }
-            ("run.portable", Edit::Switch(v)) => {
-                c.st.borrow_mut().settings.portable = *v;
-                if let Some(ui) = c.ui() {
-                    ui.set_portable(*v);
-                }
-            }
-            _ => {}
-        }
-        if key.starts_with("run.") {
-            c.checkpoint();
-            c.save_settings();
-            c.refresh_recipe();
-            c.changed(false);
+    on!(ctx, recipe.on_save, |c| {
+        if !c.ready_to_save() {
             return;
         }
-        if recipe_edit::apply_option(&mut c.st.borrow_mut().recipe, key, e).is_ok() {
-            c.recipe_changed();
-            // The filter decides which items exist: scan again.
-            if key.starts_with("filter.") {
-                c.changed(true);
-            }
-        }
-    };
-    {
-        let c = ctx.clone();
-        ui.on_option_edited(move |k, v| option(&c, &k, Edit::Text(v.to_string())));
-        let c = ctx.clone();
-        ui.on_option_toggled(move |k, v| option(&c, &k, Edit::Switch(v)));
-        let c = ctx.clone();
-        ui.on_option_chosen(move |k, i| option(&c, &k, Edit::Choice(i.max(0) as usize)));
-        let c = ctx.clone();
-        ui.on_option_pick(move |k| {
-            // The lookup table is a file; everything else picked here a folder.
-            let picked = if k == "lookup.file" {
-                rfd::FileDialog::new().add_filter("CSV", &["csv", "tsv", "txt"]).pick_file()
-            } else {
-                rfd::FileDialog::new().pick_folder()
-            };
-            if let Some(path) = picked {
-                option(&c, &k, Edit::Text(path.display().to_string()));
-            }
-        });
-    }
-    on!(on_cancel_preview, |c| {
-        c.worker.cancel();
-        if let Some(ui) = c.ui() {
-            ui.set_progress_meta(SharedString::new());
-            ui.set_busy(false);
-        }
-    });
-    on!(on_insert_token, |c, key, token| {
-        let i = c.st.borrow().selected_step;
-        if i >= 0 && recipe_edit::insert_token(&mut c.st.borrow_mut().recipe, i as usize, &key, &token).is_ok() {
-            c.recipe_changed();
-        }
-    });
-    on!(on_duplicate_recipe, |c| {
-        {
-            let mut st = c.st.borrow_mut();
-            st.recipe.name = format!("{} (2)", st.recipe.name);
-            st.source = None;
-            st.dirty = true;
-        }
-        c.refresh_recipe();
-    });
-    on!(on_save_recipe, |c| {
-        let path = {
-            let st = c.st.borrow();
-            if st.readonly() { None } else { st.source.as_ref().map(PathBuf::from) }
-        };
+        let path = c.st.borrow().source().map(Path::to_path_buf);
         match path {
             Some(p) => c.save(p),
-            None => {
-                c.st.borrow_mut().prompt = Some(Prompt::SaveAs);
-                if let Some(ui) = c.ui() {
-                    ui.set_prompt_value(c.st.borrow().recipe.name.clone().into());
-                    ui.set_prompt_title(ui.global::<Strings>().invoke_save_as_title());
-                }
-            }
+            None => ask_name(&c),
         }
     });
-    on!(on_save_recipe_as, |c| {
-        c.st.borrow_mut().prompt = Some(Prompt::SaveAs);
-        if let Some(ui) = c.ui() {
-            ui.set_prompt_value(c.st.borrow().recipe.name.clone().into());
-            ui.set_prompt_title(ui.global::<Strings>().invoke_save_as_title());
+    on!(ctx, recipe.on_save_as, |c| {
+        if c.ready_to_save() {
+            ask_name(&c);
         }
     });
-    on!(on_save_preset, |c, i| {
+    on!(ctx, recipe.on_save_preset, |c, i| {
         c.st.borrow_mut().prompt = Some(Prompt::Preset(i as usize));
         if let Some(ui) = c.ui() {
             let kind = c.st.borrow().recipe.steps.get(i as usize).map(recipe_edit::kind_of).unwrap_or("");
@@ -240,7 +246,7 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
             ui.set_prompt_title(ui.global::<Strings>().invoke_preset_title());
         }
     });
-    on!(on_prompt_done, |c, ok| {
+    on!(ctx, ui.on_prompt_done, |c, ok| {
         let prompt = c.st.borrow_mut().prompt.take();
         let Some(ui) = c.ui() else { return };
         let value = ui.get_prompt_value().to_string();
@@ -256,7 +262,10 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
         let Some(dirs) = c.st.borrow().dirs.as_ref().map(|d| (d.recipes(), d.presets())) else { return };
         match prompt {
             Some(Prompt::SaveAs) => {
-                c.st.borrow_mut().recipe.name = value.trim().to_owned();
+                if c.st.borrow().recipe.name != value.trim() {
+                    c.st.borrow_mut().recipe.name = value.trim().to_owned();
+                    c.checkpoint();
+                }
                 let path = library::new_path(&dirs.0, value.trim());
                 c.save(path);
             }
@@ -274,7 +283,7 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
             Some(Prompt::NewGroup(_) | Prompt::RenameGroup(_)) | None => {}
         }
     });
-    on!(on_library_search, |c, query| {
+    on!(ctx, library.on_search, |c, query| {
         let Some(ui) = c.ui() else { return };
         let s = ui.global::<Strings>();
         // Group titles are left out: "Numbers & dates" would make every
@@ -287,63 +296,32 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
                 s.invoke_step_example(kind.into())
             )
         };
-        let items: Vec<LibraryItem> = recipe_edit::search_library(&query, &text)
+        let items = recipe_edit::search_library(&query, &text)
             .into_iter()
-            .map(|(group, kind)| LibraryItem { group: group.into(), kind: kind.into() })
-            .collect();
-        ui.set_library(ModelRc::new(VecModel::from(items)));
-        ui.set_library_filtered(!query.trim().is_empty());
+            .map(|(group, kind)| LibraryItem { group: group.into(), kind: kind.into() });
+        let library = ui.global::<Library>();
+        library.set_items(list(items));
+        library.set_filtered(!query.trim().is_empty());
     });
-    on!(on_layout_changed, |c, ratio| {
-        c.st.borrow_mut().settings.layout.recipe_ratio = ratio;
-        c.save_settings();
-    });
-    on!(on_recipe_open_changed, |c, open| {
-        c.st.borrow_mut().settings.layout.recipe_open_narrow = open;
-        c.save_settings();
-    });
-    on!(on_select_step, |c, i| {
-        c.st.borrow_mut().selected_step = i;
+    on!(ctx, recipe.on_select_step, |c, i| {
+        {
+            let mut st = c.st.borrow_mut();
+            st.selected_step = i;
+            st.typed_format = None;
+        }
         c.refresh_recipe();
     });
-    on!(on_toggle_step, |c, i, v| {
+    on!(ctx, recipe.on_toggle_step, |c, i, v| {
         recipe_edit::set_enabled(&mut c.st.borrow_mut().recipe, i as usize, v);
         c.recipe_changed();
     });
-    on!(on_move_step_to, |c, from, slot| {
-        let moved = {
-            let mut st = c.st.borrow_mut();
-            let (Ok(from), Ok(slot)) = (usize::try_from(from), usize::try_from(slot)) else { return };
-            let to = recipe_edit::move_to(&mut st.recipe.steps, from, slot);
-            if let Some(to) = to {
-                // Dropped between two steps of a group it joins; moved away
-                // from its own group it leaves.
-                recipe_edit::settle_group(&mut st.recipe, to);
-                st.selected_step = recipe_edit::follow_move(st.selected_step, from, to);
-                st.wb.step_moved(from, to);
-            }
-            to.is_some()
-        };
-        if moved {
-            c.recipe_changed();
-        }
+    on!(ctx, recipe.on_move_step_to, |c, from, slot| {
+        move_step(&c, from, slot);
     });
-    on!(on_move_step, |c, i, d| {
-        {
-            let mut st = c.st.borrow_mut();
-            let (i, j) = (i as usize, (i + d) as usize);
-            if j < st.recipe.steps.len() && i < st.recipe.steps.len() {
-                st.recipe.steps.swap(i, j);
-                recipe_edit::settle_group(&mut st.recipe, j);
-                st.wb.step_moved(i, j);
-                if st.selected_step == i as i32 {
-                    st.selected_step = j as i32;
-                }
-            }
-        }
-        c.recipe_changed();
+    on!(ctx, recipe.on_move_step, |c, i, d| {
+        move_step(&c, i, if d < 0 { i - 1 } else { i + 2 });
     });
-    on!(on_delete_step, |c, i| {
+    on!(ctx, recipe.on_delete_step, |c, i| {
         {
             let mut st = c.st.borrow_mut();
             if (i as usize) < st.recipe.steps.len() {
@@ -354,7 +332,7 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
         }
         c.recipe_changed();
     });
-    on!(on_duplicate_step, |c, i| {
+    on!(ctx, recipe.on_duplicate_step, |c, i| {
         {
             let mut st = c.st.borrow_mut();
             if let Some(s) = st.recipe.steps.get(i as usize).cloned() {
@@ -365,7 +343,7 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
         }
         c.recipe_changed();
     });
-    on!(on_add_step, |c, kind| {
+    on!(ctx, library.on_add_step, |c, kind| {
         if let Some(step) = recipe_edit::new_step(&kind) {
             let mut st = c.st.borrow_mut();
             st.recipe.steps.push(step);
@@ -373,7 +351,7 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
         }
         c.recipe_changed();
     });
-    on!(on_add_preset, |c, i| {
+    on!(ctx, library.on_add_preset, |c, i| {
         {
             let mut st = c.st.borrow_mut();
             if let Some(p) = st.presets.get(i as usize).cloned() {
@@ -383,41 +361,13 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
         }
         c.recipe_changed();
     });
-    on!(on_quick_action, |c, id| {
+    on!(ctx, recipe.on_param_edited, |c, id, v| {
         {
             let mut st = c.st.borrow_mut();
-            let steps = recipe_edit::quick_action(&id);
-            let first = st.recipe.steps.len() as i32;
-            st.recipe.steps.extend(steps);
-            if recipe_edit::quick_action_companions(&id) && st.recipe.companions.is_none() {
-                st.recipe.companions = Some(Default::default());
-            }
-            st.selected_step = first;
+            st.set_param(id.to_string(), v.to_string());
+            st.history.typing = true;
         }
-        c.recipe_changed();
-    });
-    let edit = |c: &Ctx, key: &str, e: Edit| {
-        let i = c.st.borrow().selected_step;
-        if i < 0 {
-            return;
-        }
-        let typing = matches!(e, Edit::Text(_));
-        let r = recipe_edit::apply(&mut c.st.borrow_mut().recipe, i as usize, key, e);
-        if r.is_ok() {
-            c.st.borrow_mut().history.typing = typing;
-            c.recipe_changed();
-        }
-    };
-    {
-        let c = ctx.clone();
-        ui.on_field_edited(move |k, v| edit(&c, &k, Edit::Text(v.to_string())));
-        let c = ctx.clone();
-        ui.on_field_toggled(move |k, v| edit(&c, &k, Edit::Switch(v)));
-        let c = ctx.clone();
-        ui.on_field_chosen(move |k, i| edit(&c, &k, Edit::Choice(i.max(0) as usize)));
-    }
-    on!(on_param_edited, |c, id, v| {
-        c.st.borrow_mut().params.insert(id.to_string(), v.to_string());
+        c.checkpoint();
         c.changed(false);
     });
 }

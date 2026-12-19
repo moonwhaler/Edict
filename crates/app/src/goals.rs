@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use edict_engine::filetypes::{AUDIO, IMAGE, VIDEO, VIDEO_WITHOUT_METADATA};
+
 /// The starters shown in the empty window, in order: (starter name, a step
 /// type whose icon stands for the goal).
 pub const GALLERY: &[(&str, &str)] = &[
@@ -18,13 +20,6 @@ pub const GALLERY: &[(&str, &str)] = &[
     ("extensions", "extension"),
     ("checksum", "template"),
 ];
-
-const PHOTOS: &[&str] = &[
-    "jpg", "jpeg", "png", "heic", "heif", "avif", "webp", "tif", "tiff", "dng", "cr2", "cr3", "nef", "arw", "orf",
-    "rw2", "raf",
-];
-const VIDEO: &[&str] = &["mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "wmv"];
-const MUSIC: &[&str] = &["mp3", "flac", "ogg", "opus", "m4a", "aac", "wav", "aiff", "ape", "wv"];
 
 /// What most of a batch is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,11 +55,11 @@ pub fn mostly<'a>(paths: impl Iterator<Item = &'a Path>) -> Option<(Mostly, usiz
     for p in paths {
         total += 1;
         let Some(ext) = p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase) else { continue };
-        if PHOTOS.contains(&ext.as_str()) {
+        if IMAGE.contains(&ext.as_str()) {
             photos += 1;
-        } else if MUSIC.contains(&ext.as_str()) {
+        } else if AUDIO.contains(&ext.as_str()) {
             music += 1;
-        } else if VIDEO.contains(&ext.as_str()) {
+        } else if VIDEO.contains(&ext.as_str()) || VIDEO_WITHOUT_METADATA.contains(&ext.as_str()) {
             video += 1;
         }
     }
@@ -131,12 +126,12 @@ impl Hint {
             Hint::CopyMarks => {
                 r#"[[step]]
 type = "replace"
-find = '(?i)^(copy of |kopie von )|( - (copy|kopie)| copy| \(\d+\))+$'
+find = '(?i)^(copy of |kopie von )|( [-—] (copy|kopie|copia|cópia|copie|kopia|kopija|копия|コピー)| copy| \(\d{1,3}\))+$'
 replace = ""
 regex = true
 "#
             }
-            Hint::Underscores => "[[step]]\ntype = \"clean\"\nseparators = \"_.\"\n",
+            Hint::Underscores => "[[step]]\ntype = \"clean\"\nsquare = false\ncurly = false\nseparators = \"_.\"\n",
             Hint::Case => "[[step]]\ntype = \"case\"\nmode = \"title\"\n",
             Hint::Extensions => {
                 "[[step]]\ntype = \"extension\"\ncase = \"lower\"\nmap = { jpeg = \"jpg\", tiff = \"tif\", mpeg = \"mpg\", htm = \"html\" }\n"
@@ -145,7 +140,7 @@ regex = true
                 "[[step]]\ntype = \"date\"\nsource = \"taken\"\nformat = \"%Y-%m-%d %H.%M.%S\"\nposition = \"replace\"\n"
             }
             Hint::UnevenNumbers => "[[step]]\ntype = \"pad_numbers\"\ndigits = 2\n",
-            Hint::Brackets => "[[step]]\ntype = \"clean\"\nsquare = true\nseparators = \"\"\n",
+            Hint::Brackets => "[[step]]\ntype = \"clean\"\ncurly = false\nseparators = \"\"\n",
             Hint::Spaces => "[[step]]\ntype = \"remove\"\ntrim = true\ncollapse_spaces = true\n",
         }
     }
@@ -169,11 +164,14 @@ regex = true
         let letters = || stem.chars().filter(|c| c.is_alphabetic());
         match self {
             Hint::CopyMarks => {
+                // What file managers append, in the languages of the app.
+                const COPY: &[&str] =
+                    &["copy", "kopie", "copia", "cópia", "copie", "kopia", "kopija", "копия", "コピー"];
+                let appended = lower.rsplit_once(" - ").or_else(|| lower.rsplit_once(" — "));
                 lower.starts_with("copy of ")
                     || lower.starts_with("kopie von ")
-                    || lower.ends_with(" - copy")
-                    || lower.ends_with(" - kopie")
                     || lower.ends_with(" copy")
+                    || appended.is_some_and(|(_, word)| COPY.contains(&word))
                     || (lower.ends_with(')')
                         && lower.rsplit_once(" (").is_some_and(|(_, n)| {
                             let n = n.trim_end_matches(')');
@@ -270,7 +268,7 @@ mod tests {
     fn a_batch_is_named_after_what_most_of_it_is() {
         let photos = batch(&["a.JPG", "b.cr3", "c.png", "notes.txt"]);
         assert_eq!(mostly(photos.iter().map(PathBuf::as_path)), Some((Mostly::Photos, 3, 4)));
-        let music = batch(&["1.flac", "2.mp3", "3.ogg", "cover.jpg"]);
+        let music = batch(&["1.flac", "2.m4b", "3.oga", "cover.jpg"]);
         assert_eq!(mostly(music.iter().map(PathBuf::as_path)), Some((Mostly::Music, 3, 4)));
     }
 
@@ -308,11 +306,15 @@ mod tests {
             assert!(loaded.runnable(), "{}: {:?}", h.id(), loaded.issues);
             assert_eq!(crate::recipe_edit::kind_of(&loaded.recipe.steps[0]), h.step_kind());
         }
-        // The copy-mark remedy on real leftovers.
-        let text = format!("schema = 1\nname = \"t\"\n{}", Hint::CopyMarks.steps());
-        let recipe = edict_engine::recipe::parse(&text).unwrap().recipe;
-        let items: Vec<edict_engine::Item> =
-            ["Copy of a.txt", "b (1).txt", "c - Copy.txt", "d copy (2).txt", "plain.txt"]
+    }
+
+    /// Each remedy changes what its label says and nothing else.
+    #[test]
+    fn remedies_do_what_they_say() {
+        let renamed = |hint: Hint, names: &[&str]| -> Vec<String> {
+            let text = format!("schema = 1\nname = \"t\"\n{}", hint.steps());
+            let recipe = edict_engine::recipe::parse(&text).unwrap().recipe;
+            let items: Vec<edict_engine::Item> = names
                 .iter()
                 .map(|n| {
                     edict_engine::Item::new(
@@ -322,13 +324,31 @@ mod tests {
                     )
                 })
                 .collect();
-        let batch = edict_engine::steps::Batch { tz: jiff::tz::TimeZone::UTC, ..Default::default() };
-        let names: Vec<String> = edict_engine::evaluate(&items, &recipe, &batch)
-            .candidates
-            .into_iter()
-            .map(|c| c.target.unwrap().file_name().unwrap().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(names, ["a.txt", "b.txt", "c.txt", "d.txt", "plain.txt"]);
+            let batch = edict_engine::steps::Batch { tz: jiff::tz::TimeZone::UTC, ..Default::default() };
+            edict_engine::evaluate(&items, &recipe, &batch)
+                .candidates
+                .into_iter()
+                .map(|c| c.target.unwrap().file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        assert_eq!(
+            renamed(
+                Hint::CopyMarks,
+                &["Copy of a.txt", "b (1).txt", "c - Copy.txt", "d copy (2).txt", "plain.txt", "Dune (2021).txt"]
+            ),
+            ["a.txt", "b.txt", "c.txt", "d.txt", "plain.txt", "Dune (2021).txt"]
+        );
+        let copies = ["a - copia.txt", "b - Cópia.txt", "c - Copie (2).txt", "d — копия.txt", "e - コピー.txt"];
+        assert_eq!(renamed(Hint::CopyMarks, &copies), ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]);
+        assert!(copies.iter().all(|n| Hint::CopyMarks.fits(n.trim_end_matches(".txt"), "txt")));
+        assert_eq!(
+            renamed(Hint::Underscores, &["Show_01_[1080p].mkv", "Show_02_{uncut}.mkv"]),
+            ["Show 01 [1080p].mkv", "Show 02 {uncut}.mkv"]
+        );
+        assert_eq!(
+            renamed(Hint::Brackets, &["Show [720p] a_b.mkv", "Show {uncut}.mkv"]),
+            ["Show a_b.mkv", "Show {uncut}.mkv"]
+        );
     }
 
     #[test]
@@ -337,7 +357,7 @@ mod tests {
         for (name, _) in GALLERY {
             assert!(ids.contains(&format!("starter:{name}")), "{name}");
         }
-        let episodes = batch(&["e1.mkv", "e2.mkv", "e3.mp4", "e1.srt"]);
+        let episodes = batch(&["e1.mkv", "e2.avi", "e3.mp4", "e1.srt"]);
         assert_eq!(mostly(episodes.iter().map(PathBuf::as_path)), Some((Mostly::Video, 3, 4)));
         for kind in [Mostly::Photos, Mostly::Music, Mostly::Video] {
             for name in kind.starters() {

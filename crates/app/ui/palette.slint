@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
-import { TextField } from "components.slint";
+import { Pressable, TextField } from "components.slint";
 
 // Ctrl+K: every action, step, goal and saved recipe, found by typing.
 // Rust fills `results` for the typed text and runs the chosen one.
@@ -50,17 +50,18 @@ export component PalettePanel inherits Rectangle {
                         Palette.run(Palette.results[Palette.selected].id);
                     }
                 }
-                cancelled => { Palette.open = false; }
+                cancelled => { Palette.open = false; return accept; }
                 nav(d) => { Palette.selected = max(0, min(Palette.results.length - 1, Palette.selected + d)); }
             }
             if Palette.results.length == 0: Text { text: @tr("Nothing matches"); color: Theme.text-muted; font-size: Theme.fs-sm; }
-            for r[i] in Palette.results: Rectangle {
+            for r[i] in Palette.results: Pressable {
+                label: r.title;
+                // ↑ and ↓ go through them from the field.
+                tab-stop: false;
                 height: 32px;
                 border-radius: Theme.r-sm;
-                background: i == Palette.selected ? Theme.accent-soft : pta.has-hover ? Theme.surface-2 : transparent;
-                accessible-role: button;
-                accessible-label: r.title;
-                accessible-action-default => { Palette.run(r.id); }
+                background: i == Palette.selected ? Theme.accent-soft : self.has-hover ? Theme.surface-2 : transparent;
+                clicked => { Palette.run(r.id); }
                 HorizontalLayout {
                     padding-left: 10px;
                     padding-right: 10px;
@@ -68,7 +69,6 @@ export component PalettePanel inherits Rectangle {
                     Text { text: r.title; color: Theme.text; font-size: Theme.fs-md; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-role: none; }
                     Text { text: Strings.palette-group(r.group); color: Theme.text-faint; font-size: Theme.fs-sm; vertical-alignment: center; accessible-role: none; }
                 }
-                pta := TouchArea { mouse-cursor: pointer; clicked => { Palette.run(r.id); } }
             }
             Text { text: @tr("↑ ↓ to choose, Enter to run, Esc to close"); color: Theme.text-faint; font-size: Theme.fs-sm; }
         }

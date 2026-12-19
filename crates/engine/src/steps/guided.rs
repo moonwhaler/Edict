@@ -22,6 +22,8 @@ pub enum Place {
 }
 
 impl Place {
+    pub(super) const CHOICES: &[&str] = &["start", "end", "replace"];
+
     /// Joins `text` with `stem`; the separator only appears between two
     /// non-empty parts.
     pub fn join(self, stem: &str, text: &str, sep: &str) -> String {
@@ -59,6 +61,12 @@ pub enum DateSource {
     Created,
 }
 
+impl DateSource {
+    pub(super) const CHOICES: &[&str] = &["taken", "modified", "created"];
+    /// The sources another date can stand in for.
+    pub(super) const WITH_FALLBACK: &[&str] = &["taken", "created"];
+}
+
 /// The token expression for a date source; with `fallback` the file's
 /// modification time stands in when the preferred date is missing.
 pub fn date_expr(source: DateSource, fallback: bool) -> &'static str {
@@ -70,6 +78,21 @@ pub fn date_expr(source: DateSource, fallback: bool) -> &'static str {
         (DateSource::Created, false) => "created",
     }
 }
+
+/// Separators worth offering between the name and a text put next to it.
+pub const SEPARATORS: &[&str] = &[" ", " - ", "_", "-", ".", ", ", ""];
+
+/// Date formats worth offering, the most usual first.
+pub const DATE_FORMATS: &[&str] = &[
+    crate::value::DEFAULT_DATE_FORMAT,
+    "%Y%m%d",
+    "%d.%m.%Y",
+    "%Y_%m_%d",
+    "%Y-%m-%d %H.%M.%S",
+    "%Y%m%d_%H%M%S",
+    "%Y-%m",
+    "%Y",
+];
 
 pub(crate) fn default_date_format() -> String {
     crate::value::DEFAULT_DATE_FORMAT.into()
@@ -86,15 +109,23 @@ pub fn check_date_format(field: &str, fmt: &str) -> Vec<FieldIssue> {
     if !fmt.contains('%') {
         return issue("a date format needs at least one %-code, e.g. %Y-%m-%d");
     }
-    let sample = jiff::civil::date(2024, 7, 15).at(14, 30, 5, 0).in_tz("UTC");
-    match sample.map(|z| jiff::fmt::strtime::format(fmt.as_bytes(), &z)) {
-        Ok(Ok(_)) => Vec::new(),
-        Ok(Err(e)) => issue(&format!("invalid date format: {e}")),
-        Err(e) => issue(&e.to_string()),
+    match render_example(fmt) {
+        Ok(_) => Vec::new(),
+        Err(e) => issue(&format!("invalid date format: {e}")),
     }
 }
 
-/// Parses a generated template once.
+/// A date format shown with an example date; one that is not valid, as it is.
+pub(super) fn format_example(fmt: &str) -> String {
+    render_example(fmt).unwrap_or_else(|_| fmt.to_owned())
+}
+
+fn render_example(fmt: &str) -> Result<String, jiff::Error> {
+    let sample = jiff::civil::date(2024, 7, 15).at(14, 30, 5, 0).in_tz("UTC")?;
+    jiff::fmt::strtime::format(fmt.as_bytes(), &sample)
+}
+
+/// Parses a step's template once.
 pub(crate) fn compiled(
     cell: &OnceLock<Result<Template, String>>,
     src: impl FnOnce() -> String,

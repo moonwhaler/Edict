@@ -6,20 +6,22 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::files;
+
 /// A `[[lookup]]` table as written in a recipe.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LookupDef {
     pub name: String,
     /// Inline entries: `entries = { "AC/DC" = "ACDC" }`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default)]
     pub entries: BTreeMap<String, String>,
     /// A two-column CSV file, relative to the recipe file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     /// Whether the first CSV row is a header (skipped).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub header: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub case_sensitive: bool,
     /// Entries read from `file` when the recipe was loaded.
     #[serde(skip)]
@@ -75,12 +77,12 @@ pub fn tables(defs: &[LookupDef]) -> Tables {
 
 /// Reads a two-column CSV file (UTF-8, quoted fields allowed).
 pub fn read_csv(path: &Path, header: bool) -> Result<BTreeMap<String, String>, String> {
+    let text = files::read_text(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut r = csv::ReaderBuilder::new()
         .has_headers(header)
         .flexible(true)
         .trim(csv::Trim::Fields)
-        .from_path(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+        .from_reader(text.as_bytes());
     let mut out = BTreeMap::new();
     for (i, rec) in r.records().enumerate() {
         let rec = rec.map_err(|e| format!("{}: {e}", path.display()))?;

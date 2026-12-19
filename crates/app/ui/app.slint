@@ -8,18 +8,19 @@ import "fonts/IBMPlexMono-SemiBold.ttf";
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
-import { Button, TextField, Toggle, Select, Modal, SectionTitle, Card, Splitter, Segmented, DiffPart, Tip } from "components.slint";
-import { WorkbenchPage, FlowRow, PinRow, CompanionRow } from "workbench.slint";
-import { PreviewPane, PreviewRow, Goals, GoalCard, NameHint, Names, Selection } from "preview.slint";
+import { Button, TextField, Toggle, Modal, Pressable, SectionTitle, SidePanel, Splitter, Segmented, Select, DiffPart, Tip, WindowSize } from "components.slint";
+import { WorkbenchPage, Inspect, FlowRow, PinRow, CompanionRow } from "workbench.slint";
+import { PreviewPane, Files, PreviewRow, Goals, GoalCard, NameHint, Names, Selection } from "preview.slint";
 import { Details, DetailsPanel, FileValue } from "inspector.slint";
 import { Palette, PalettePanel, PaletteItem } from "palette.slint";
 import { Example, ExamplePanel, ExampleProposal } from "example.slint";
 import { Problems, ProblemsPanel, ProblemGroup, FixOffer, CoverageNote } from "problems.slint";
-import { RecipePanel, Groups, StepForm, SentencePart, OptionsForm, OptionSection, Conditions, CondRow, StepCard, Field, ParamField, QuickAction, Span, MenuRow, TokenChip, TokenSearch, LibraryItem } from "recipe.slint";
+import { Fields, StepForm, SentencePart, OptionsForm, OptionSection, Conditions, CondRow, Field, Span, TokenChip, TokenSearch } from "fields.slint";
+import { RecipePanel, CurrentRecipe, Library, Groups, StepCard, ParamField, LibraryItem } from "recipe.slint";
 
 import { Util } from "strings.slint";
 import { Dates, DateParts, MonthGrid } from "datepick.slint";
-export { Theme, Strings, Util, Dates, DateParts, MonthGrid, TokenSearch, Selection, Tip, Groups, Example, ExampleProposal, Palette, PaletteItem, NameHint, OptionsForm, OptionSection, Conditions, CondRow, Details, FileValue, Names, CoverageNote, Problems, ProblemGroup, FixOffer, StepForm, SentencePart, Goals, GoalCard, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
+export { CurrentRecipe, Library, LibraryItem, Fields, Files, Inspect, Theme, Strings, Util, Dates, DateParts, MonthGrid, TokenSearch, Selection, Tip, Groups, Example, ExampleProposal, Palette, PaletteItem, NameHint, OptionsForm, OptionSection, Conditions, CondRow, Details, FileValue, Names, CoverageNote, Problems, ProblemGroup, FixOffer, StepForm, SentencePart, Goals, GoalCard, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
 
 export struct HistoryRow { id: string, time: string, is-undo: bool, renames: int, status: string, undone: bool, can-undo: bool }
 
@@ -60,8 +61,9 @@ component SettingRow inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
-    init => { Dates.win-height = self.height; }
-    changed height => { Dates.win-height = self.height; }
+    init => { WindowSize.width = self.width; WindowSize.height = self.height; }
+    changed width => { WindowSize.width = self.width; }
+    changed height => { WindowSize.height = self.height; }
     title: "Edict";
     min-width: 640px;
     min-height: 480px;
@@ -92,183 +94,99 @@ export component AppWindow inherits Window {
     in-out property <int> mode;
     in property <string> version;
     callback mode-changed(int);
-    callback open-workbench(int);
-    // Workbench
-    in property <bool> wb-has-example;
-    in property <string> wb-folder;
-    in property <string> wb-original;
-    in property <[DiffPart]> wb-target;
-    in property <string> wb-dest;
-    in property <[TokenChip]> wb-facts;
-    in property <int> wb-problem-step: -1;
-    in property <string> wb-problem-text;
-    in property <string> wb-companion-of;
-    in property <[CompanionRow]> wb-companions;
-    in property <bool> wb-pinned;
-    in property <bool> wb-can-back;
-    in property <bool> wb-can-forward;
-    in property <int> wb-pool;
-    in property <[PinRow]> wb-pins;
-    in property <[string]> wb-search-results;
-    in property <int> wb-file-count;
-    in property <string> wb-filter-text;
-    in property <int> wb-output-mode;
-    in property <[FlowRow]> wb-flow;
-    in property <int> stop-at: -1;
-    in-out property <float> wb-ratio: 0.45;
-    in-out property <bool> wb-text-view;
-    in property <string> recipe-text;
-    in property <string> text-error;
-    callback wb-ratio-committed(float);
-    callback wb-random();
-    callback wb-pool-changed(int);
-    callback wb-back();
-    callback wb-forward();
-    callback wb-pin();
-    callback wb-unpin(int);
-    callback wb-show-pin(int);
-    callback wb-search(string);
-    callback wb-pick(int);
-    callback wb-stop(int);
-    callback wb-clear-stop();
-    callback wb-text-edited(string);
-    callback wb-next-problem();
 
-    // Preview
-    in property <[PreviewRow]> rows;
-    in property <int> filter;
-    in property <int> count-all;
-    in property <int> count-changes;
-    in property <int> count-problems;
-    in property <int> count-unchanged;
-    in property <bool> has-items;
-    in property <bool> drop-supported;
-    in property <bool> busy;
-    in property <string> note;
-    in property <string> progress-meta;
-    // 0 rename, 1 move, 2 copy
+    // What "Rename" does: 0 rename, 1 move, 2 copy
     in property <int> rename-action;
-    in property <bool> recursive;
-    in property <[string]> recent;
-    // Recipe
-    in property <[string]> library-names;
-    in property <int> library-current: -1;
-    in property <string> recipe-name;
-    in property <bool> dirty;
-    in property <bool> readonly;
-    in property <[StepCard]> steps;
-    in property <int> selected-step: -1;
-    in property <[Field]> fields;
-    in property <[ParamField]> params;
-    in property <[string]> issues;
-    in property <[string]> preset-names;
-    in property <[TokenChip]> tokens;
-    in property <[LibraryItem]> library;
-    in property <bool> library-filtered;
-    callback library-search(string);
-    in property <int> result-state;
-    in property <string> result-before;
-    in property <string> result-after;
-    in property <string> result-folder;
-    in property <[Field]> options;
-    in property <bool> options-open;
-    in property <string> confirm-text;
-    // Run settings
-    in property <int> policy;
-    in property <bool> portable;
     in property <bool> can-rename;
+    callback rename();
+    callback undo-edit();
+    callback redo-edit();
+
     // Overlays
+    in property <string> confirm-text;
+    callback confirm-done(bool);
+    in property <string> prompt-title;
+    in-out property <string> prompt-value;
+    callback prompt-done(bool);
     in property <string> toast;
     in property <bool> toast-undo;
     // The toast offers to take back an edit (a fix), not a rename run.
     in property <bool> toast-edit;
+    callback toast-action();
+    callback toast-dismiss();
     in property <bool> running;
     in property <float> progress;
     in property <string> progress-text;
+    callback cancel-run();
     in property <string> failure;
+    callback failure-choice(int);
     in property <string> recovery;
+    callback recovery-choice(int);
+    // What a run or an undo could not put back.
+    in-out property <string> report;
     in property <bool> history-open;
     in property <[HistoryRow]> history;
-    in property <bool> settings-open;
-    in property <int> theme-mode;
-    in property <int> keep-runs;
-    in property <string> prompt-title;
-    in-out property <string> prompt-value;
-
-    callback add-files();
-    callback add-folder();
-    callback paste-paths();
-    callback clear-items();
-    callback recursive-changed(bool);
-    callback open-recent(int);
-    callback filter-changed(int);
-    callback row-pressed(int, bool, bool);
-    callback toggle-exclude(int);
-    callback remove-selected();
-    callback select-all();
-    callback library-selected(int);
-    callback save-recipe();
-    callback save-recipe-as();
-    callback new-recipe();
-    callback duplicate-recipe();
-    callback select-step(int);
-    callback toggle-step(int, bool);
-    callback move-step(int, int);
-    callback move-step-to(int, int);
-    callback delete-step(int);
-    callback duplicate-step(int);
-    callback save-preset(int);
-    callback add-step(string);
-    callback add-preset(int);
-    callback field-edited(string, string);
-    callback field-toggled(string, bool);
-    callback field-chosen(string, int);
-    callback param-edited(string, string);
-    callback quick-action(string);
-    callback toggle-options();
-    callback option-edited(string, string);
-    callback option-toggled(string, bool);
-    callback option-chosen(string, int);
-    callback insert-token(string, string);
-    callback confirm-done(bool);
-    callback policy-changed(int);
-    callback portable-changed(bool);
-    callback rename();
-    callback cancel-run();
-    callback failure-choice(int);
-    callback recovery-choice(int);
-    callback toast-action();
-    callback undo-edit();
-    callback redo-edit();
-    callback toast-dismiss();
     callback open-history();
     callback close-history();
     callback undo-run(string);
-    callback undo-last();
+
+    // Settings
+    in property <bool> settings-open;
     callback open-settings();
     callback close-settings();
+    in property <int> theme-mode;
     callback theme-changed(int);
     callback density-changed(int);
-    // 0 the system's language, 1 English, 2 German.
+    // 0 the system's language, then the entries of `languages`.
     in property <int> language;
+    in property <[string]> languages;
     callback language-changed(int);
+    in property <int> keep-runs;
     callback keep-runs-changed(string);
-    callback prompt-done(bool);
-    callback cancel-preview();
-    callback option-pick(string);
+
+    // A dialog covers the window: the page behind it gets no keys.
+    property <bool> modal-open: root.settings-open || root.prompt-title != "" || root.confirm-text != "" || root.running || root.failure != "" || root.recovery != "" || root.report != "";
+    changed modal-open => { if !root.modal-open { root.focus-page(); } }
+    function density-key(e: KeyEvent) -> bool {
+        if !e.modifiers.control || !e.modifiers.alt { return false; }
+        if e.text == Key.UpArrow && Theme.density < 2 { root.density-changed(Theme.density + 1); return true; }
+        if e.text == Key.DownArrow && Theme.density > 0 { root.density-changed(Theme.density - 1); return true; }
+        return false;
+    }
+    // A panel over the page is open; the keys go back to the page after it.
+    property <bool> panel-open: Example.open || Palette.open || Details.open || Problems.open || root.history-open;
+    changed panel-open => { if !root.panel-open { root.focus-page(); } }
+    // The toast has the focus, which would end with it.
+    property <bool> toast-focus;
+    changed toast => {
+        if root.toast == "" && root.toast-focus {
+            root.toast-focus = false;
+            root.focus-page();
+        }
+    }
+    // The Inspect page exists only in its mode and watches this count.
+    property <int> page-calls;
+    function focus-page() {
+        if root.mode == 0 { preview-pane.focus(); } else { root.page-calls += 1; }
+    }
 
     forward-focus: shortcuts;
     shortcuts := FocusScope {
+        capture-key-pressed(e) => {
+            // Tab still moves the focus, so it finds its way into the dialog.
+            if root.modal-open && e.text != Key.Tab && e.text != Key.Backtab { return accept; }
+            reject
+        }
+        focus-on-tab-navigation: false;
         key-pressed(e) => {
-            if e.modifiers.control && (e.text == "o" || e.text == "O") { root.add-files(); return accept; }
-            if e.modifiers.control && (e.text == "s" || e.text == "S") { if e.modifiers.shift { root.save-recipe-as(); } else { root.save-recipe(); } return accept; }
+            if e.modifiers.control && (e.text == "o" || e.text == "O") { Files.add-files(); return accept; }
+            if e.modifiers.control && (e.text == "s" || e.text == "S") { if e.modifiers.shift { CurrentRecipe.save-as(); } else { CurrentRecipe.save(); } return accept; }
             if e.modifiers.control && e.text == Key.Return { if root.can-rename { root.rename(); } return accept; }
             if e.modifiers.control && (e.text == "z" || e.text == "Z") { if e.modifiers.shift { root.redo-edit(); } else { root.undo-edit(); } return accept; }
             if e.modifiers.control && (e.text == "y" || e.text == "Y") { root.redo-edit(); return accept; }
             if e.modifiers.control && (e.text == "k" || e.text == "K") { Palette.open = true; Palette.selected = 0; Palette.search(""); return accept; }
-            if e.modifiers.control && (e.text == "d" || e.text == "D") && root.selected-step >= 0 { root.duplicate-step(root.selected-step); return accept; }
-            if e.modifiers.control && e.modifiers.alt && e.text == Key.UpArrow && Theme.density < 2 { root.density-changed(Theme.density + 1); return accept; }
-            if e.modifiers.control && e.modifiers.alt && e.text == Key.DownArrow && Theme.density > 0 { root.density-changed(Theme.density - 1); return accept; }
+            if e.modifiers.control && (e.text == "d" || e.text == "D") && CurrentRecipe.selected >= 0 { CurrentRecipe.duplicate-step(CurrentRecipe.selected); return accept; }
+            if root.density-key(e) { return accept; }
             if e.text == Key.Escape && root.history-open { root.close-history(); return accept; }
             if e.text == Key.Escape && root.narrow && root.recipe-open { root.recipe-open = false; root.recipe-open-changed(false); return accept; }
             reject
@@ -282,11 +200,21 @@ export component AppWindow inherits Window {
             width: parent.width;
             height: parent.height;
             // Top bar
-            Rectangle {
+            top := Rectangle {
                 height: root.top-bar;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.border;
+                // How long the labels are differs between languages: without
+                // room for all of them, buttons with an icon show only that.
+                labels := Text {
+                    visible: false;
+                    font-size: Theme.fs;
+                    font-weight: 600;
+                    text: @tr("Rename") + @tr("Inspect") + @tr("Add files…") + @tr("Add folder…") + @tr("Subfolders") + @tr("Clear") + @tr("Commands  Ctrl+K") + @tr("History") + @tr("Settings");
+                }
+                property <bool> icons: root.narrow || root.width < labels.preferred-width + 530px;
+                property <bool> commands: !root.narrow && root.width >= labels.preferred-width + 230px;
                 HorizontalLayout {
                     padding-left: Theme.s4;
                     padding-right: Theme.s4;
@@ -306,57 +234,37 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                     alignment: start;
                     spacing: Theme.s2;
-                    VerticalLayout { alignment: center; Button { text: @tr("Add files…"); icon: @image-url("icons/file-plus.svg"); icon-only: root.narrow; clicked => { root.add-files(); } } }
-                    VerticalLayout { alignment: center; Button { text: @tr("Add folder…"); icon: @image-url("icons/folder-plus.svg"); icon-only: root.narrow; clicked => { root.add-folder(); } } }
+                    VerticalLayout { alignment: center; Button { text: @tr("Add files…"); icon: @image-url("icons/file-plus.svg"); icon-only: top.icons; clicked => { Files.add-files(); } } }
+                    VerticalLayout { alignment: center; Button { text: @tr("Add folder…"); icon: @image-url("icons/folder-plus.svg"); icon-only: top.icons; clicked => { Files.add-folder(); } } }
                     HorizontalLayout {
                         spacing: Theme.s2;
-                        VerticalLayout { alignment: center; Toggle { checked: root.recursive; label: @tr("Include subfolders"); toggled(v) => { root.recursive-changed(v); } } }
+                        VerticalLayout { alignment: center; Toggle { checked: Files.recursive; label: @tr("Include subfolders"); toggled(v) => { Files.recursive-changed(v); } } }
                         Text { text: @tr("Subfolders"); color: Theme.text-muted; vertical-alignment: center; }
                     }
-                    if root.has-items: VerticalLayout { alignment: center; Button { text: @tr("Clear"); variant: 2; clicked => { root.clear-items(); } } }
+                    if Files.has-items: VerticalLayout { alignment: center; Button { text: @tr("Clear"); variant: 2; clicked => { root.focus-page(); Files.clear(); } } }
                     }
                     Rectangle { horizontal-stretch: 1; }
                     if root.narrow && root.mode == 0: VerticalLayout {
                         alignment: center;
                         Button {
-                            text: @tr("Recipe ({})", root.steps.length) + (root.dirty ? " •" : "");
+                            text: @tr("Recipe ({})", CurrentRecipe.steps.length) + (CurrentRecipe.dirty ? " •" : "");
                             variant: root.recipe-open ? 1 : 0;
                             clicked => { root.recipe-open = !root.recipe-open; root.recipe-open-changed(root.recipe-open); }
                         }
                     }
-                    if !root.narrow: VerticalLayout { alignment: center; Button { text: @tr("Commands  Ctrl+K"); variant: 2; clicked => { Palette.open = true; Palette.selected = 0; Palette.search(""); } } }
-                    VerticalLayout { alignment: center; Button { text: @tr("History"); icon: @image-url("icons/history.svg"); variant: 2; icon-only: root.narrow; clicked => { root.open-history(); } } }
-                    VerticalLayout { alignment: center; Button { text: @tr("Settings"); icon: @image-url("icons/settings.svg"); variant: 2; icon-only: root.narrow; clicked => { root.open-settings(); } } }
+                    if top.commands: VerticalLayout { alignment: center; Button { text: @tr("Commands  Ctrl+K"); variant: 2; clicked => { Palette.open = true; Palette.selected = 0; Palette.search(""); } } }
+                    VerticalLayout { alignment: center; Button { text: @tr("History"); icon: @image-url("icons/history.svg"); variant: 2; icon-only: top.icons; clicked => { root.open-history(); } } }
+                    VerticalLayout { alignment: center; Button { text: @tr("Settings"); icon: @image-url("icons/settings.svg"); variant: 2; icon-only: top.icons; clicked => { root.open-settings(); } } }
                 }
             }
             HorizontalLayout {
                 vertical-stretch: 1;
-                PreviewPane {
+                preview-pane := PreviewPane {
+                    visible: root.mode == 0;
                     horizontal-stretch: 1;
-                    rows: root.rows;
-                    filter: root.filter;
-                    count-all: root.count-all;
-                    count-changes: root.count-changes;
-                    count-problems: root.count-problems;
-                    count-unchanged: root.count-unchanged;
-                    empty: !root.has-items;
-                    drop-supported: root.drop-supported;
-                    busy: root.busy;
-                    note: root.note;
-                    progress-text: root.progress-meta;
-                    cancel-preview => { root.cancel-preview(); }
-                    recent: root.recent;
-                    open-recent(i) => { root.open-recent(i); }
-                    filter-changed(f) => { root.filter-changed(f); }
-                    add-files => { root.add-files(); }
-                    add-folder => { root.add-folder(); }
-                    paste-paths => { root.paste-paths(); }
-                    row-pressed(i, s, c) => { root.row-pressed(i, s, c); }
-                    toggle-exclude(i) => { root.toggle-exclude(i); }
-                    remove-selected => { root.remove-selected(); }
-                    select-all => { root.select-all(); }
                 }
                 if !root.narrow: Splitter {
+                    visible: root.mode == 0;
                     total: root.width;
                     min-left: root.min-preview;
                     min-right: root.min-recipe;
@@ -378,27 +286,30 @@ export component AppWindow inherits Window {
                     padding-left: Theme.s4;
                     padding-right: Theme.s4;
                     spacing: Theme.s3;
-                    if root.mode == 1 && root.count-problems > 0: VerticalLayout {
+                    if root.mode == 1 && Files.count-problems > 0: VerticalLayout {
                         alignment: center;
-                        Button { text: @tr("Next problem"); compact: true; clicked => { root.wb-next-problem(); } }
+                        Button { text: @tr("Next problem"); compact: true; clicked => { Inspect.next-problem(); } }
                     }
                     Text {
-                        text: root.mode == 1 && root.stop-at >= 0 ? @tr("Clear “stop here” to rename")
-                            : root.has-items ? Strings.summary(root.count-changes, root.count-problems, root.count-unchanged) : "";
-                        color: root.count-problems > 0 ? Theme.danger : Theme.text-muted;
+                        property <string> blocked: Inspect.text-error != "" ? Inspect.text-error : CurrentRecipe.issues.length > 0 ? CurrentRecipe.issues[0] : "";
+                        text: self.blocked != "" ? self.blocked : root.mode == 1 && Inspect.stop-at >= 0 ? @tr("Clear “stop here” to rename")
+                            : Files.has-items ? Strings.summary(Files.count-changes, Files.count-problems, Files.count-unchanged) : "";
+                        color: self.blocked != "" || Files.count-problems > 0 ? Theme.danger : Theme.text-muted;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         overflow: elide;
-                        // With problems, a click shows just those rows.
-                        if root.count-problems > 0 && root.mode == 0: TouchArea {
-                            mouse-cursor: pointer;
+                        // With problems, a click opens the panel with their fixes.
+                        if self.blocked == "" && Files.count-problems > 0 && root.mode == 0: Pressable {
+                            label: @tr("Problems");
+                            inset: true;
+                            border-radius: Theme.r-sm;
                             clicked => { Problems.open = true; Problems.opened(); }
                         }
                     }
                     VerticalLayout {
                         alignment: center;
                         Button {
-                            text: Strings.rename-button(root.count-changes, root.rename-action);
+                            text: Strings.rename-button(Files.count-changes, root.rename-action);
                             variant: 1;
                             enabled: root.can-rename;
                             clicked => { root.rename(); }
@@ -414,74 +325,9 @@ export component AppWindow inherits Window {
             // Nothing below the page reacts to clicks.
             TouchArea { }
             WorkbenchPage {
-                has-example: root.wb-has-example;
-                folder: root.wb-folder;
-                original: root.wb-original;
-                target: root.wb-target;
-                dest: root.wb-dest;
-                facts: root.wb-facts;
-                problem-step: root.wb-problem-step;
-                problem-text: root.wb-problem-text;
-                companion-of: root.wb-companion-of;
-                companions: root.wb-companions;
-                pinned: root.wb-pinned;
-                can-back: root.wb-can-back;
-                can-forward: root.wb-can-forward;
-                pool: root.wb-pool;
-                pins: root.wb-pins;
-                search-results: root.wb-search-results;
-                file-count: root.wb-file-count;
-                filter-text: root.wb-filter-text;
-                output-mode: root.wb-output-mode;
-                flow: root.wb-flow;
-                selected: root.selected-step;
-                stop-at: root.stop-at;
-                readonly: root.readonly;
+                property <int> calls: root.page-calls;
+                changed calls => { self.focus(); }
                 narrow: root.narrow;
-                fields: root.fields;
-                options: root.options;
-                params: root.params;
-                tokens: root.tokens;
-                library: root.library;
-                    library-filtered: root.library-filtered;
-                    library-search(q) => { root.library-search(q); }
-                preset-names: root.preset-names;
-                win-width: root.width;
-                win-height: root.height;
-                ratio <=> root.wb-ratio;
-                text-view <=> root.wb-text-view;
-                recipe-text: root.recipe-text;
-                text-error: root.text-error;
-                ratio-committed(r) => { root.wb-ratio-committed(r); }
-                random => { root.wb-random(); }
-                pool-changed(i) => { root.wb-pool-changed(i); }
-                back => { root.wb-back(); }
-                forward => { root.wb-forward(); }
-                pin => { root.wb-pin(); }
-                unpin(i) => { root.wb-unpin(i); }
-                show-pin(i) => { root.wb-show-pin(i); }
-                search(q) => { root.wb-search(q); }
-                pick(i) => { root.wb-pick(i); }
-                select-step(i) => { root.select-step(i); }
-                toggle-step(i, v) => { root.toggle-step(i, v); }
-                stop(i) => { root.wb-stop(i); }
-                clear-stop => { root.wb-clear-stop(); }
-                move-step(i, d) => { root.move-step(i, d); }
-                move-step-to(i, s) => { root.move-step-to(i, s); }
-                delete-step(i) => { root.delete-step(i); }
-                duplicate-step(i) => { root.duplicate-step(i); }
-                add-step(k) => { root.add-step(k); }
-                add-preset(i) => { root.add-preset(i); }
-                field-edited(k, v) => { root.field-edited(k, v); }
-                field-toggled(k, v) => { root.field-toggled(k, v); }
-                field-chosen(k, i) => { root.field-chosen(k, i); }
-                insert-token(k, t) => { root.insert-token(k, t); }
-                option-edited(k, v) => { root.option-edited(k, v); }
-                option-toggled(k, v) => { root.option-toggled(k, v); }
-                option-chosen(k, i) => { root.option-chosen(k, i); }
-                option-pick(k) => { root.option-pick(k); }
-                param-edited(k, v) => { root.param-edited(k, v); }
-                text-edited(t) => { root.wb-text-edited(t); }
             }
         }
         // Narrow windows: the list dims behind the slide-in panel; a click on
@@ -503,74 +349,67 @@ export component AppWindow inherits Window {
             visible: self.slide > 0 && root.mode == 0;
             drop-shadow-blur: root.narrow ? 24px : 0px;
             drop-shadow-color: Theme.shadow;
-            win-width: root.width;
-            win-height: root.height;
-            recipe-name: root.recipe-name;
-            dirty: root.dirty;
-            readonly: root.readonly;
-            steps: root.steps;
-            selected: root.selected-step;
-            fields: root.fields;
-            params: root.params;
-            issues: root.issues;
-            preset-names: root.preset-names;
-            tokens: root.tokens;
-            library: root.library;
-                    library-filtered: root.library-filtered;
-                    library-search(q) => { root.library-search(q); }
-            result-state: root.result-state;
-            result-before: root.result-before;
-            result-after: root.result-after;
-            library-names: root.library-names;
-            library-current: root.library-current;
-            library-selected(i) => { root.library-selected(i); }
-            new-recipe => { root.new-recipe(); }
-            save-recipe => { root.save-recipe(); }
-            save-recipe-as => { root.save-recipe-as(); }
-            options: root.options;
-            options-open: root.options-open;
-            toggle-options => { root.toggle-options(); }
-            option-edited(k, v) => { root.option-edited(k, v); }
-            option-toggled(k, v) => { root.option-toggled(k, v); }
-            option-chosen(k, i) => { root.option-chosen(k, i); }
-            option-pick(k) => { root.option-pick(k); }
-            insert-token(k, t) => { root.insert-token(k, t); }
-            select-step(i) => { root.select-step(i); }
-            toggle-step(i, v) => { root.toggle-step(i, v); }
-            move-step(i, d) => { root.move-step(i, d); }
-            move-step-to(i, s) => { root.move-step-to(i, s); }
-            delete-step(i) => { root.delete-step(i); }
-            duplicate-step(i) => { root.duplicate-step(i); }
-            save-preset(i) => { root.save-preset(i); }
-            add-step(k) => { root.add-step(k); }
-            add-preset(i) => { root.add-preset(i); }
-            field-edited(k, v) => { root.field-edited(k, v); }
-            field-toggled(k, v) => { root.field-toggled(k, v); }
-            field-chosen(k, i) => { root.field-chosen(k, i); }
-            param-edited(k, v) => { root.param-edited(k, v); }
-            quick-action(id) => { root.quick-action(id); }
-            duplicate-recipe => { root.duplicate-recipe(); }
         }
-    }
 
-    // Toast
-    if root.toast != "": Rectangle {
-        x: (root.width - self.width) / 2;
-        y: root.height - root.bottom-bar - self.height - 12px;
-        width: trow.preferred-width + 32px;
-        height: 44px;
-        border-radius: 22px;
-        background: Theme.inverse-bg;
-        drop-shadow-blur: 18px;
-        drop-shadow-color: Theme.shadow;
-        trow := HorizontalLayout {
-            padding-left: 18px;
-            padding-right: 8px;
-            spacing: Theme.s3;
-            Text { text: root.toast; color: Theme.inverse-text; vertical-alignment: center; }
-            if root.toast-undo: VerticalLayout { alignment: center; Button { text: @tr("Undo"); compact: true; variant: 1; clicked => { root.toast-action(); } } }
-            if root.toast-edit: VerticalLayout { alignment: center; Button { text: @tr("Undo"); compact: true; variant: 1; clicked => { root.undo-edit(); } } }
-            VerticalLayout { alignment: center; Button { icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { root.toast-dismiss(); } } }
+        // Toast
+        if root.toast != "": Rectangle {
+            x: (root.width - self.width) / 2;
+            y: root.height - root.bottom-bar - self.height - 12px;
+            width: trow.preferred-width + 32px;
+            height: 44px;
+            border-radius: 22px;
+            background: Theme.inverse-bg;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: Theme.shadow;
+            trow := HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 8px;
+                spacing: Theme.s3;
+                Text { text: root.toast; color: Theme.inverse-text; vertical-alignment: center; }
+                if root.toast-undo: VerticalLayout { alignment: center; Button { changed has-focus => { root.toast-focus = self.has-focus; } text: @tr("Undo"); compact: true; variant: 1; clicked => { root.toast-action(); } } }
+                if root.toast-edit: VerticalLayout { alignment: center; Button { changed has-focus => { root.toast-focus = self.has-focus; } text: @tr("Undo"); compact: true; variant: 1; clicked => { root.undo-edit(); } } }
+                VerticalLayout { alignment: center; Button { label: @tr("Dismiss"); changed has-focus => { root.toast-focus = self.has-focus; } icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { root.toast-dismiss(); } } }
+            }
+        }
+
+        // Everything known about the selected file
+        if Details.open: DetailsPanel { narrow: root.narrow; }
+
+        // Problems and their fixes
+        if Problems.open: ProblemsPanel { narrow: root.narrow; }
+
+        // History slide-over
+        if root.history-open: SidePanel {
+            title: @tr("History");
+            panel-width: root.narrow ? root.width : max(320px, min(root.width * 0.38, 640px));
+            closed => { root.close-history(); }
+            Text { text: @tr("Every run is recorded before anything changes, so it can be undone later — also from the command line."); color: Theme.text-muted; wrap: word-wrap; }
+            if root.history.length == 0: Text { text: @tr("No renames yet."); color: Theme.text-faint; }
+            ListView {
+                accessible-label: @tr("History");
+                for h in root.history: Rectangle {
+                    height: 56px;
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        padding-right: Theme.s2;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text {
+                                text: (h.is-undo ? @tr("Undo · ") : "") + @tr("{n} rename" | "{n} renames" % h.renames);
+                                font-weight: 600;
+                                color: h.undone ? Theme.text-faint : Theme.text;
+                            }
+                            Text { text: h.time + " · " + h.status + (h.undone ? " · " + @tr("undone") : ""); color: Theme.text-muted; font-size: Theme.fs-sm; }
+                        }
+                        if h.can-undo: VerticalLayout {
+                            alignment: center;
+                            Button { text: h.is-undo ? @tr("Redo") : @tr("Undo"); compact: true; clicked => { root.undo-run(h.id); } }
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+                }
+            }
         }
     }
 
@@ -580,63 +419,10 @@ export component AppWindow inherits Window {
     // Ctrl+K: every command by name
     if Palette.open: PalettePanel { }
 
-    // Everything known about the selected file
-    if Details.open: DetailsPanel { narrow: root.narrow; }
-
-    // Problems and their fixes
-    if Problems.open: ProblemsPanel { narrow: root.narrow; }
-
-    // History slide-over
-    if root.history-open: Rectangle {
-        background: #0006;
-        TouchArea { clicked => { root.close-history(); } }
-        Rectangle {
-            x: parent.width - self.width;
-            width: root.narrow ? root.width : max(320px, min(root.width * 0.38, 640px));
-            background: Theme.surface;
-            drop-shadow-blur: 24px;
-            drop-shadow-color: Theme.shadow;
-            TouchArea { }
-            VerticalLayout {
-                padding: Theme.s4;
-                spacing: Theme.s3;
-                HorizontalLayout {
-                    Text { text: @tr("History"); font-size: Theme.fs-xl; font-weight: 600; color: Theme.text; horizontal-stretch: 1; }
-                    Button { text: @tr("Close"); variant: 2; clicked => { root.close-history(); } }
-                }
-                Text { text: @tr("Every run is recorded before anything changes, so it can be undone later — also from the command line."); color: Theme.text-muted; wrap: word-wrap; }
-                if root.history.length == 0: Text { text: @tr("No renames yet."); color: Theme.text-faint; }
-                ListView {
-                    for h in root.history: Rectangle {
-                        height: 56px;
-                        HorizontalLayout {
-                            spacing: Theme.s3;
-                            padding-right: Theme.s2;
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                alignment: center;
-                                Text {
-                                    text: (h.is-undo ? @tr("Undo · ") : "") + @tr("{n} rename" | "{n} renames" % h.renames);
-                                    font-weight: 600;
-                                    color: h.undone ? Theme.text-faint : Theme.text;
-                                }
-                                Text { text: h.time + " · " + h.status + (h.undone ? " · " + @tr("undone") : ""); color: Theme.text-muted; font-size: Theme.fs-sm; }
-                            }
-                            if h.can-undo: VerticalLayout {
-                                alignment: center;
-                                Button { text: h.is-undo ? @tr("Redo") : @tr("Undo"); compact: true; clicked => { root.undo-run(h.id); } }
-                            }
-                        }
-                        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
-                    }
-                }
-            }
-        }
-    }
-
     // Settings
     if root.settings-open: Modal {
         card-width: 560px;
+        key-pressed(e) => { return root.density-key(e) ? accept : reject; }
         HorizontalLayout {
             Text { text: @tr("Settings"); font-size: Theme.fs-xl; font-weight: 600; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
             Button { text: @tr("Done"); variant: 1; clicked => { root.close-settings(); } }
@@ -666,8 +452,10 @@ export component AppWindow inherits Window {
                 label: @tr("Language");
                 hint: root.language == 0 ? @tr("The system's language is used from the next start.") : "";
                 divider: true;
-                Segmented {
-                    labels: [@tr("System"), "English", "Deutsch"];
+                Select {
+                    width: 180px;
+                    label: @tr("Language");
+                    labels: root.languages;
                     current: root.language;
                     selected(i) => { root.language-changed(i); }
                 }
@@ -717,8 +505,10 @@ export component AppWindow inherits Window {
     // Name prompt (save as, preset name)
     if root.prompt-title != "": Modal {
         Text { text: root.prompt-title; font-size: Theme.fs-lg; font-weight: 600; color: Theme.text; }
-        TextField {
+        opened => { prompt-field.focus(); }
+        prompt-field := TextField {
             text <=> root.prompt-value;
+            accessible-label: root.prompt-title;
             accepted => { root.prompt-done(true); }
         }
         HorizontalLayout {
@@ -778,6 +568,13 @@ export component AppWindow inherits Window {
             Button { text: @tr("Roll back"); clicked => { root.recovery-choice(1); } }
             Button { text: @tr("Finish the rename"); variant: 1; clicked => { root.recovery-choice(0); } }
         }
+    }
+
+    if root.report != "": Modal {
+        Text { text: @tr("Not everything could be put back"); font-size: Theme.fs-lg; font-weight: 600; color: Theme.text; }
+        Text { text: root.report; color: Theme.text; wrap: word-wrap; }
+        Text { text: @tr("These items stay as they are. Nothing has been overwritten."); color: Theme.text-muted; wrap: word-wrap; }
+        HorizontalLayout { alignment: end; Button { text: @tr("Close"); variant: 1; clicked => { root.report = ""; } } }
     }
 
     // The hint for whatever the pointer rests on, above everything else.

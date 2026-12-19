@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Strings, Util } from "strings.slint";
-import { Button, TextField } from "components.slint";
+import { Button, Pressable, SidePanel, TextField } from "components.slint";
 
 // Everything known about one file: every value it has, with its real
 // content. A click puts the value into the name.
@@ -20,88 +20,72 @@ export global Details {
     callback launch(bool);
 }
 
-export component DetailsPanel inherits Rectangle {
+export component DetailsPanel inherits SidePanel {
     in property <bool> narrow;
     property <string> query;
-    background: #0006;
-    TouchArea { clicked => { Details.open = false; } }
-    Rectangle {
-        x: parent.width - self.width;
-        width: root.narrow ? root.width : max(360px, min(root.width * 0.36, 540px));
-        background: Theme.surface;
-        drop-shadow-blur: 24px;
-        drop-shadow-color: Theme.shadow;
-        TouchArea { }
+    title: @tr("File details");
+    panel-width: root.narrow ? root.width : max(360px, min(root.width * 0.36, 540px));
+    closed => { Details.open = false; }
+    Text { text: Details.file; font-family: Theme.mono; color: Theme.text; overflow: elide; }
+    if Details.file != "": HorizontalLayout {
+        spacing: Theme.s2;
+        alignment: start;
+        Button { text: @tr("Open"); compact: true; clicked => { Details.launch(false); } }
+        Button { text: @tr("Show in folder"); compact: true; variant: 2; clicked => { Details.launch(true); } }
+    }
+    Text {
+        text: Details.values.length == 0
+            ? @tr("Select a file in the list to see what is known about it.")
+            : @tr("Click a value to use it in the new name.");
+        color: Theme.text-muted;
+        wrap: word-wrap;
+    }
+    if Details.values.length > 8: TextField {
+        height: 32px;
+        placeholder: @tr("Search values…");
+        text <=> root.query;
+        accessible-label: @tr("Search values");
+    }
+    ScrollView {
+        vertical-stretch: 1;
         VerticalLayout {
-            padding: Theme.s4;
-            spacing: Theme.s3;
-            HorizontalLayout {
-                Text { text: @tr("File details"); font-size: Theme.fs-xl; font-weight: 600; color: Theme.text; horizontal-stretch: 1; }
-                Button { text: @tr("Close"); variant: 2; clicked => { Details.open = false; } }
-            }
-            Text { text: Details.file; font-family: Theme.mono; color: Theme.text; overflow: elide; }
-            if Details.file != "": HorizontalLayout {
-                spacing: Theme.s2;
-                alignment: start;
-                Button { text: @tr("Open"); compact: true; clicked => { Details.launch(false); } }
-                Button { text: @tr("Show in folder"); compact: true; variant: 2; clicked => { Details.launch(true); } }
-            }
-            Text {
-                text: Details.values.length == 0
-                    ? @tr("Select a file in the list to see what is known about it.")
-                    : @tr("Click a value to use it in the new name.");
-                color: Theme.text-muted;
-                wrap: word-wrap;
-            }
-            if Details.values.length > 8: TextField {
-                height: 32px;
-                placeholder: @tr("Search values…");
-                text <=> root.query;
-                accessible-label: @tr("Search values");
-            }
-            ScrollView {
-                vertical-stretch: 1;
-                VerticalLayout {
-                    alignment: start;
-                    for v[i] in Details.values: VerticalLayout {
-                        property <bool> shown: root.query == "" || Util.matches(Strings.token-label(v.name) + " " + v.value + " " + v.name, root.query);
-                        if self.shown && root.query == "" && (i == 0 || Details.values[i - 1].group != v.group): Rectangle {
-                            height: i == 0 ? 22px : 32px;
-                            Text {
-                                x: 8px;
-                                y: parent.height - self.height - 4px;
-                                text: Strings.token-group(v.group);
-                                font-size: 11px;
-                                font-weight: 700;
-                                letter-spacing: 0.4px;
-                                color: Theme.text-faint;
-                            }
+            alignment: start;
+            for v[i] in Details.values: VerticalLayout {
+                property <bool> shown: root.query == "" || Util.matches(Strings.token-label(v.name) + " " + v.value + " " + v.name, root.query);
+                if self.shown && root.query == "" && (i == 0 || Details.values[i - 1].group != v.group): Rectangle {
+                    height: i == 0 ? 22px : 32px;
+                    Text {
+                        x: 8px;
+                        y: parent.height - self.height - 4px;
+                        text: Strings.token-group(v.group);
+                        font-size: 11px;
+                        font-weight: 700;
+                        letter-spacing: 0.4px;
+                        color: Theme.text-faint;
+                    }
+                }
+                if self.shown: value-row := Pressable {
+                    label: Strings.token-label(v.name);
+                    inset: true;
+                    height: 34px;
+                    border-radius: Theme.r-sm;
+                    background: self.has-hover ? Theme.surface-2 : transparent;
+                    accessible-value: v.value;
+                    clicked => { Details.use(v.name); }
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: Theme.s3;
+                        Text { text: Strings.token-label(v.name); color: Theme.text-muted; font-size: Theme.fs; vertical-alignment: center; width: 42%; overflow: elide; accessible-role: none; }
+                        Text { text: v.value; font-family: Theme.mono; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; accessible-role: none; }
+                        if v.total > 0 && !value-row.has-hover: Text {
+                            text: @tr("{} of {}", v.have, v.total);
+                            color: v.have < v.total ? Theme.warning : Theme.text-faint;
+                            font-size: Theme.fs-sm;
+                            vertical-alignment: center;
+                            accessible-role: none;
                         }
-                        if self.shown: Rectangle {
-                            height: 34px;
-                            border-radius: Theme.r-sm;
-                            background: vta.has-hover ? Theme.surface-2 : transparent;
-                            accessible-role: button;
-                            accessible-label: Strings.token-label(v.name);
-                            accessible-value: v.value;
-                            accessible-action-default => { Details.use(v.name); }
-                            HorizontalLayout {
-                                padding-left: 8px;
-                                padding-right: 8px;
-                                spacing: Theme.s3;
-                                Text { text: Strings.token-label(v.name); color: Theme.text-muted; font-size: Theme.fs; vertical-alignment: center; width: 42%; overflow: elide; accessible-role: none; }
-                                Text { text: v.value; font-family: Theme.mono; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; accessible-role: none; }
-                                if v.total > 0 && !vta.has-hover: Text {
-                                    text: @tr("{} of {}", v.have, v.total);
-                                    color: v.have < v.total ? Theme.warning : Theme.text-faint;
-                                    font-size: Theme.fs-sm;
-                                    vertical-alignment: center;
-                                    accessible-role: none;
-                                }
-                                if vta.has-hover: Text { text: @tr("Use"); color: Theme.accent; font-size: Theme.fs-sm; font-weight: 600; vertical-alignment: center; accessible-role: none; }
-                            }
-                            vta := TouchArea { mouse-cursor: pointer; clicked => { Details.use(v.name); } }
-                        }
+                        if value-row.has-hover: Text { text: @tr("Use"); color: Theme.accent; font-size: Theme.fs-sm; font-weight: 600; vertical-alignment: center; accessible-role: none; }
                     }
                 }
             }

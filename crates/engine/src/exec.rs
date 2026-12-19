@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::fs::{Fs, Identity, stat_opt};
-use crate::journal::{EndStatus, Header, Journal, RunKind, Writer};
+use crate::journal::{Copied, EndStatus, Header, Journal, RunKind, Writer};
 use crate::plan::Op;
 use crate::store::Store;
 
@@ -60,10 +60,13 @@ pub struct Executor<'a> {
     pos: usize,
     journal: Writer,
     since_mark: usize,
-    /// What copies and transfers created (from the journal on resume).
-    results: BTreeMap<usize, Identity>,
+    /// Copies and transfers whose new file is in place (from the journal on
+    /// resume).
+    results: BTreeMap<usize, Copied>,
     /// Copies and transfers that began; their temp files are ours.
     started: BTreeSet<usize>,
+    /// A rollback has begun, in this process or before a crash.
+    rolled_back: bool,
 }
 
 /// Header for a new run.
@@ -83,6 +86,7 @@ pub fn header(
         recipe,
         params: Default::default(),
         op_count: ops.len(),
+        renames: Some(crate::journal::rename_count(ops)),
     }
 }
 
@@ -103,18 +107,27 @@ impl<'a> Executor<'a> {
             since_mark: 0,
             results: BTreeMap::new(),
             started: BTreeSet::new(),
+            rolled_back: false,
         })
     }
 
     /// Continues an interrupted run with statuses established by recovery.
     pub fn resume(fs: &'a dyn Fs, journal: &Journal, status: Vec<OpStatus>) -> io::Result<Self> {
         let pos = status.iter().position(|s| *s == OpStatus::Pending).unwrap_or(status.len());
-        let mut writer = Writer::append(&journal.path)?;
+        let mut writer = Writer::append(journal)?;
         let mut results = journal.results.clone();
         // Files a copy created right before a crash, proven ours by recovery.
-        for (i, created) in crate::recover::adoptions(fs, journal)? {
-            writer.applied(i, &created)?;
-            results.insert(i, created);
+        for (i, copied) in crate::recover::adoptions(fs, journal)? {
+            writer.applied(i, &copied)?;
+            results.insert(i, copied);
+        }
+        // A copy that is gone again has to be made once more.
+        for i in (0..status.len()).filter(|&i| status[i] == OpStatus::Pending) {
+            if let Some(to) = journal.ops[i].ends().1
+                && stat_opt(fs, to)?.is_none()
+            {
+                results.remove(&i);
+            }
         }
         Ok(Self {
             fs,
@@ -127,6 +140,7 @@ impl<'a> Executor<'a> {
             since_mark: 0,
             results,
             started: journal.started.clone(),
+            rolled_back: journal.rolled_back,
         })
     }
 
@@ -146,7 +160,14 @@ impl<'a> Executor<'a> {
         &self.status
     }
 
+    /// Runs the pending ops in order. A run whose rollback was interrupted
+    /// only goes back: the reverted part would be missing from what the other
+    /// ops build on.
     pub fn run(&mut self, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize)) -> Stop {
+        if self.rolled_back {
+            self.rollback();
+            return Stop::Finished;
+        }
         let total = self.ops.len();
         while self.pos < total {
             if cancel.load(Ordering::Relaxed) {
@@ -159,6 +180,9 @@ impl<'a> Executor<'a> {
             }
             if let Err(error) = self.apply_at(self.pos, cancel) {
                 let _ = self.journal.done(self.pos);
+                if error.kind() == io::ErrorKind::Interrupted && cancel.load(Ordering::Relaxed) {
+                    return Stop::Cancelled;
+                }
                 return Stop::Failed { index: self.pos, error };
             }
             self.status[self.pos] = OpStatus::Done;
@@ -185,7 +209,7 @@ impl<'a> Executor<'a> {
             return issues;
         }
         self.mark_skipped(i, error);
-        self.remove_leftover_temps();
+        self.remove_leftovers(&mut issues);
         let g = self.group[i];
         for k in (0..self.ops.len()).rev() {
             if self.group[k] == g && self.status[k] == OpStatus::Done {
@@ -201,12 +225,27 @@ impl<'a> Executor<'a> {
         issues
     }
 
+    /// Reverts the applied part of a group that a cancelled run stopped in the
+    /// middle of, so nothing is left under a temporary name. Its ops, like
+    /// the ones after it, do not count as done.
+    pub fn settle(&mut self) -> Vec<Issue> {
+        let mut issues = Vec::new();
+        self.remove_leftovers(&mut issues);
+        if let Some(&g) = self.group.get(self.pos) {
+            for k in (0..self.pos).rev() {
+                if self.group[k] == g && self.status[k] == OpStatus::Done {
+                    self.revert(k, &mut issues);
+                }
+            }
+        }
+        issues
+    }
+
     /// Applies op `i`, journaling the steps of copies and transfers.
     fn apply_at(&mut self, i: usize, cancel: &AtomicBool) -> io::Result<()> {
         let op = self.ops[i].clone();
         match &op {
             Op::Copy { from, to, temp, id, verify, .. } | Op::Transfer { from, to, temp, id, verify, .. } => {
-                let transfer = matches!(op, Op::Transfer { .. });
                 if !self.results.contains_key(&i) {
                     // A temp file left by an interrupted attempt of this op is ours.
                     if self.started.contains(&i) && stat_opt(self.fs, temp)?.is_some() {
@@ -214,11 +253,13 @@ impl<'a> Executor<'a> {
                     }
                     self.journal.started(i)?;
                     self.started.insert(i);
-                    let created = copy_steps(self.fs, from, to, temp, id, *verify, cancel)?;
-                    self.journal.applied(i, &created)?;
-                    self.results.insert(i, created);
+                    let copied = copy_steps(self.fs, from, to, temp, id, *verify, cancel)?;
+                    self.results.insert(i, copied);
                 }
-                if transfer { finish_transfer(self.fs, from, id) } else { Ok(()) }
+                let copied = &self.results[&i];
+                sync_parent(self.fs, to)?;
+                self.journal.applied(i, copied)?;
+                if matches!(op, Op::Transfer { .. }) { finish_transfer(self.fs, from, to, copied, id) } else { Ok(()) }
             }
             other => apply(self.fs, other),
         }
@@ -227,9 +268,8 @@ impl<'a> Executor<'a> {
     /// Undoes what unfinished copies and transfers left behind: their temp
     /// files (ours: unique names recorded before the copy began) and copies
     /// that are in place but whose op did not complete (a transfer that did
-    /// not get to delete its source). A copy is only removed while it is
-    /// still exactly the file that was created.
-    fn remove_leftover_temps(&mut self) {
+    /// not get to delete its source).
+    fn remove_leftovers(&mut self, issues: &mut Vec<Issue>) {
         let unfinished: Vec<usize> = self
             .started
             .iter()
@@ -237,18 +277,26 @@ impl<'a> Executor<'a> {
             .filter(|&i| matches!(self.status.get(i), Some(OpStatus::Pending | OpStatus::Skipped)))
             .collect();
         for i in unfinished {
-            let Some(Op::Copy { to, temp, .. } | Op::Transfer { to, temp, .. }) = self.ops.get(i).cloned() else {
-                continue;
-            };
-            if let Some(created) = self.results.remove(&i) {
-                let undo =
-                    Op::Uncopy { from: to.clone(), to: to.clone(), created: created.clone(), id: created, group: None };
-                let _ = apply(self.fs, &undo);
-            }
-            if matches!(stat_opt(self.fs, &temp), Ok(Some(_))) {
-                let _ = self.fs.remove_file(&temp);
+            if let Err(error) = self.remove_leftover(i) {
+                issues.push(Issue { index: i, op: self.ops[i].clone(), error });
             }
         }
+    }
+
+    fn remove_leftover(&mut self, i: usize) -> io::Result<()> {
+        let (Op::Copy { from, to, temp, .. } | Op::Transfer { from, to, temp, .. }) = &self.ops[i] else {
+            return Ok(());
+        };
+        if let Some(Copied { created, .. }) = self.results.get(&i) {
+            if stat_opt(self.fs, to)?.is_some() {
+                remove_copy(self.fs, from, to, created)?;
+            }
+            self.results.remove(&i);
+        }
+        if stat_opt(self.fs, temp)?.is_some() {
+            self.fs.remove_file(temp)?;
+        }
+        Ok(())
     }
 
     fn mark_skipped(&mut self, i: usize, error: &str) {
@@ -257,11 +305,7 @@ impl<'a> Executor<'a> {
     }
 
     fn revert(&mut self, k: usize, issues: &mut Vec<Issue>) {
-        let result = match self.ops[k].undo(self.results.get(&k), k) {
-            None => Ok(()),
-            Some(inv) => apply(self.fs, &inv),
-        };
-        match result {
+        match self.apply_inverse(k) {
             Ok(()) => {
                 self.status[k] = OpStatus::Reverted;
                 let _ = self.journal.revert(k);
@@ -270,12 +314,34 @@ impl<'a> Executor<'a> {
         }
     }
 
+    /// Takes op `k` back. The temp name follows from the run and the op, so
+    /// what an interrupted attempt left is found again.
+    fn apply_inverse(&self, k: usize) -> io::Result<()> {
+        let created = self.results.get(&k).map(|c| &c.created);
+        let Some(inverse) = self.ops[k].undo(created, &format!("{}-{k}", self.run_id)) else { return Ok(()) };
+        if let Op::Copy { temp, .. } | Op::Transfer { temp, .. } = &inverse
+            && stat_opt(self.fs, temp)?.is_some()
+        {
+            self.fs.remove_file(temp)?;
+        }
+        if let Op::Transfer { from, to, id, .. } = &inverse
+            && let (Some(source), Some(created)) = (stat_opt(self.fs, from)?, stat_opt(self.fs, to)?)
+            && source.same_file(id)
+            && self.fs.same_content(from, to)?
+        {
+            // The file is back; only the other one is left to delete.
+            return finish_transfer(self.fs, from, to, &Copied { created, source: Some(source) }, id);
+        }
+        apply(self.fs, &inverse)
+    }
+
     /// Reverts every applied op, newest first. Ops that cannot be reverted are
     /// reported and left alone; nothing is ever forced.
     pub fn rollback(&mut self) -> Vec<Issue> {
         let _ = self.journal.rollback();
+        self.rolled_back = true;
         let mut issues = Vec::new();
-        self.remove_leftover_temps();
+        self.remove_leftovers(&mut issues);
         for k in (0..self.ops.len()).rev() {
             if self.status[k] == OpStatus::Done {
                 self.revert(k, &mut issues);
@@ -284,27 +350,30 @@ impl<'a> Executor<'a> {
         issues
     }
 
-    pub fn finish(&mut self, status: EndStatus) -> io::Result<Summary> {
-        self.journal.done(self.pos)?;
-        self.journal.end(status)?;
+    /// Writes the end marker. The status follows from what happened.
+    pub fn finish(&mut self) -> io::Result<Summary> {
+        let status = self.end_status();
         let count = |s: OpStatus| self.status.iter().filter(|x| **x == s).count();
+        let done = count(OpStatus::Done);
+        // A run that left no change behind ends at 0, so it doesn't count as in effect.
+        self.journal.done(if done == 0 { 0 } else { self.pos })?;
+        self.journal.end(status)?;
         Ok(Summary {
             run_id: self.run_id.clone(),
             status,
-            done: count(OpStatus::Done),
+            done,
             skipped: count(OpStatus::Skipped),
             reverted: count(OpStatus::Reverted),
         })
     }
 
-    /// End status that matches what happened so far.
-    pub fn natural_status(&self) -> EndStatus {
-        let done = self.status.contains(&OpStatus::Done);
-        let incomplete = self.status.iter().any(|s| matches!(s, OpStatus::Pending | OpStatus::Skipped));
-        match (done, incomplete) {
-            (false, _) => EndStatus::RolledBack,
-            (true, false) => EndStatus::Complete,
-            (true, true) => EndStatus::Partial,
+    fn end_status(&self) -> EndStatus {
+        if self.status.iter().all(|s| *s == OpStatus::Done) {
+            EndStatus::Complete
+        } else if self.rolled_back && !self.status.contains(&OpStatus::Done) {
+            EndStatus::RolledBack
+        } else {
+            EndStatus::Partial
         }
     }
 }
@@ -379,33 +448,40 @@ pub fn apply(fs: &dyn Fs, op: &Op) -> io::Result<()> {
         Op::Mkdir { path } => fs.create_dir(path),
         Op::Rmdir { path } => fs.remove_dir(path),
         Op::Copy { from, to, temp, id, verify, .. } => {
-            copy_steps(fs, from, to, temp, id, *verify, &AtomicBool::new(false)).map(|_| ())
+            copy_steps(fs, from, to, temp, id, *verify, &AtomicBool::new(false))?;
+            sync_parent(fs, to)
         }
         Op::Transfer { from, to, temp, id, verify, .. } => {
-            copy_steps(fs, from, to, temp, id, *verify, &AtomicBool::new(false))?;
-            finish_transfer(fs, from, id)
+            let copied = copy_steps(fs, from, to, temp, id, *verify, &AtomicBool::new(false))?;
+            sync_parent(fs, to)?;
+            finish_transfer(fs, from, to, &copied, id)
         }
-        Op::Uncopy { to, created, .. } => {
-            // Only ever deletes the exact file the copy created, unchanged.
-            let current = fs.stat(to)?;
-            if !current.same_file(created) || current.len != created.len || current.mtime_ns != created.mtime_ns {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "the copy was changed since it was made; it was kept",
-                ));
-            }
-            fs.remove_file(to)?;
-            if let Some(dir) = to.parent() {
-                let _ = fs.sync_dir(dir);
-            }
-            Ok(())
-        }
+        Op::Uncopy { from, to, created, .. } => remove_copy(fs, from, to, created),
     }
 }
 
-/// Copy into `temp`, verify, rename to `to` (never replacing), make it
-/// durable. Returns the identity of the new file. On failure nothing is left
-/// behind under `temp`.
+/// Deletes the copy `to` while it is still exactly the file that was created
+/// and its original exists.
+fn remove_copy(fs: &dyn Fs, from: &Path, to: &Path, created: &Identity) -> io::Result<()> {
+    let refused = |why| Err(io::Error::new(io::ErrorKind::InvalidData, why));
+    if !fs.stat(to)?.unchanged(created) {
+        return refused("the copy was changed since it was made; it was kept");
+    }
+    if stat_opt(fs, from)?.is_none() {
+        return refused("the original is gone; the copy was kept");
+    }
+    fs.remove_file(to)?;
+    let _ = sync_parent(fs, to);
+    Ok(())
+}
+
+/// Makes the entry `path` of its folder durable.
+fn sync_parent(fs: &dyn Fs, path: &Path) -> io::Result<()> {
+    path.parent().map_or(Ok(()), |dir| fs.sync_dir(dir))
+}
+
+/// Copy into `temp`, verify, rename to `to` (never replacing). On failure
+/// nothing is left behind.
 fn copy_steps(
     fs: &dyn Fs,
     from: &Path,
@@ -414,7 +490,7 @@ fn copy_steps(
     id: &Identity,
     verify: bool,
     cancel: &AtomicBool,
-) -> io::Result<Identity> {
+) -> io::Result<Copied> {
     let current = fs.stat(from)?;
     if !current.same_file(id) {
         return Err(changed());
@@ -432,22 +508,25 @@ fn copy_steps(
         return Err(cleanup(io::Error::new(io::ErrorKind::InvalidData, "the copy differs from the original")));
     }
     fs.rename_noreplace(temp, to).map_err(cleanup)?;
-    if let Some(dir) = to.parent() {
-        fs.sync_dir(dir)?;
-    }
-    fs.stat(to)
+    // Some filesystems give a file another id with another name.
+    let created = fs.stat(to).unwrap_or(copied);
+    Ok(Copied { created, source: Some(current) })
 }
 
-/// Deletes the source of a transfer whose copy is in place and durable,
-/// after checking the source is still the planned file.
-fn finish_transfer(fs: &dyn Fs, from: &Path, id: &Identity) -> io::Result<()> {
+/// Deletes the source of a transfer whose copy is durable, after checking
+/// that both files are still exactly what the copy step left.
+fn finish_transfer(fs: &dyn Fs, from: &Path, to: &Path, copied: &Copied, id: &Identity) -> io::Result<()> {
     match stat_opt(fs, from)? {
         None => Ok(()),
-        Some(cur) if cur.same_file(id) => {
-            fs.remove_file(from)?;
-            if let Some(dir) = from.parent() {
-                let _ = fs.sync_dir(dir);
+        Some(cur) if cur.unchanged(copied.source.as_ref().unwrap_or(id)) => {
+            if !stat_opt(fs, to)?.is_some_and(|c| c.unchanged(&copied.created)) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "the copy changed before the move was finished; the original was kept",
+                ));
             }
+            fs.remove_file(from)?;
+            let _ = sync_parent(fs, from);
             Ok(())
         }
         Some(_) => Err(io::Error::new(

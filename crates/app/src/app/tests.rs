@@ -1,14 +1,29 @@
 use slint::Model;
 
 use super::*;
+use crate::persist::Workspace;
+use crate::{Field, StepForm};
 
-fn setup() -> (tempfile::TempDir, AppWindow, App) {
+pub(super) fn setup() -> (tempfile::TempDir, AppWindow, App) {
     i_slint_backend_testing::init_no_event_loop();
     let dir = tempfile::tempdir().unwrap();
     let dirs = Dirs { config: dir.path().join("config"), data: dir.path().join("data") };
     let ui = AppWindow::new().unwrap();
     let app = install(&ui, Vec::new(), Some(dirs)).unwrap();
     (dir, ui, app)
+}
+
+/// The fields the step editor shows.
+pub(super) fn fields(ui: &AppWindow) -> Vec<Field> {
+    let form = ui.global::<StepForm>();
+    let sentence = form.get_sentence().iter().filter(|p| p.is_field).map(|p| p.field).collect::<Vec<_>>();
+    sentence.into_iter().chain(form.get_blocks().iter()).chain(form.get_more().iter()).collect()
+}
+
+/// How many fields the selected step has for its current settings.
+fn visible_fields(app: &App) -> usize {
+    let st = app.ctx.st.borrow();
+    recipe_edit::fields(&st.recipe, st.selected_step as usize).iter().filter(|f| !f.hidden).count()
 }
 
 #[test]
@@ -76,26 +91,26 @@ fn screenshots() {
         ui.window().dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
         ui.window().dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
     };
-    ui.invoke_add_step("date".into());
-    ui.invoke_add_step("number".into());
+    ui.global::<Library>().invoke_add_step("date".into());
+    ui.global::<Library>().invoke_add_step("number".into());
     for (sw, sh) in [(1600u32, 1000u32), (1024, 700), (700, 520)] {
         window.set_size(slint::PhysicalSize::new(sw, sh));
         shot(&format!("0-size-{sw}x{sh}"));
     }
     window.set_size(slint::PhysicalSize::new(w, h));
-    ui.set_result_state(1);
-    ui.set_result_before("2024-07-15 IMG_0042.jpg".into());
-    ui.set_result_after("001 2024-07-15 IMG_0042.jpg".into());
+    ui.global::<StepForm>().set_result_state(1);
+    ui.global::<StepForm>().set_result_before("2024-07-15 IMG_0042.jpg".into());
+    ui.global::<StepForm>().set_result_after("001 2024-07-15 IMG_0042.jpg".into());
     shot("1-number-step");
     // Off-screen elements aren't found: close the editor so the button shows.
-    ui.invoke_select_step(-1);
+    ui.global::<CurrentRecipe>().invoke_select_step(-1);
     click("Add step");
     shot("2-library");
-    ui.invoke_library_search("date".into());
+    ui.global::<Library>().invoke_search("date".into());
     shot("2b-library-search");
     ui.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
     // A long dropdown with its search box, filtered.
-    ui.invoke_add_step("info".into());
+    ui.global::<Library>().invoke_add_step("info".into());
     // The "Value" dropdown of the info step (the one below the step cards).
     let value_select = ElementHandle::find_by_element_type_name(&ui, "Select")
         .filter(|s| s.absolute_position().y > 400.0 && s.absolute_position().x > 800.0)
@@ -115,14 +130,14 @@ fn screenshots() {
     }
     ui.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
     ui.window().dispatch_event(WindowEvent::KeyReleased { text: slint::platform::Key::Escape.into() });
-    ui.invoke_add_step("template".into());
+    ui.global::<Library>().invoke_add_step("template".into());
     let sample = dir.path().join("IMG_0042.jpg");
     std::fs::write(&sample, "x").unwrap();
     let meta = edict_meta::MetaCache::new(Arc::new(edict_engine::fs::RealFs));
-    ui.set_tokens(ModelRc::new(VecModel::from(token_chips(&sample, &meta))));
-    ui.set_result_state(1);
-    ui.set_result_before("IMG_0042.jpg".into());
-    ui.set_result_after("IMG_0042 2024-07-15.jpg".into());
+    ui.global::<TokenSearch>().set_tokens(ModelRc::new(VecModel::from(token_chips(&sample, &meta))));
+    ui.global::<StepForm>().set_result_state(1);
+    ui.global::<StepForm>().set_result_before("IMG_0042.jpg".into());
+    ui.global::<StepForm>().set_result_after("IMG_0042 2024-07-15.jpg".into());
     shot("3-custom-name");
     click("Insert value…");
     shot("4-insert-picker");
@@ -151,14 +166,14 @@ fn screenshots() {
     _app.ctx.refresh_recipe();
     ui.invoke_mode_changed(1);
     preview_now(&_app);
-    ui.invoke_wb_search("beach".into());
-    ui.invoke_wb_pick(0);
-    ui.invoke_wb_pin();
-    ui.invoke_wb_search("0043".into());
-    ui.invoke_wb_pick(0);
-    ui.invoke_wb_pin();
-    ui.invoke_wb_search("0042".into());
-    ui.invoke_wb_pick(0);
+    ui.global::<Inspect>().invoke_search("beach".into());
+    ui.global::<Inspect>().invoke_pick(0);
+    ui.global::<Inspect>().invoke_pin();
+    ui.global::<Inspect>().invoke_search("0043".into());
+    ui.global::<Inspect>().invoke_pick(0);
+    ui.global::<Inspect>().invoke_pin();
+    ui.global::<Inspect>().invoke_search("0042".into());
+    ui.global::<Inspect>().invoke_pick(0);
     preview_now(&_app);
     shot("5-workbench");
     // Mid-drag: the floating card keeps its own height.
@@ -180,7 +195,7 @@ fn screenshots() {
             ui.window().dispatch_event(WindowEvent::PointerReleased { position: to, button: PointerEventButton::Left });
         }
     }
-    ui.invoke_wb_stop(2);
+    ui.global::<Inspect>().invoke_stop(2);
     preview_now(&_app);
     shot("6-workbench-stop");
     window.set_size(slint::PhysicalSize::new(760, 560));
@@ -188,12 +203,12 @@ fn screenshots() {
 
     // Long names and a step that creates folders.
     window.set_size(slint::PhysicalSize::new(w, h));
-    ui.invoke_wb_clear_stop();
+    ui.global::<Inspect>().invoke_clear_stop();
     let long = "Summer holiday in Portugal with the whole family - beach day at Praia da Marinha (original export, full resolution).jpg";
     std::fs::write(files.join(long), "x").unwrap();
     {
         let mut st = _app.ctx.st.borrow_mut();
-        st.rescan = true;
+        st.touch(true);
         st.recipe.steps.clear();
         for s in [
             "type = \"folders\"\nby = \"year_slash_day\"\nsource = \"modified\"",
@@ -206,13 +221,13 @@ fn screenshots() {
     }
     _app.ctx.refresh_recipe();
     preview_now(&_app);
-    ui.invoke_wb_search("Portugal".into());
-    ui.invoke_wb_pick(0);
-    ui.invoke_wb_pin();
+    ui.global::<Inspect>().invoke_search("Portugal".into());
+    ui.global::<Inspect>().invoke_pick(0);
+    ui.global::<Inspect>().invoke_pin();
     preview_now(&_app);
     shot("8-workbench-long");
     ui.invoke_mode_changed(0);
-    ui.invoke_select_step(1);
+    ui.global::<CurrentRecipe>().invoke_select_step(1);
     shot("9-simple-long");
     for d in 0..3 {
         ui.invoke_density_changed(d);
@@ -220,40 +235,40 @@ fn screenshots() {
     }
     // The recipe's settings, opened from the summary line.
     ui.invoke_density_changed(1);
-    ui.invoke_select_step(-1);
-    ui.invoke_toggle_options();
+    ui.global::<CurrentRecipe>().invoke_select_step(-1);
+    ui.global::<OptionsForm>().invoke_toggle();
     shot("11-options");
-    ui.invoke_toggle_options();
+    ui.global::<OptionsForm>().invoke_toggle();
     // Problems and their fixes: every file gets the same name, one has no artist.
-    ui.invoke_new_recipe();
+    ui.global::<CurrentRecipe>().invoke_new();
     ui.invoke_confirm_done(true);
-    ui.invoke_add_step("set".into());
-    ui.invoke_field_edited("text".into(), "holiday: best".into());
-    ui.invoke_add_step("info".into());
+    ui.global::<Library>().invoke_add_step("set".into());
+    ui.global::<Fields>().invoke_edited("text".into(), "holiday: best".into());
+    ui.global::<Library>().invoke_add_step("info".into());
     preview_now(&_app);
     ui.global::<Problems>().set_open(true);
     shot("12-problems");
     ui.global::<Problems>().set_open(false);
     // Taking a name apart.
-    ui.invoke_new_recipe();
+    ui.global::<CurrentRecipe>().invoke_new();
     ui.invoke_confirm_done(true);
-    ui.invoke_add_step("extract".into());
-    ui.invoke_add_step("set".into());
-    ui.invoke_field_edited("text".into(), "Show - S{part.season:02}E{part.episode:03}".into());
-    ui.invoke_select_step(0);
+    ui.global::<Library>().invoke_add_step("extract".into());
+    ui.global::<Library>().invoke_add_step("set".into());
+    ui.global::<Fields>().invoke_edited("text".into(), "Show - S{part.season:02}E{part.episode:03}".into());
+    ui.global::<CurrentRecipe>().invoke_select_step(0);
     preview_now(&_app);
     shot("13-extract");
     // The condition builder: a step's "only for files where…".
-    ui.global::<crate::Conditions>().invoke_add("when".into());
-    ui.global::<crate::Conditions>().invoke_set_op("when".into(), 0, "one_of".into());
-    ui.global::<crate::Conditions>().invoke_set_value("when".into(), 0, "jpg, png".into());
-    ui.global::<crate::Conditions>().invoke_add("when".into());
+    ui.global::<Conditions>().invoke_add("when".into());
+    ui.global::<Conditions>().invoke_set_op("when".into(), 0, "one_of".into());
+    ui.global::<Conditions>().invoke_set_value("when".into(), 0, "jpg, png".into());
+    ui.global::<Conditions>().invoke_add("when".into());
     ui.global::<StepForm>().set_more_open(true);
     preview_now(&_app);
     shot("15-condition");
     // The date picker of a condition on a date.
     {
-        let conditions = ui.global::<crate::Conditions>();
+        let conditions = ui.global::<Conditions>();
         conditions.invoke_set_token("when".into(), 1, "modified".into());
         conditions.invoke_set_op("when".into(), 1, "ge".into());
         conditions.invoke_set_value("when".into(), 1, "2024-07-15 14:30".into());
@@ -292,44 +307,44 @@ fn screenshots() {
         ui.window().dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(300.0, 700.0) });
     }
     // Several rows selected: the bar, and "files like these" in a step.
-    ui.invoke_row_pressed(0, false, false);
-    ui.invoke_row_pressed(2, true, false);
+    ui.global::<Selection>().invoke_press(0, false, false);
+    ui.global::<Selection>().invoke_press(2, true, false);
     shot("23-selection");
-    ui.global::<crate::Selection>().invoke_act("clear".into());
+    ui.global::<Selection>().invoke_act("clear".into());
     // Settings.
     ui.invoke_open_settings();
     shot("24-settings");
     ui.invoke_close_settings();
     // A group of steps, open and folded.
-    ui.invoke_new_recipe();
+    ui.global::<CurrentRecipe>().invoke_new();
     ui.invoke_confirm_done(true);
     for kind in ["clean", "case", "date", "number"] {
-        ui.invoke_add_step(kind.into());
+        ui.global::<Library>().invoke_add_step(kind.into());
     }
-    let groups = ui.global::<crate::Groups>();
+    let groups = ui.global::<Groups>();
     groups.invoke_action(0, "group".into());
     ui.set_prompt_value("Tidy up".into());
     ui.invoke_prompt_done(true);
     groups.invoke_action(1, "join".into());
-    ui.invoke_select_step(1);
+    ui.global::<CurrentRecipe>().invoke_select_step(1);
     preview_now(&_app);
     shot("20-group");
     groups.invoke_action(0, "fold".into());
     shot("21-group-folded");
     // Rename by example and the command palette.
-    ui.invoke_new_recipe();
+    ui.global::<CurrentRecipe>().invoke_new();
     ui.invoke_confirm_done(true);
     preview_now(&_app);
-    ui.invoke_row_pressed(1, false, false);
-    ui.global::<crate::Example>().invoke_changed("".into());
-    ui.global::<crate::Example>().set_open(true);
-    ui.global::<crate::Example>().invoke_changed("Holiday 0042 - S01E42.jpg".into());
+    ui.global::<Selection>().invoke_press(1, false, false);
+    ui.global::<Example>().invoke_changed("".into());
+    ui.global::<Example>().set_open(true);
+    ui.global::<Example>().invoke_changed("Holiday 0042 - S01E42.jpg".into());
     shot("18-example");
-    ui.global::<crate::Example>().set_open(false);
-    ui.global::<crate::Palette>().invoke_search("add".into());
-    ui.global::<crate::Palette>().set_open(true);
+    ui.global::<Example>().set_open(false);
+    ui.global::<Palette>().invoke_search("add".into());
+    ui.global::<Palette>().set_open(true);
     shot("19-palette");
-    ui.global::<crate::Palette>().set_open(false);
+    ui.global::<Palette>().set_open(false);
     ui.invoke_language_changed(2);
     shot("16-german");
     ui.global::<Problems>().set_open(true);
@@ -337,10 +352,10 @@ fn screenshots() {
     ui.global::<Problems>().set_open(false);
     ui.invoke_language_changed(1);
     ui.global::<StepForm>().set_more_open(false);
-    ui.invoke_row_pressed(0, false, false);
-    ui.global::<crate::Details>().set_open(true);
+    ui.global::<Selection>().invoke_press(0, false, false);
+    ui.global::<Details>().set_open(true);
     shot("14-details");
-    ui.global::<crate::Details>().set_open(false);
+    ui.global::<Details>().set_open(false);
 }
 
 fn element(ui: &AppWindow, type_name: &str) -> i_slint_backend_testing::ElementHandle {
@@ -356,7 +371,7 @@ fn press_release(ui: &AppWindow, position: slint::LogicalPosition) {
     ui.window().dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
 }
 
-fn center(e: &i_slint_backend_testing::ElementHandle) -> slint::LogicalPosition {
+pub(super) fn center(e: &i_slint_backend_testing::ElementHandle) -> slint::LogicalPosition {
     let (p, s) = (e.absolute_position(), e.size());
     slint::LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0)
 }
@@ -377,7 +392,8 @@ fn panes_resize_with_a_divider_and_remember_it() {
     element(&ui, "Splitter").mock_drag(slint::LogicalPosition::new(c.x - 200.0, c.y), PointerEventButton::Left);
     let after = width("RecipePanel");
     assert!((after - (before + 200.0)).abs() < 3.0, "{before} -> {after}");
-    let saved = || persist::load_settings(&Dirs { config: dir.path().join("config"), data: dir.path().join("data") });
+    let saved =
+        || persist::load_settings(&Dirs { config: dir.path().join("config"), data: dir.path().join("data") }).value.0;
     assert!((saved().layout.recipe_ratio - after / 1280.0).abs() < 0.01, "saved after the drag");
 
     // Far right: the panel keeps its minimum; far left: the preview keeps its own.
@@ -405,7 +421,7 @@ fn the_inspect_divider_follows_the_pointer() {
     let (dir, ui, app) = setup();
     ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
     ui.show().unwrap();
-    ui.invoke_add_step("case".into());
+    ui.global::<Library>().invoke_add_step("case".into());
     app.ctx.set_mode(1);
     let divider = || {
         // The Rename page keeps its own divider further right; this is the
@@ -416,7 +432,7 @@ fn the_inspect_divider_follows_the_pointer() {
             .expect("divider")
     };
     let start = center(&divider());
-    let before = ui.get_wb_ratio();
+    let before = ui.global::<Inspect>().get_ratio();
     let total = 1280.0 - 32.0; // the page's padding on both sides
     ui.window().dispatch_event(WindowEvent::PointerMoved { position: start });
     ui.window().dispatch_event(WindowEvent::PointerPressed { position: start, button: PointerEventButton::Left });
@@ -429,10 +445,11 @@ fn the_inspect_divider_follows_the_pointer() {
     }
     let end = slint::LogicalPosition::new(start.x + 100.0, start.y);
     ui.window().dispatch_event(WindowEvent::PointerReleased { position: end, button: PointerEventButton::Left });
-    let after = ui.get_wb_ratio();
+    let after = ui.global::<Inspect>().get_ratio();
     // The ratio is the right pane's share: 100 px to the right makes it smaller.
     assert!((after - (before - 100.0 / total)).abs() < 0.01, "{before} -> {after}");
-    let saved = persist::load_settings(&Dirs { config: dir.path().join("config"), data: dir.path().join("data") });
+    let saved =
+        persist::load_settings(&Dirs { config: dir.path().join("config"), data: dir.path().join("data") }).value.0;
     assert!((saved.layout.workbench_ratio - after).abs() < 0.001);
 }
 
@@ -495,15 +512,15 @@ fn dialogs_and_history_fit_small_windows() {
 pub(super) fn preview_now(app: &App) {
     let job = app.ctx.job();
     let (tx, rx) = std::sync::mpsc::channel();
-    let w = Worker::spawn(move |p| {
+    let w = Worker::spawn(app.ctx.caches.clone(), move |p| {
         let _ = tx.send(p);
     });
     w.submit(job);
     let p = rx.recv_timeout(Duration::from_secs(10)).expect("preview");
-    PREVIEW_SINK.with(|s| (s.borrow().as_ref().expect("sink"))(p));
+    app.ctx.on_preview(p);
 }
 
-fn key(ui: &AppWindow, text: &str) {
+pub(super) fn key(ui: &AppWindow, text: &str) {
     use slint::platform::WindowEvent;
     ui.window().dispatch_event(WindowEvent::KeyPressed { text: text.into() });
     ui.window().dispatch_event(WindowEvent::KeyReleased { text: text.into() });
@@ -520,19 +537,20 @@ fn workbench_end_to_end() {
         std::fs::write(files.join(n), "x").unwrap();
     }
     app.ctx.add_paths(vec![files.clone()]);
-    ui.invoke_add_step("case".into());
-    ui.invoke_field_chosen("mode".into(), 3); // UPPER
-    ui.invoke_add_step("number".into());
+    ui.global::<Library>().invoke_add_step("case".into());
+    ui.global::<Fields>().invoke_chosen("mode".into(), 3); // UPPER
+    ui.global::<Library>().invoke_add_step("number".into());
     app.ctx.st.borrow_mut().wb = crate::workbench::Workbench::with_seed(7);
 
     ui.invoke_mode_changed(1);
     assert_eq!(ui.get_mode(), 1);
-    let saved = persist::load_settings(&Dirs { config: dir.path().join("config"), data: dir.path().join("data") });
+    let saved =
+        persist::load_settings(&Dirs { config: dir.path().join("config"), data: dir.path().join("data") }).value.0;
     assert_eq!(saved.layout.mode, 1, "the mode is remembered");
     preview_now(&app);
-    assert!(ui.get_wb_has_example());
-    assert_eq!(ui.get_wb_original(), "a_1.txt");
-    let flow = ui.get_wb_flow();
+    assert!(ui.global::<Inspect>().get_has_example());
+    assert_eq!(ui.global::<Inspect>().get_original(), "a_1.txt");
+    let flow = ui.global::<Inspect>().get_flow();
     assert_eq!(flow.row_count(), 2);
     let row1 = flow.row_data(1).unwrap();
     assert_eq!(row1.state, 1, "applied");
@@ -541,54 +559,55 @@ fn workbench_end_to_end() {
     assert!(row1.name.iter().any(|p| p.kind == crate::workbench::INSERTED));
 
     // Random: another file.
-    ui.invoke_wb_random();
-    assert_ne!(ui.get_wb_original(), "a_1.txt");
-    ui.invoke_wb_back();
-    assert_eq!(ui.get_wb_original(), "a_1.txt");
+    ui.global::<Inspect>().invoke_random();
+    assert_ne!(ui.global::<Inspect>().get_original(), "a_1.txt");
+    ui.global::<Inspect>().invoke_back();
+    assert_eq!(ui.global::<Inspect>().get_original(), "a_1.txt");
 
     // Search and pick.
-    ui.invoke_wb_search("C_".into());
-    assert_eq!(ui.get_wb_search_results().row_count(), 1);
-    ui.invoke_wb_pick(0);
-    assert_eq!(ui.get_wb_original(), "c_3.txt");
+    ui.global::<Inspect>().invoke_search("C_".into());
+    assert_eq!(ui.global::<Inspect>().get_search_results().row_count(), 1);
+    ui.global::<Inspect>().invoke_pick(0);
+    assert_eq!(ui.global::<Inspect>().get_original(), "c_3.txt");
 
     // Pin by key.
     key(&ui, "p");
-    assert_eq!(ui.get_wb_pins().row_count(), 1);
+    assert_eq!(ui.global::<Inspect>().get_pins().row_count(), 1);
     key(&ui, "P");
-    assert_eq!(ui.get_wb_pins().row_count(), 0);
+    assert_eq!(ui.global::<Inspect>().get_pins().row_count(), 0);
 
     // Stop after step 1: later steps dim, renaming is off until a full preview.
     preview_now(&app);
     assert!(ui.get_can_rename());
-    ui.invoke_wb_stop(0);
-    assert_eq!(ui.get_stop_at(), 0);
+    ui.global::<Inspect>().invoke_stop(0);
+    assert_eq!(ui.global::<Inspect>().get_stop_at(), 0);
     preview_now(&app);
     assert!(!ui.get_can_rename());
-    assert_eq!(ui.get_wb_flow().row_data(1).unwrap().state, 6);
-    ui.invoke_wb_clear_stop();
+    assert_eq!(ui.global::<Inspect>().get_flow().row_data(1).unwrap().state, 6);
+    ui.global::<Inspect>().invoke_clear_stop();
     assert!(!ui.get_can_rename(), "still the partial preview");
     preview_now(&app);
     assert!(ui.get_can_rename());
 
     // The recipe item shows the recipe settings.
-    ui.invoke_select_step(-1);
-    assert!(ui.get_options().row_count() > 0);
+    ui.global::<CurrentRecipe>().invoke_select_step(-1);
+    assert!(ui.global::<OptionsForm>().get_sections().row_count() > 0);
 
     // Text view: valid text applies after the pause, invalid text reports.
-    ui.set_wb_text_view(true);
-    assert!(ui.get_recipe_text().contains("type = \"number\""));
-    ui.invoke_wb_text_edited("schema = 1\nname = \"t\"\n# mine\n[[step]]\ntype = \"case\"\nmode = \"lower\"\n".into());
+    ui.global::<Inspect>().set_text_view(true);
+    assert!(ui.global::<Inspect>().get_text().contains("type = \"number\""));
+    ui.global::<Inspect>()
+        .invoke_text_edited("schema = 1\nname = \"t\"\n# mine\n[[step]]\ntype = \"case\"\nmode = \"lower\"\n".into());
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(400));
-    assert_eq!(ui.get_steps().row_count(), 1);
-    assert!(app.ctx.st.borrow().original.as_deref().is_some_and(|o| o.contains("# mine")));
-    ui.invoke_wb_text_edited("schema = 1\nname = [".into());
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_count(), 1);
+    assert!(app.ctx.st.borrow().original().is_some_and(|o| o.contains("# mine")));
+    ui.global::<Inspect>().invoke_text_edited("schema = 1\nname = [".into());
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(400));
-    assert!(!ui.get_text_error().is_empty());
-    assert_eq!(ui.get_steps().row_count(), 1, "the last valid recipe stays");
+    assert!(!ui.global::<Inspect>().get_text_error().is_empty());
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_count(), 1, "the last valid recipe stays");
 
     // Back to Simple: the stop is gone, the page too.
-    ui.invoke_wb_stop(0);
+    ui.global::<Inspect>().invoke_stop(0);
     ui.invoke_mode_changed(0);
     assert_eq!(app.ctx.st.borrow().wb.stop_at, None);
 }
@@ -611,12 +630,12 @@ fn long_dropdowns_search_as_you_type() {
         key(&ui, &ch.to_string());
     }
     key(&ui, &SharedString::from(slint::platform::Key::Return));
-    assert!(ui.get_recipe_name().contains("Photo"), "{}", ui.get_recipe_name());
+    assert!(ui.global::<CurrentRecipe>().get_name().contains("Photo"), "{}", ui.global::<CurrentRecipe>().get_name());
 
     // The steps library: typing narrows it, Enter adds the first match.
-    ui.invoke_new_recipe();
-    ui.invoke_add_step("case".into());
-    ui.invoke_select_step(-1);
+    ui.global::<CurrentRecipe>().invoke_new();
+    ui.global::<Library>().invoke_add_step("case".into());
+    ui.global::<CurrentRecipe>().invoke_select_step(-1);
     let add = i_slint_backend_testing::ElementHandle::find_by_accessible_label(&ui, "Add step")
         .find(|e| e.type_name().is_some_and(|t| t == "Button"))
         .expect("add step button");
@@ -625,9 +644,9 @@ fn long_dropdowns_search_as_you_type() {
     for ch in "counter".chars() {
         key(&ui, &ch.to_string());
     }
-    assert_eq!(ui.get_library().row_count(), 1);
+    assert_eq!(ui.global::<Library>().get_items().row_count(), 1);
     key(&ui, &SharedString::from(slint::platform::Key::Return));
-    let kinds: Vec<String> = ui.get_steps().iter().map(|s| s.kind.to_string()).collect();
+    let kinds: Vec<String> = ui.global::<CurrentRecipe>().get_steps().iter().map(|s| s.kind.to_string()).collect();
     assert_eq!(kinds.last().map(String::as_str), Some("number"), "{kinds:?}");
 }
 
@@ -638,7 +657,8 @@ fn density_is_applied_and_remembered() {
     ui.invoke_density_changed(2);
     assert_eq!(ui.global::<Theme>().get_density(), 2);
     assert!(ui.global::<Theme>().get_row_h() > 40.0);
-    let saved = persist::load_settings(&Dirs { config: dir.path().join("config"), data: dir.path().join("data") });
+    let saved =
+        persist::load_settings(&Dirs { config: dir.path().join("config"), data: dir.path().join("data") }).value.0;
     assert_eq!(saved.density, 2);
     ui.invoke_density_changed(9);
     assert_eq!(ui.global::<Theme>().get_density(), 2, "clamped");
@@ -684,7 +704,7 @@ fn steps_come_from_the_library_by_mouse() {
     let (_dir, ui, _app) = setup();
     ui.window().set_size(slint::LogicalSize::new(1200.0, 900.0));
     ui.show().unwrap();
-    ui.invoke_add_step("case".into()); // the add button shows below the steps
+    ui.global::<Library>().invoke_add_step("case".into()); // the add button shows below the steps
     let click = |label: &str| {
         ElementHandle::find_by_accessible_label(&ui, label)
             .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
@@ -695,10 +715,10 @@ fn steps_come_from_the_library_by_mouse() {
     let number =
         ElementHandle::find_by_accessible_label(&ui, "Number").next().expect("the library lists the Number step");
     number.mock_single_click(PointerEventButton::Left);
-    assert_eq!(ui.get_steps().row_count(), 2);
-    assert_eq!(ui.get_steps().row_data(1).unwrap().kind, "number");
-    assert_eq!(ui.get_selected_step(), 1);
-    let keys: Vec<String> = ui.get_fields().iter().map(|f| f.key.to_string()).collect();
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_count(), 2);
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_data(1).unwrap().kind, "number");
+    assert_eq!(ui.global::<CurrentRecipe>().get_selected(), 1);
+    let keys: Vec<String> = fields(&ui).iter().map(|f| f.key.to_string()).collect();
     assert!(keys.contains(&"digits".to_owned()) && keys.contains(&"position".to_owned()), "{keys:?}");
 }
 
@@ -710,10 +730,10 @@ fn steps_reorder_by_dragging() {
     ui.window().set_size(slint::LogicalSize::new(1200.0, 900.0));
     ui.show().unwrap();
     for k in ["template", "replace", "case"] {
-        ui.invoke_add_step(k.into());
+        ui.global::<Library>().invoke_add_step(k.into());
     }
-    ui.invoke_select_step(-1);
-    let kinds = || ui.get_steps().iter().map(|s| s.kind.to_string()).collect::<Vec<_>>();
+    ui.global::<CurrentRecipe>().invoke_select_step(-1);
+    let kinds = || ui.global::<CurrentRecipe>().get_steps().iter().map(|s| s.kind.to_string()).collect::<Vec<_>>();
     let cards = || ElementHandle::find_by_element_type_name(&ui, "StepCardView").collect::<Vec<_>>();
     assert_eq!(cards().len(), 3);
 
@@ -726,120 +746,122 @@ fn steps_reorder_by_dragging() {
     cards()[0].mock_drag(target, PointerEventButton::Left);
     assert_eq!(kinds(), ["replace", "case", "template"]);
     assert_eq!(cards().len(), 3, "the floating copy is gone after the drop");
-    assert_eq!(ui.get_selected_step(), -1, "a drag doesn't select");
+    assert_eq!(ui.global::<CurrentRecipe>().get_selected(), -1, "a drag doesn't select");
 
     // A plain click still selects.
     cards()[1].mock_single_click(PointerEventButton::Left);
-    assert_eq!(ui.get_selected_step(), 1);
+    assert_eq!(ui.global::<CurrentRecipe>().get_selected(), 1);
 }
 
 #[test]
 fn editing_steps_through_the_ui() {
     let (_dir, ui, _app) = setup();
-    assert_eq!(ui.get_steps().row_count(), 0);
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_count(), 0);
     assert!(!ui.get_can_rename());
 
-    ui.invoke_quick_action("clean".into());
-    assert_eq!(ui.get_steps().row_count(), 2);
-    assert!(ui.get_dirty());
-    assert_eq!(ui.get_selected_step(), 0);
-    assert!(ui.get_fields().row_count() > 0);
+    ui.global::<Library>().invoke_add_step("clean".into());
+    ui.global::<Library>().invoke_add_step("sanitize".into());
+    ui.global::<CurrentRecipe>().invoke_select_step(0);
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_count(), 2);
+    assert!(ui.global::<CurrentRecipe>().get_dirty());
+    assert_eq!(ui.global::<CurrentRecipe>().get_selected(), 0);
+    assert!(!fields(&ui).is_empty());
 
-    ui.invoke_add_step("replace".into());
-    assert_eq!(ui.get_steps().row_count(), 3);
-    assert_eq!(ui.get_selected_step(), 2);
-    ui.invoke_field_toggled("regex".into(), true);
-    ui.invoke_field_edited("find".into(), "(".into());
-    let find = ui.get_fields().iter().find(|f| f.key == "find").unwrap();
+    ui.global::<Library>().invoke_add_step("replace".into());
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_count(), 3);
+    assert_eq!(ui.global::<CurrentRecipe>().get_selected(), 2);
+    ui.global::<Fields>().invoke_toggled("regex".into(), true);
+    ui.global::<Fields>().invoke_edited("find".into(), "(".into());
+    let find = fields(&ui).into_iter().find(|f| f.key == "find").unwrap();
     assert_eq!(find.value, "(");
     assert!(!find.error.is_empty(), "invalid regex is reported on the field");
-    assert!(ui.get_issues().row_count() > 0, "and blocks the recipe");
+    assert!(ui.global::<CurrentRecipe>().get_issues().row_count() > 0, "and blocks the recipe");
 
-    ui.invoke_move_step(2, -1);
-    assert_eq!(ui.get_selected_step(), 1);
-    assert_eq!(ui.get_steps().row_data(1).unwrap().kind, "replace");
-    ui.invoke_delete_step(1);
-    assert_eq!(ui.get_steps().row_count(), 2);
-    assert_eq!(ui.get_issues().row_count(), 0);
-    ui.invoke_toggle_step(0, false);
-    assert!(!ui.get_steps().row_data(0).unwrap().enabled);
+    ui.global::<CurrentRecipe>().invoke_move_step(2, -1);
+    assert_eq!(ui.global::<CurrentRecipe>().get_selected(), 1);
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_data(1).unwrap().kind, "replace");
+    ui.global::<CurrentRecipe>().invoke_delete_step(1);
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_count(), 2);
+    assert_eq!(ui.global::<CurrentRecipe>().get_issues().row_count(), 0);
+    ui.global::<CurrentRecipe>().invoke_toggle_step(0, false);
+    assert!(!ui.global::<CurrentRecipe>().get_steps().row_data(0).unwrap().enabled);
 }
 
 #[test]
 fn starters_open_as_editable_copies() {
     let (dir, ui, _app) = setup();
-    assert!(ui.get_library_names().row_count() >= 7);
-    ui.invoke_library_selected(0);
-    assert!(!ui.get_readonly(), "a starter can be changed at once");
-    assert!(!ui.get_dirty());
-    assert_eq!(ui.get_library_current(), -1, "it is a copy, not the starter itself");
+    assert!(ui.global::<CurrentRecipe>().get_saved().row_count() >= 7);
+    ui.global::<CurrentRecipe>().invoke_open(0);
+    assert!(!ui.global::<CurrentRecipe>().get_dirty());
+    assert_eq!(ui.global::<CurrentRecipe>().get_saved_index(), -1, "it is a copy, not the starter itself");
 
-    ui.invoke_save_recipe_as();
+    ui.global::<CurrentRecipe>().invoke_save_as();
     assert!(!ui.get_prompt_title().is_empty());
     ui.set_prompt_value("My numbering".into());
     ui.invoke_prompt_done(true);
     assert!(ui.get_prompt_title().is_empty());
-    assert!(!ui.get_readonly());
-    assert!(!ui.get_dirty());
-    assert_eq!(ui.get_recipe_name(), "My numbering");
+    assert!(!ui.global::<CurrentRecipe>().get_dirty());
+    assert_eq!(ui.global::<CurrentRecipe>().get_name(), "My numbering");
     let saved = dir.path().join("config/recipes/my-numbering.toml");
     let text = std::fs::read_to_string(&saved).unwrap();
     assert!(text.contains("name = \"My numbering\""), "{text}");
     assert!(text.contains("# Puts a running number"), "starter comments survive: {text}");
     // The library now lists it and selects it.
-    assert_eq!(ui.get_library_names().row_data(ui.get_library_current() as usize).unwrap(), "My numbering");
+    assert_eq!(
+        ui.global::<CurrentRecipe>()
+            .get_saved()
+            .row_data(ui.global::<CurrentRecipe>().get_saved_index() as usize)
+            .unwrap(),
+        "My numbering"
+    );
 }
 
 #[test]
 fn presets_and_settings_persist() {
     let (dir, ui, _app) = setup();
-    ui.invoke_add_step("case".into());
-    ui.invoke_save_preset(0);
+    ui.global::<Library>().invoke_add_step("case".into());
+    ui.global::<CurrentRecipe>().invoke_save_preset(0);
     ui.set_prompt_value("Title it".into());
     ui.invoke_prompt_done(true);
-    assert_eq!(ui.get_preset_names().row_count(), 1);
-    ui.invoke_add_preset(0);
-    assert_eq!(ui.get_steps().row_count(), 2);
+    assert_eq!(ui.global::<Library>().get_presets().row_count(), 1);
+    ui.global::<Library>().invoke_add_preset(0);
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_count(), 2);
 
     ui.invoke_theme_changed(2);
-    ui.invoke_policy_changed(2);
+    ui.global::<Fields>().invoke_chosen("run.policy".into(), 2);
     let dirs = Dirs { config: dir.path().join("config"), data: dir.path().join("data") };
     let s = persist::load_settings(&dirs);
-    assert_eq!((s.theme, s.policy), (2, 2));
+    assert_eq!((s.value.0.theme, s.value.1.policy), (2, 2));
 }
 
 #[test]
 fn unsaved_edits_need_confirmation() {
     let (_dir, ui, _app) = setup();
-    ui.invoke_add_step("case".into());
-    assert!(ui.get_dirty());
-    ui.invoke_library_selected(0);
+    ui.global::<Library>().invoke_add_step("case".into());
+    assert!(ui.global::<CurrentRecipe>().get_dirty());
+    ui.global::<CurrentRecipe>().invoke_open(0);
     assert!(!ui.get_confirm_text().is_empty(), "asks before discarding");
     ui.invoke_confirm_done(false);
     assert!(ui.get_confirm_text().is_empty());
-    assert_eq!(ui.get_steps().row_count(), 1, "edits kept");
-    ui.invoke_library_selected(0);
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_count(), 1, "edits kept");
+    ui.global::<CurrentRecipe>().invoke_open(0);
     ui.invoke_confirm_done(true);
-    assert!(!ui.get_dirty());
-    assert!(ui.get_steps().row_count() >= 1 && ui.get_recipe_name() != "Untitled recipe", "starter loaded");
+    assert!(!ui.global::<CurrentRecipe>().get_dirty());
+    assert!(
+        ui.global::<CurrentRecipe>().get_steps().row_count() >= 1
+            && ui.global::<CurrentRecipe>().get_name() != "Untitled recipe",
+        "starter loaded"
+    );
 }
 
 #[test]
 fn options_change_the_recipe() {
     let (_dir, ui, _app) = setup();
-    assert!(ui.get_options().row_count() >= 7);
-    ui.invoke_option_edited("counter.start".into(), "5".into());
-    assert!(ui.get_dirty());
-    let start = ui.get_options().iter().find(|f| f.key == "counter.start").unwrap();
-    assert_eq!(start.value, "5");
-}
-
-#[test]
-fn inputs_follow_renames() {
-    let moves = vec![(PathBuf::from("/a/x"), PathBuf::from("/a/y")), (PathBuf::from("/a"), PathBuf::from("/b"))];
-    assert_eq!(follow(Path::new("/a/x"), &moves), PathBuf::from("/b/y"));
-    assert_eq!(follow(Path::new("/a/z"), &moves), PathBuf::from("/b/z"));
-    assert_eq!(follow(Path::new("/c"), &moves), PathBuf::from("/c"));
+    ui.global::<Fields>().invoke_edited("counter.start".into(), "5".into());
+    assert!(ui.global::<CurrentRecipe>().get_dirty());
+    let order = ui.global::<OptionsForm>().get_sections().iter().find(|s| s.id == "order").unwrap();
+    let start = order.sentence.iter().find(|p| p.field.key == "counter.start").unwrap();
+    assert_eq!(start.field.value, "5");
 }
 
 /// Speed baseline for a large batch. Run in release mode:
@@ -860,17 +882,17 @@ fn speed_baseline() {
     }
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root.clone()];
-        st.inputs.recursive = true;
+        st.replace_paths(std::slice::from_ref(&root));
+        st.set_recursive(true);
         st.recipe = recipe::parse(
             "schema = 1\nname = \"t\"\n[[step]]\ntype = \"case\"\nmode = \"title\"\n[[step]]\ntype = \"number\"\n",
         )
         .unwrap()
         .recipe;
-        st.rescan = true;
+        st.touch(true);
     }
     let (tx, rx) = std::sync::mpsc::channel();
-    let w = Worker::spawn(move |p| {
+    let w = Worker::spawn(Caches::new(), move |p| {
         let _ = tx.send(p);
     });
     let round = |label: &str| {
@@ -882,7 +904,7 @@ fn speed_baseline() {
         let p = rx.recv_timeout(Duration::from_secs(120)).expect("preview");
         let t_worker = t.elapsed();
         let t = Instant::now();
-        PREVIEW_SINK.with(|s| (s.borrow().as_ref().expect("sink"))(p));
+        app.ctx.on_preview(p);
         let t_ui = t.elapsed();
         eprintln!("{label}: job {t_job:?}, worker {t_worker:?}, UI thread {t_ui:?}");
     };
@@ -902,7 +924,7 @@ fn speed_baseline() {
     eprintln!("memory: {before} MB before, {} MB with {n} files loaded", rss());
     round("warm, Rename mode");
     let t = Instant::now();
-    ui.invoke_filter_changed(1);
+    ui.global::<Files>().invoke_filter_changed(1);
     eprintln!("filter change: {:?}", t.elapsed());
     let t = Instant::now();
     app.ctx.set_mode(1);
@@ -911,23 +933,51 @@ fn speed_baseline() {
     let t = Instant::now();
     app.ctx.refresh_recipe();
     eprintln!("refresh_recipe: {:?}", t.elapsed());
-    eprintln!("rows: {}", ui.get_rows().row_count());
+    eprintln!("rows: {}", ui.global::<Files>().get_rows().row_count());
+}
+
+/// Every step type and setting of the engine can be edited and has its texts.
+#[test]
+fn every_step_type_and_setting_has_a_label_and_a_field() {
+    let (_dir, ui, _app) = setup();
+    let s = ui.global::<Strings>();
+    let labelled = |key: &str, value: &str| {
+        let label = s.invoke_choice_label_for(key.into(), value.into());
+        assert!(label != value || value.parse::<u8>().is_ok(), "{key}: no label for \"{value}\"");
+    };
+    let mut r = Recipe::new("x");
+    for (i, t) in edict_engine::steps::STEP_TYPES.iter().enumerate() {
+        let name = t.name;
+        assert_ne!(s.invoke_step_title(name.into()), s.invoke_step_title("?".into()), "{name} has no title");
+        assert_ne!(s.invoke_step_hint(name.into()), "", "{name} has no description");
+        assert_ne!(s.invoke_step_example(name.into()), "", "{name} has no example");
+        assert_ne!(s.invoke_sentence(name.into()), "", "{name} has no sentence");
+        r.steps.push(t.new_step());
+        let shown = recipe_edit::fields(&r, i);
+        for key in t.fields.iter().map(|f| f.key).chain(["when"]) {
+            assert!(shown.iter().any(|f| f.key == key), "{name}.{key} can't be edited");
+        }
+        for f in shown {
+            assert_ne!(s.invoke_field_label(f.key.into()), f.key, "{name}.{} has no label", f.key);
+            f.choices.iter().for_each(|c| labelled(f.key, c));
+        }
+    }
+    let formats = ui.global::<TokenSearch>().get_date_formats();
+    assert!(formats.row_count() > 0);
+    formats.iter().for_each(|f| labelled("format", &f));
 }
 
 /// Every step in the library has a sentence that names only fields the step
 /// really has (otherwise the editor falls back to the stacked form).
 #[test]
 fn every_step_type_reads_as_a_sentence() {
-    let (_dir, ui, _app) = setup();
+    let (_dir, ui, app) = setup();
     for (_, kind) in recipe_edit::LIBRARY {
-        ui.invoke_new_recipe();
-        ui.invoke_add_step((*kind).into());
+        ui.global::<CurrentRecipe>().invoke_new();
+        ui.global::<Library>().invoke_add_step((*kind).into());
         let form = ui.global::<StepForm>();
         assert!(form.get_sentence().row_count() > 0, "{kind} has no usable sentence");
-        let shown = form.get_sentence().iter().filter(|p| p.is_field).count()
-            + form.get_blocks().row_count()
-            + form.get_more().row_count();
-        assert_eq!(shown, ui.get_fields().row_count(), "{kind}: every visible field is offered exactly once");
+        assert_eq!(fields(&ui).len(), visible_fields(&app), "{kind}: every visible field is offered exactly once");
     }
 }
 
@@ -939,7 +989,7 @@ fn sentence_controls_edit_the_step() {
     let (_dir, ui, app) = setup();
     ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
     ui.show().unwrap();
-    ui.invoke_add_step("number".into());
+    ui.global::<Library>().invoke_add_step("number".into());
 
     let field = |ui: &AppWindow, label: &str, ty: &str| {
         ElementHandle::find_by_accessible_label(ui, label)
@@ -956,7 +1006,7 @@ fn sentence_controls_edit_the_step() {
 
     // "Start at" holds 1; typing two more digits must both land in it (the
     // field keeps the focus while the recipe updates after each key).
-    let start = field(&ui, "Start at", "TextField");
+    let start = field(&ui, "Start at", "ValueField");
     press_release(&ui, center(&start));
     for ch in "25".chars() {
         key(&ui, &ch.to_string());
@@ -965,11 +1015,11 @@ fn sentence_controls_edit_the_step() {
     assert!(text.contains("start = 125"), "every key reaches the field: {text}");
 
     // Undo reaches the field that was typed in: it shows the old value again.
-    assert_eq!(field(&ui, "Start at", "TextField").accessible_value().as_deref(), Some("125"));
+    assert_eq!(field(&ui, "Start at", "ValueField").accessible_value().as_deref(), Some("125"));
     ui.invoke_undo_edit();
     // The field catches up when the UI next processes its changes.
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(20));
-    assert_eq!(field(&ui, "Start at", "TextField").accessible_value().as_deref(), Some("1"));
+    assert_eq!(field(&ui, "Start at", "ValueField").accessible_value().as_deref(), Some("1"));
     ui.invoke_redo_edit();
 
     // The rest is one click away.
@@ -987,7 +1037,7 @@ fn goal_cards_leave_room_for_the_recent_folders() {
     let (_dir, ui, _app) = setup();
     ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
     let folders: Vec<SharedString> = (1..=5).map(|n| format!("/pictures/{n}").into()).collect();
-    ui.set_recent(ModelRc::new(VecModel::from(folders)));
+    ui.global::<Files>().set_recent(ModelRc::new(VecModel::from(folders)));
     ui.show().unwrap();
 
     let find = |label: &str| ElementHandle::find_by_accessible_label(&ui, label).next();
@@ -1014,9 +1064,8 @@ fn goals_load_editable_starters_and_follow_the_files() {
 
     let card = ElementHandle::find_by_accessible_label(&ui, "Number files").next().expect("goal card");
     card.mock_single_click(slint::platform::PointerEventButton::Left);
-    assert_eq!(ui.get_steps().row_data(0).unwrap().kind, "number");
-    assert!(!ui.get_readonly(), "a picked goal can be edited at once");
-    assert!(ui.get_dirty());
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_data(0).unwrap().kind, "number");
+    assert!(ui.global::<CurrentRecipe>().get_dirty());
 
     // Pictures and no steps: the photo starters are offered.
     let root = dir.path().join("in");
@@ -1024,12 +1073,11 @@ fn goals_load_editable_starters_and_follow_the_files() {
     for n in ["a.jpg", "b.JPG", "c.png", "d.cr3", "notes.txt"] {
         std::fs::write(root.join(n), b"x").unwrap();
     }
-    app.ctx.st.borrow_mut().dirty = false;
-    ui.invoke_new_recipe();
+    app.ctx.perform(Pending::New);
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
+        st.replace_paths(&[root]);
+        st.touch(true);
     }
     preview_now(&app);
     let ids: Vec<String> = goals.get_fitting().iter().map(|g| g.id.to_string()).collect();
@@ -1038,7 +1086,7 @@ fn goals_load_editable_starters_and_follow_the_files() {
 
     // Picking one fills the recipe; the offer goes away.
     goals.invoke_picked("date-prefix".into());
-    assert_eq!(ui.get_steps().row_data(0).unwrap().kind, "date");
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_data(0).unwrap().kind, "date");
     assert_eq!(goals.get_fitting().row_count(), 0);
 }
 
@@ -1047,25 +1095,27 @@ fn goals_load_editable_starters_and_follow_the_files() {
 #[test]
 fn edits_can_be_undone_and_redone() {
     let (_dir, ui, app) = setup();
-    let kinds = |ui: &AppWindow| ui.get_steps().iter().map(|s| s.kind.to_string()).collect::<Vec<_>>();
+    let kinds = |ui: &AppWindow| {
+        ui.global::<CurrentRecipe>().get_steps().iter().map(|s| s.kind.to_string()).collect::<Vec<_>>()
+    };
     let pause = || std::thread::sleep(Duration::from_millis(750));
-    ui.invoke_add_step("case".into());
+    ui.global::<Library>().invoke_add_step("case".into());
     pause();
-    ui.invoke_add_step("number".into());
+    ui.global::<Library>().invoke_add_step("number".into());
     pause();
     // Three quick edits of one field are a single step.
     for v in ["2", "25", "250"] {
-        ui.invoke_field_edited("start".into(), v.into());
+        ui.global::<Fields>().invoke_edited("start".into(), v.into());
     }
     pause();
-    ui.invoke_policy_changed(2);
+    ui.global::<Fields>().invoke_chosen("run.policy".into(), 2);
     assert_eq!(kinds(&ui), ["case", "number"]);
     assert!(app.ctx.st.borrow().history.can_undo());
 
     ui.invoke_undo_edit();
-    assert_eq!(ui.get_policy(), 0, "the setting is back");
+    assert_eq!(app.ctx.st.borrow().checks.policy, 0, "the setting is back");
     ui.invoke_undo_edit();
-    let start = |ui: &AppWindow| ui.get_fields().iter().find(|f| f.key == "start").map(|f| f.value.to_string());
+    let start = |ui: &AppWindow| fields(ui).into_iter().find(|f| f.key == "start").map(|f| f.value.to_string());
     assert_eq!(start(&ui).as_deref(), Some("1"), "the typed number is gone in one step");
     ui.invoke_undo_edit();
     assert_eq!(kinds(&ui), ["case"]);
@@ -1078,7 +1128,7 @@ fn edits_can_be_undone_and_redone() {
     assert_eq!(kinds(&ui), ["case", "number"]);
     assert_eq!(start(&ui).as_deref(), Some("250"));
     ui.invoke_redo_edit();
-    assert_eq!(ui.get_policy(), 2);
+    assert_eq!(app.ctx.st.borrow().checks.policy, 2);
 }
 
 /// Problems are grouped by cause in the panel; a fix clears its group at
@@ -1095,12 +1145,12 @@ fn problems_offer_fixes_that_work_and_undo() {
     }
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
+        st.replace_paths(&[root]);
+        st.touch(true);
     }
     // Every file gets the same new name.
-    ui.invoke_add_step("set".into());
-    ui.invoke_field_edited("text".into(), "same".into());
+    ui.global::<Library>().invoke_add_step("set".into());
+    ui.global::<Fields>().invoke_edited("text".into(), "same".into());
     preview_now(&app);
     let problems = ui.global::<Problems>();
     let groups = || problems.get_groups().iter().collect::<Vec<_>>();
@@ -1121,7 +1171,7 @@ fn problems_offer_fixes_that_work_and_undo() {
     {
         let job = app.ctx.trial_job(&crate::fixes::Fix::Suffix, 1).expect("a trial job");
         let (tx, rx) = std::sync::mpsc::channel();
-        let w = Worker::spawn(move |p| {
+        let w = Worker::spawn(app.ctx.caches.clone(), move |p| {
             let _ = tx.send(p);
         });
         w.submit(job);
@@ -1135,35 +1185,35 @@ fn problems_offer_fixes_that_work_and_undo() {
             .next()
             .expect("the fix is a button in the panel");
     button.mock_single_click(slint::platform::PointerEventButton::Left);
-    assert_eq!(ui.get_policy(), 2);
+    assert_eq!(app.ctx.st.borrow().checks.policy, 2);
     preview_now(&app);
     assert!(groups().is_empty(), "the clash is solved");
     assert!(ui.get_can_rename());
     assert!(ui.get_toast_edit(), "the toast offers Undo for the fix");
 
     ui.invoke_undo_edit();
-    assert_eq!(ui.get_policy(), 0);
+    assert_eq!(app.ctx.st.borrow().checks.policy, 0);
     preview_now(&app);
     assert_eq!(groups().len(), 1, "the problem is back");
 
     // "Show these files" narrows the list to the group; "Show all" undoes it.
     std::fs::write(dir.path().join("in/other.md"), b"x").unwrap();
-    app.ctx.st.borrow_mut().rescan = true;
-    ui.global::<crate::Conditions>().invoke_add("when".into());
-    ui.global::<crate::Conditions>().invoke_set_value("when".into(), 0, "txt".into());
+    app.ctx.st.borrow_mut().touch(true);
+    ui.global::<Conditions>().invoke_add("when".into());
+    ui.global::<Conditions>().invoke_set_value("when".into(), 0, "txt".into());
     preview_now(&app);
-    assert_eq!(ui.get_rows().row_count(), 4);
+    assert_eq!(ui.global::<Files>().get_rows().row_count(), 4);
     problems.invoke_show(0);
-    assert_eq!(ui.get_rows().row_count(), 3);
+    assert_eq!(ui.global::<Files>().get_rows().row_count(), 3);
     assert_eq!(problems.get_showing(), "New name is already taken");
     problems.invoke_show_all();
-    assert_eq!(ui.get_rows().row_count(), 4);
+    assert_eq!(ui.global::<Files>().get_rows().row_count(), 4);
 
     // A value that tells the files apart goes into every name.
     problems.invoke_fix(0, 1);
     preview_now(&app);
     assert!(groups().is_empty(), "the original names tell them apart");
-    assert_eq!(ui.get_rows().row_data(0).unwrap().target, "same a.txt");
+    assert_eq!(ui.global::<Files>().get_rows().row_data(0).unwrap().target, "same a.txt");
     ui.invoke_undo_edit();
     preview_now(&app);
 
@@ -1171,7 +1221,7 @@ fn problems_offer_fixes_that_work_and_undo() {
     problems.invoke_fix(0, 2);
     preview_now(&app);
     assert!(groups().is_empty());
-    assert_eq!(app.ctx.st.borrow().excluded.len(), 3);
+    assert_eq!(app.ctx.st.borrow().workspace().excluded.len(), 3);
 }
 
 /// A new name can be typed by hand: it wins over the recipe, is checked like
@@ -1186,14 +1236,15 @@ fn names_can_be_typed_by_hand() {
     }
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
+        st.replace_paths(&[root]);
+        st.touch(true);
     }
-    ui.invoke_add_step("case".into());
-    ui.invoke_field_chosen("mode".into(), 3); // UPPER
+    ui.global::<Library>().invoke_add_step("case".into());
+    ui.global::<Fields>().invoke_chosen("mode".into(), 3); // UPPER
     preview_now(&app);
-    let rows =
-        |ui: &AppWindow| ui.get_rows().iter().map(|r| (r.target.to_string(), r.manual, r.status)).collect::<Vec<_>>();
+    let rows = |ui: &AppWindow| {
+        ui.global::<Files>().get_rows().iter().map(|r| (r.target.to_string(), r.manual, r.status)).collect::<Vec<_>>()
+    };
     assert_eq!(rows(&ui)[0].0, "A.txt");
 
     let names = ui.global::<Names>();
@@ -1203,7 +1254,7 @@ fn names_can_be_typed_by_hand() {
     assert_eq!(rows(&ui)[1], ("B.txt".to_owned(), false, 1), "other files follow the recipe");
 
     // It stays when the recipe changes, and is still checked.
-    ui.invoke_field_chosen("mode".into(), 2);
+    ui.global::<Fields>().invoke_chosen("mode".into(), 2);
     preview_now(&app);
     assert_eq!(rows(&ui)[0].0, "special one.txt");
     names.invoke_typed(0, "b.txt".into());
@@ -1235,11 +1286,11 @@ fn double_click_inspects_and_f2_edits_a_name_in_place() {
     }
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
+        st.replace_paths(&[root]);
+        st.touch(true);
     }
-    ui.invoke_add_step("case".into());
-    ui.invoke_field_chosen("mode".into(), 3);
+    ui.global::<Library>().invoke_add_step("case".into());
+    ui.global::<Fields>().invoke_chosen("mode".into(), 3);
     preview_now(&app);
 
     // Double-click the second file: Inspect opens with it.
@@ -1249,13 +1300,13 @@ fn double_click_inspects_and_f2_edits_a_name_in_place() {
     press_release(&ui, center(&name));
     assert_eq!(ui.get_mode(), 1);
     assert_eq!(app.ctx.st.borrow().wb.focus.as_ref().and_then(|p| p.file_name()).unwrap(), "b.txt");
-    assert!(app.ctx.st.borrow().manual.is_empty());
+    assert!(app.ctx.st.borrow().typed_names().is_empty());
 
     // Back in the list, F2 opens the field for the selected row.
     app.ctx.set_mode(0);
     let label = "New name, typed by hand";
     assert!(ElementHandle::find_by_accessible_label(&ui, label).next().is_none());
-    ui.invoke_row_pressed(0, false, false);
+    ui.global::<Selection>().invoke_press(0, false, false);
     ui.global::<Names>().invoke_edit_selected();
     assert_eq!(ui.global::<Names>().get_editing(), 0);
     assert!(ElementHandle::find_by_accessible_label(&ui, label).next().is_some(), "the field opens in the row");
@@ -1264,7 +1315,7 @@ fn double_click_inspects_and_f2_edits_a_name_in_place() {
         key(&ui, &ch.to_string());
     }
     key(&ui, &SharedString::from(slint::platform::Key::Return));
-    assert_eq!(app.ctx.st.borrow().manual.values().next().map(String::as_str), Some("new.txt"));
+    assert_eq!(app.ctx.st.borrow().typed_names().values().next().map(String::as_str), Some("new.txt"));
     assert!(ElementHandle::find_by_accessible_label(&ui, label).next().is_none(), "Enter closes the field");
 
     // The pencil on a row does the same.
@@ -1283,21 +1334,52 @@ fn step_actions_open_from_the_card_and_clone_steps() {
     let (_dir, ui, _app) = setup();
     ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
     ui.show().unwrap();
-    ui.invoke_library_selected(0);
-    let before = ui.get_steps().row_count();
+    ui.global::<CurrentRecipe>().invoke_open(0);
+    let before = ui.global::<CurrentRecipe>().get_steps().row_count();
     assert!(before >= 1);
     let actions = ElementHandle::find_by_accessible_label(&ui, "Step actions").next().expect("the … button");
     press_release(&ui, center(&actions));
     let duplicate =
         ElementHandle::find_by_accessible_label(&ui, "Duplicate   Ctrl+D").next().expect("the menu is open");
     duplicate.mock_single_click(slint::platform::PointerEventButton::Left);
-    assert_eq!(ui.get_steps().row_count(), before + 1);
-    let kinds: Vec<String> = ui.get_steps().iter().map(|s| s.kind.to_string()).collect();
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_count(), before + 1);
+    let kinds: Vec<String> = ui.global::<CurrentRecipe>().get_steps().iter().map(|s| s.kind.to_string()).collect();
     assert_eq!(kinds[0], kinds[1], "the clone sits next to its original");
 
-    ui.invoke_select_step(0);
-    ui.invoke_duplicate_step(ui.get_selected_step());
-    assert_eq!(ui.get_steps().row_count(), before + 2);
+    ui.global::<CurrentRecipe>().invoke_select_step(0);
+    ui.global::<CurrentRecipe>().invoke_duplicate_step(ui.global::<CurrentRecipe>().get_selected());
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_count(), before + 2);
+}
+
+#[test]
+fn a_step_is_inspected_from_its_menu() {
+    use i_slint_backend_testing::ElementHandle;
+    let (_dir, ui, _app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    ui.show().unwrap();
+    ui.global::<Library>().invoke_add_step("case".into());
+    ui.global::<CurrentRecipe>().invoke_select_step(-1);
+    let click = |label: &str| {
+        let found = ElementHandle::find_by_accessible_label(&ui, label).next();
+        found.unwrap_or_else(|| panic!("no {label}")).mock_single_click(slint::platform::PointerEventButton::Left);
+    };
+    click("Step actions");
+    click("Inspect this step");
+    assert_eq!((ui.get_mode(), ui.global::<CurrentRecipe>().get_selected()), (1, 0));
+}
+
+#[test]
+fn the_step_editor_names_the_folder_a_step_moves_the_file_to() {
+    use i_slint_backend_testing::ElementHandle;
+    let (dir, ui, app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 1000.0));
+    ui.show().unwrap();
+    listed(dir.path(), &app, &["a.txt"]);
+    ui.global::<Library>().invoke_add_step("folders".into());
+    preview_now(&app);
+    let folder = ui.global::<StepForm>().get_result_folder();
+    assert!(!folder.is_empty());
+    assert!(ElementHandle::find_by_accessible_label(&ui, &format!("📁 {folder}")).next().is_some());
 }
 
 /// The switch on a step card turns the step off and on by mouse, and
@@ -1308,8 +1390,8 @@ fn step_switches_work_by_mouse_and_follow_the_recipe() {
     let (_dir, ui, _app) = setup();
     ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
     ui.show().unwrap();
-    ui.invoke_library_selected(0);
-    let enabled = |ui: &AppWindow| ui.get_steps().row_data(0).unwrap().enabled;
+    ui.global::<CurrentRecipe>().invoke_open(0);
+    let enabled = |ui: &AppWindow| ui.global::<CurrentRecipe>().get_steps().row_data(0).unwrap().enabled;
     let switch = |ui: &AppWindow| {
         ElementHandle::find_by_element_type_name(ui, "Toggle")
             .find(|t| t.absolute_position().x > 900.0 && t.absolute_position().y > 150.0)
@@ -1323,7 +1405,7 @@ fn step_switches_work_by_mouse_and_follow_the_recipe() {
     press_release(&ui, center(&switch(&ui)));
     assert!(enabled(&ui), "and one more turns it on");
     // Changed from elsewhere: the switch shows it.
-    ui.invoke_toggle_step(0, false);
+    ui.global::<CurrentRecipe>().invoke_toggle_step(0, false);
     assert_eq!(shown(&ui), Some(false), "the switch follows the recipe");
     ui.invoke_undo_edit();
     assert!(enabled(&ui));
@@ -1343,12 +1425,12 @@ fn file_details_list_values_and_add_them_to_the_name() {
     std::fs::write(root.join("a.txt"), b"hello").unwrap();
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
+        st.replace_paths(&[root]);
+        st.touch(true);
     }
     preview_now(&app);
-    ui.invoke_row_pressed(0, false, false);
-    let details = ui.global::<crate::Details>();
+    ui.global::<Selection>().invoke_press(0, false, false);
+    let details = ui.global::<Details>();
     assert_eq!(details.get_file(), "a.txt");
     let values: Vec<(String, String)> =
         details.get_values().iter().map(|v| (v.name.to_string(), v.value.to_string())).collect();
@@ -1361,7 +1443,7 @@ fn file_details_list_values_and_add_them_to_the_name() {
     {
         let now = app.ctx.model.latest().unwrap();
         let paths: Vec<PathBuf> = now.plan.rows.iter().map(|r| r.source.clone()).collect();
-        let stop = std::sync::atomic::AtomicBool::new(false);
+        let stop = AtomicBool::new(false);
         let (have, total) = counts::count(&paths, &*app.ctx.worker.meta, &stop).unwrap();
         assert_eq!((have.len(), total), (0, 1), "a text file has no such values");
         stop.store(true, Ordering::Relaxed);
@@ -1378,13 +1460,13 @@ fn file_details_list_values_and_add_them_to_the_name() {
     let text = recipe::save("", &app.ctx.st.borrow().recipe).unwrap();
     assert!(text.contains("type = \"insert\"") && text.contains("text = \" {parent}\""), "{text}");
     preview_now(&app);
-    assert_eq!(ui.get_rows().row_data(0).unwrap().target, "a Trip.txt");
+    assert_eq!(ui.global::<Files>().get_rows().row_data(0).unwrap().target, "a Trip.txt");
 
     // A template is selected: the value goes into it; dates get a format.
     details.invoke_use("modified".into());
     let text = recipe::save("", &app.ctx.st.borrow().recipe).unwrap();
     assert!(text.contains("text = \" {parent}{modified:%Y-%m-%d}\""), "{text}");
-    assert_eq!(ui.get_steps().row_count(), 1);
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_count(), 1);
 }
 
 /// A session that was saved with a built-in starter open restores as an
@@ -1397,16 +1479,15 @@ fn a_restored_starter_session_is_editable() {
     let starter = library::starters().into_iter().find(|e| e.id == "starter:anime").unwrap();
     let ws = Workspace {
         recipe_text: starter.text.clone(),
-        recipe_source: Some(starter.id.clone()),
+        recipe_source: Some(persist::EncodedPath(starter.id.clone().into())),
         ..Workspace::default()
     };
-    persist::save_workspace(&dirs, &ws).unwrap();
+    edict_engine::files::write_atomic(&dirs.workspace(), &persist::workspace_text(&ws).unwrap()).unwrap();
     let ui = AppWindow::new().unwrap();
     let _app = install(&ui, Vec::new(), Some(dirs)).unwrap();
-    assert!(ui.get_steps().row_count() >= 2, "the session's recipe is back");
-    assert!(!ui.get_readonly());
-    ui.invoke_toggle_step(0, false);
-    assert!(!ui.get_steps().row_data(0).unwrap().enabled);
+    assert!(ui.global::<CurrentRecipe>().get_steps().row_count() >= 2, "the session's recipe is back");
+    ui.global::<CurrentRecipe>().invoke_toggle_step(0, false);
+    assert!(!ui.global::<CurrentRecipe>().get_steps().row_data(0).unwrap().enabled);
 }
 
 /// Conditions are built from rows, for a step and for the recipe's filter;
@@ -1421,14 +1502,14 @@ fn conditions_are_built_from_rows() {
     }
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
+        st.replace_paths(&[root]);
+        st.touch(true);
     }
-    ui.invoke_add_step("case".into());
-    ui.invoke_field_chosen("mode".into(), 3);
+    ui.global::<Library>().invoke_add_step("case".into());
+    ui.global::<Fields>().invoke_chosen("mode".into(), 3);
     preview_now(&app);
-    ui.invoke_row_pressed(2, false, false);
-    let conditions = ui.global::<crate::Conditions>();
+    ui.global::<Selection>().invoke_press(2, false, false);
+    let conditions = ui.global::<Conditions>();
     let when = |app: &App| app.ctx.st.borrow().recipe.steps[0].when().unwrap_or_default().to_owned();
     let field =
         |ui: &AppWindow| ui.global::<StepForm>().get_more().iter().find(|f| f.key == "when").expect("when field");
@@ -1443,10 +1524,10 @@ fn conditions_are_built_from_rows() {
     assert!(f.cond_simple);
     let row = f.cond.row_data(0).unwrap();
     assert_eq!((row.token.as_str(), row.op.as_str(), row.value.as_str()), ("ext", "one_of", "jpg, png"));
-    assert_eq!(ui.global::<crate::Conditions>().get_tokens().row_data(row.token_index as usize).unwrap(), "ext");
+    assert_eq!(ui.global::<Conditions>().get_tokens().row_data(row.token_index as usize).unwrap(), "ext");
     preview_now(&app);
     assert_eq!(conditions.get_step_note(), "Applies to 2 of 3 files.");
-    assert_eq!(ui.get_rows().row_data(2).unwrap().status, 0, "the text file is left alone");
+    assert_eq!(ui.global::<Files>().get_rows().row_data(2).unwrap().status, 0, "the text file is left alone");
 
     // A second row, joined with "any"; a number value is written bare.
     conditions.invoke_add("when".into());
@@ -1459,61 +1540,60 @@ fn conditions_are_built_from_rows() {
     assert_eq!(when(&app), "size > 1000");
 
     // Text the builder can't show stays text, and still works.
-    ui.invoke_field_edited("when".into(), "not (ext in ['txt'])".into());
+    ui.global::<Fields>().invoke_edited("when".into(), "not (ext in ['txt'])".into());
     assert!(!field(&ui).cond_simple);
     assert!(field(&ui).error.is_empty());
 
     // Pieces a "take apart the name" step produces can be tested too.
-    let offered = |ui: &AppWindow| {
-        ui.global::<crate::Conditions>().get_tokens().iter().map(|t| t.to_string()).collect::<Vec<_>>()
-    };
+    let offered =
+        |ui: &AppWindow| ui.global::<Conditions>().get_tokens().iter().map(|t| t.to_string()).collect::<Vec<_>>();
     assert!(!offered(&ui).contains(&"part.season".to_owned()));
-    ui.invoke_add_step("extract".into());
+    ui.global::<Library>().invoke_add_step("extract".into());
     assert_eq!(offered(&ui)[..2], ["part.season", "part.episode"]);
-    ui.invoke_delete_step(1);
-    ui.invoke_select_step(0);
+    ui.global::<CurrentRecipe>().invoke_delete_step(1);
+    ui.global::<CurrentRecipe>().invoke_select_step(0);
 
     // The recipe's filter uses the same editor.
     conditions.invoke_add("filter.when".into());
     conditions.invoke_set_value("filter.when".into(), 0, "jpg".into());
     assert_eq!(app.ctx.st.borrow().recipe.filter.when.as_deref(), Some("ext == 'jpg'"));
     preview_now(&app);
-    assert_eq!(ui.get_rows().row_count(), 2);
+    assert_eq!(ui.global::<Files>().get_rows().row_count(), 2);
     assert_eq!(conditions.get_filter_note(), "Applies to 2 of 3 files.");
 }
 
-/// In German, every step still reads as a sentence whose slots are real
+/// In every language each step reads as a sentence whose slots are real
 /// fields, and switching the language in Settings changes the texts at once.
 #[test]
-fn german_sentences_fit_their_fields_and_the_language_switches_live() {
-    let (dir, ui, _app) = setup();
+fn sentences_fit_their_fields_in_every_language_and_the_language_switches_live() {
+    let (dir, ui, app) = setup();
     let strings = ui.global::<Strings>();
     assert_eq!(strings.invoke_step_title("number".into()), "Number");
+    for (i, (code, _)) in language::LANGUAGES.iter().enumerate() {
+        ui.invoke_language_changed(i as i32 + 1);
+        for (_, kind) in recipe_edit::LIBRARY {
+            ui.global::<CurrentRecipe>().invoke_new();
+            ui.invoke_confirm_done(true);
+            ui.global::<Library>().invoke_add_step((*kind).into());
+            let form = ui.global::<StepForm>();
+            assert!(form.get_sentence().row_count() > 0, "{code}, {kind}: the sentence names a field the step lacks");
+            assert_eq!(fields(&ui).len(), visible_fields(&app), "{code}, {kind}");
+        }
+        // The recipe settings' sentences fit their fields too.
+        let sections = ui.global::<OptionsForm>().get_sections();
+        for (i, id) in ["files", "order", "result"].iter().enumerate() {
+            let s = sections.row_data(i).unwrap();
+            assert_eq!(s.id, *id);
+            assert!(s.sentence.iter().any(|p| p.is_field), "{code}, {id}: the sentence lost its fields");
+        }
+    }
     ui.invoke_language_changed(2);
     assert_eq!(strings.invoke_step_title("number".into()), "Nummer");
-    for (_, kind) in recipe_edit::LIBRARY {
-        ui.invoke_new_recipe();
-        ui.invoke_confirm_done(true);
-        ui.invoke_add_step((*kind).into());
-        let form = ui.global::<StepForm>();
-        assert!(form.get_sentence().row_count() > 0, "{kind}: the German sentence names a field the step lacks");
-        let shown = form.get_sentence().iter().filter(|p| p.is_field).count()
-            + form.get_blocks().row_count()
-            + form.get_more().row_count();
-        assert_eq!(shown, ui.get_fields().row_count(), "{kind}");
-    }
-    // The recipe settings' sentences fit their fields in German too.
-    let sections = ui.global::<crate::OptionsForm>().get_sections();
-    for (i, id) in ["files", "order", "result"].iter().enumerate() {
-        let s = sections.row_data(i).unwrap();
-        assert_eq!(s.id, *id);
-        assert!(s.sentence.iter().any(|p| p.is_field), "{id}: the German sentence lost its fields");
-    }
     // Engine messages are shown in German.
-    ui.invoke_new_recipe();
+    ui.global::<CurrentRecipe>().invoke_new();
     ui.invoke_confirm_done(true);
-    ui.invoke_add_step("pad_numbers".into());
-    ui.invoke_field_edited("digits".into(), "0".into());
+    ui.global::<Library>().invoke_add_step("pad_numbers".into());
+    ui.global::<Fields>().invoke_edited("digits".into(), "0".into());
     let errors: Vec<String> = ui.global::<StepForm>().get_errors().iter().map(|e| e.to_string()).collect();
     assert!(errors.iter().any(|e| e.contains("1 bis 12 Stellen")), "{errors:?}");
     // The choice is remembered.
@@ -1522,6 +1602,24 @@ fn german_sentences_fit_their_fields_and_the_language_switches_live() {
     // Back to English, for the tests that share this thread's texts.
     ui.invoke_language_changed(1);
     assert_eq!(strings.invoke_step_title("number".into()), "Number");
+}
+
+/// Inspect names an example's problem in the language chosen in Settings.
+#[test]
+fn inspect_shows_problems_in_the_chosen_language() {
+    let (dir, ui, app) = setup();
+    let file = dir.path().join("song.txt");
+    std::fs::write(&file, "x").unwrap();
+    app.ctx.add_paths(vec![file]);
+    ui.invoke_language_changed(2);
+    ui.global::<Library>().invoke_add_step("info".into());
+    ui.invoke_mode_changed(1);
+    preview_now(&app);
+    let page = ui.global::<Inspect>();
+    assert_eq!(page.get_problem_text(), "Kein Wert für „artist“.");
+    assert_eq!(page.get_flow().row_data(0).unwrap().note, "Kein Wert für „artist“.");
+    ui.invoke_language_changed(1);
+    assert_eq!(page.get_problem_text(), "No value for “artist”.");
 }
 
 /// Patterns in the loaded names are offered as one-click remedies; taking
@@ -1534,19 +1632,15 @@ fn spotted_patterns_become_steps() {
     for n in ["Copy of plan.txt", "notes (1).txt", "list - Copy.txt", "budget (2).txt", "plain.txt"] {
         std::fs::write(root.join(n), b"x").unwrap();
     }
-    {
-        let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
-    }
+    app.ctx.add_paths(vec![root]);
     preview_now(&app);
     let goals = ui.global::<Goals>();
     let hints = || goals.get_hints().iter().map(|h| (h.id.to_string(), h.count)).collect::<Vec<_>>();
     assert_eq!(hints(), [("copy_marks".to_owned(), 4)]);
     goals.invoke_hint("copy_marks".into());
-    assert_eq!(ui.get_steps().row_data(0).unwrap().kind, "replace");
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_data(0).unwrap().kind, "replace");
     preview_now(&app);
-    let names: Vec<String> = ui.get_rows().iter().map(|r| r.target.to_string()).collect();
+    let names: Vec<String> = ui.global::<Files>().get_rows().iter().map(|r| r.target.to_string()).collect();
     assert!(names.contains(&"plan.txt".to_owned()) && names.contains(&"budget.txt".to_owned()), "{names:?}");
     assert!(hints().is_empty(), "the recipe deals with it now");
     ui.invoke_undo_edit();
@@ -1562,8 +1656,8 @@ fn the_command_palette_finds_and_runs_things() {
     let (_dir, ui, _app) = setup();
     ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
     ui.show().unwrap();
-    let palette = ui.global::<crate::Palette>();
-    let titles = |p: &crate::Palette| p.get_results().iter().map(|r| r.title.to_string()).collect::<Vec<_>>();
+    let palette = ui.global::<Palette>();
+    let titles = |p: &Palette| p.get_results().iter().map(|r| r.title.to_string()).collect::<Vec<_>>();
     palette.invoke_search("".into());
     assert_eq!(titles(&palette)[0], "Add files…");
     // Steps are found by what they do, not only by their name.
@@ -1584,16 +1678,16 @@ fn the_command_palette_finds_and_runs_things() {
     assert_eq!(titles(&palette), ["Add step: Change case"]);
     key(&ui, &SharedString::from(slint::platform::Key::Return));
     assert!(!palette.get_open());
-    assert_eq!(ui.get_steps().row_data(0).unwrap().kind, "case");
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_data(0).unwrap().kind, "case");
 
     // Goals and mode switches run too.
     palette.invoke_run("act:mode_inspect".into());
     assert_eq!(ui.get_mode(), 1);
     palette.invoke_run("act:mode_rename".into());
-    ui.invoke_new_recipe();
+    ui.global::<CurrentRecipe>().invoke_new();
     ui.invoke_confirm_done(true);
     palette.invoke_run("goal:series".into());
-    assert!(ui.get_steps().row_count() >= 2);
+    assert!(ui.global::<CurrentRecipe>().get_steps().row_count() >= 2);
 }
 
 /// Rename by example: typing the wanted name for one file gives checked
@@ -1608,12 +1702,12 @@ fn rename_by_example_builds_a_recipe_that_gives_the_typed_name() {
     }
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
+        st.replace_paths(&[root]);
+        st.touch(true);
     }
     preview_now(&app);
-    ui.invoke_row_pressed(1, false, false);
-    let panel = ui.global::<crate::Example>();
+    ui.global::<Selection>().invoke_press(1, false, false);
+    let panel = ui.global::<Example>();
     panel.invoke_changed("".into());
     assert_eq!(panel.get_original(), "IMG_0042.jpg");
     assert!(!panel.get_tried());
@@ -1632,14 +1726,14 @@ fn rename_by_example_builds_a_recipe_that_gives_the_typed_name() {
 
     panel.invoke_use(0);
     assert!(!panel.get_open());
-    let kinds: Vec<String> = ui.get_steps().iter().map(|s| s.kind.to_string()).collect();
+    let kinds: Vec<String> = ui.global::<CurrentRecipe>().get_steps().iter().map(|s| s.kind.to_string()).collect();
     assert_eq!(kinds, ["number", "info"]);
     preview_now(&app);
-    let names: Vec<String> = ui.get_rows().iter().map(|r| r.target.to_string()).collect();
+    let names: Vec<String> = ui.global::<Files>().get_rows().iter().map(|r| r.target.to_string()).collect();
     assert_eq!(names, ["Lisbon 01 - IMG_0041.jpg", "Lisbon 02 - IMG_0042.jpg", "Lisbon 03 - IMG_0043.jpg"]);
     // One undo brings the old (empty) recipe back.
     ui.invoke_undo_edit();
-    assert_eq!(ui.get_steps().row_count(), 0);
+    assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_count(), 0);
 
     // A name nothing of the file explains still works, as fixed text; an
     // impossible one (a path) gives no proposal and says so.
@@ -1658,10 +1752,10 @@ fn steps_can_be_grouped_named_folded_and_moved() {
     ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
     ui.show().unwrap();
     for kind in ["clean", "case", "number", "date"] {
-        ui.invoke_add_step(kind.into());
+        ui.global::<Library>().invoke_add_step(kind.into());
     }
-    let groups = ui.global::<crate::Groups>();
-    let cards = |ui: &AppWindow| ui.get_steps().iter().collect::<Vec<_>>();
+    let groups = ui.global::<Groups>();
+    let cards = |ui: &AppWindow| ui.global::<CurrentRecipe>().get_steps().iter().collect::<Vec<_>>();
     let names = |ui: &AppWindow| cards(ui).iter().map(|c| format!("{}:{}", c.kind, c.group)).collect::<Vec<_>>();
 
     // A new group asks for its name; the next step joins from its menu.
@@ -1706,7 +1800,7 @@ fn steps_can_be_grouped_named_folded_and_moved() {
     groups.invoke_action(1, "leave".into());
     assert_eq!(names(&ui), ["number:", "case:Clean names", "clean:", "date:"]);
     ui.invoke_undo_edit();
-    ui.invoke_move_step_to(3, 2);
+    ui.global::<CurrentRecipe>().invoke_move_step_to(3, 2);
     assert_eq!(names(&ui), ["number:", "clean:Clean names", "date:Clean names", "case:Clean names"]);
     groups.invoke_action(2, "ungroup".into());
     assert!(names(&ui).iter().all(|n| n.ends_with(':')));
@@ -1726,8 +1820,8 @@ fn row_buttons_stay_while_the_pointer_is_on_one() {
     std::fs::write(root.join("a.txt"), b"x").unwrap();
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
+        st.replace_paths(&[root]);
+        st.touch(true);
     }
     preview_now(&app);
     let button =
@@ -1784,21 +1878,21 @@ fn selected_files_can_be_left_out_and_steps_limited_to_them() {
     }
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
+        st.replace_paths(&[root]);
+        st.touch(true);
     }
-    ui.invoke_add_step("case".into());
-    ui.invoke_field_chosen("mode".into(), 1);
+    ui.global::<Library>().invoke_add_step("case".into());
+    ui.global::<Fields>().invoke_chosen("mode".into(), 1);
     preview_now(&app);
-    let selection = ui.global::<crate::Selection>();
-    let status = |ui: &AppWindow| ui.get_rows().iter().map(|r| r.status).collect::<Vec<_>>();
+    let selection = ui.global::<Selection>();
+    let status = |ui: &AppWindow| ui.global::<Files>().get_rows().iter().map(|r| r.status).collect::<Vec<_>>();
     let bar = |ui: &AppWindow| ElementHandle::find_by_accessible_label(ui, "Only these").next().is_some();
 
     // One row (a real click, so the list has the keyboard): no bar. Two
     // rows: the bar, with the count.
     press_release(&ui, center(&ElementHandle::find_by_accessible_label(&ui, "a.cr3").next().expect("first row")));
     assert!(!bar(&ui));
-    ui.invoke_row_pressed(1, true, false);
+    ui.global::<Selection>().invoke_press(1, true, false);
     assert_eq!(selection.get_count(), 2);
     assert!(bar(&ui));
 
@@ -1818,7 +1912,7 @@ fn selected_files_can_be_left_out_and_steps_limited_to_them() {
     assert_eq!(status(&ui), [1, 1, 1, 1, 1]);
 
     // What sets the two apart is offered as a condition for the step.
-    let conditions = ui.global::<crate::Conditions>();
+    let conditions = ui.global::<Conditions>();
     assert_eq!(
         conditions.get_likes().iter().map(|s| s.to_string()).collect::<Vec<_>>(),
         ["Original extension is “cr3”"]
@@ -1831,12 +1925,12 @@ fn selected_files_can_be_left_out_and_steps_limited_to_them() {
     conditions.invoke_use_like("when".into(), 0);
     preview_now(&app);
     assert_eq!(app.ctx.st.borrow().recipe.steps[0].when(), Some("orig.ext == 'cr3'"));
-    let targets = ui.get_rows().iter().map(|r| r.target.to_string()).collect::<Vec<_>>();
+    let targets = ui.global::<Files>().get_rows().iter().map(|r| r.target.to_string()).collect::<Vec<_>>();
     assert_eq!(targets, ["A.cr3", "B.cr3", "c.jpg", "d.jpg", "e.jpg"]);
 
     // A selection nothing simple describes says so.
-    ui.invoke_row_pressed(1, false, false);
-    ui.invoke_row_pressed(2, false, true);
+    ui.global::<Selection>().invoke_press(1, false, false);
+    ui.global::<Selection>().invoke_press(2, false, true);
     assert_eq!(conditions.get_selected(), 2);
     assert_eq!(conditions.get_likes().row_count(), 0);
 
@@ -1851,11 +1945,11 @@ fn selected_files_can_be_left_out_and_steps_limited_to_them() {
     assert!(!bar(&ui));
 
     // Take off the list.
-    ui.invoke_row_pressed(3, false, false);
-    ui.invoke_row_pressed(4, true, false);
+    ui.global::<Selection>().invoke_press(3, false, false);
+    ui.global::<Selection>().invoke_press(4, true, false);
     selection.invoke_act("drop".into());
     preview_now(&app);
-    assert_eq!(ui.get_rows().row_count(), 3);
+    assert_eq!(ui.global::<Files>().get_rows().row_count(), 3);
 }
 
 /// "Insert value" has a search box: typing narrows the long list, and
@@ -1871,10 +1965,10 @@ fn insert_value_list_can_be_searched() {
     std::fs::write(root.join("a.txt"), b"x").unwrap();
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
+        st.replace_paths(&[root]);
+        st.touch(true);
     }
-    ui.invoke_add_step("insert".into());
+    ui.global::<Library>().invoke_add_step("insert".into());
     preview_now(&app);
     let open = ElementHandle::find_by_accessible_label(&ui, "Insert value…").next().expect("the button");
     open.mock_single_click(slint::platform::PointerEventButton::Left);
@@ -1897,8 +1991,8 @@ fn insert_value_list_can_be_searched() {
     };
     assert!(text.contains("{audio.album"), "{text}");
     assert!(!entry("Album"), "the list closed");
-    let first = ui.global::<crate::TokenSearch>();
-    assert_eq!(first.invoke_first(ui.get_tokens(), "zzzz".into()), "");
+    let first = ui.global::<TokenSearch>();
+    assert_eq!(first.invoke_first(ui.global::<TokenSearch>().get_tokens(), "zzzz".into()), "");
 }
 
 /// A file can be opened with its application or shown in its folder, from
@@ -1913,25 +2007,25 @@ fn a_file_can_be_opened_or_shown_in_its_folder() {
     }
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root.clone()];
-        st.rescan = true;
+        st.replace_paths(std::slice::from_ref(&root));
+        st.touch(true);
     }
     preview_now(&app);
     let opened = || crate::opener::OPENED.with(|o| o.borrow().clone());
     crate::opener::OPENED.with(|o| o.borrow_mut().clear());
-    let selection = ui.global::<crate::Selection>();
+    let selection = ui.global::<Selection>();
     let toast_before = ui.get_toast();
     // Nothing selected: Enter has no file to open.
     selection.invoke_open(-1, false);
     assert!(opened().is_empty());
-    ui.invoke_row_pressed(1, false, false);
+    ui.global::<Selection>().invoke_press(1, false, false);
     selection.invoke_open(-1, false);
     selection.invoke_open(0, true);
-    ui.global::<crate::Details>().invoke_launch(true);
+    ui.global::<Details>().invoke_launch(true);
     assert_eq!(opened(), [(root.join("b.txt"), false), (root.join("a.txt"), true), (root.join("b.txt"), true)]);
     assert_eq!(ui.get_toast(), toast_before, "no complaint");
     // Nothing in the list changed.
-    assert_eq!(ui.get_rows().row_count(), 2);
+    assert_eq!(ui.global::<Files>().get_rows().row_count(), 2);
 
     std::fs::remove_file(root.join("a.txt")).unwrap();
     selection.invoke_open(0, false);
@@ -1952,12 +2046,12 @@ fn dates_in_conditions_are_picked_from_a_calendar() {
     std::fs::write(root.join("a.txt"), b"x").unwrap();
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
+        st.replace_paths(&[root]);
+        st.touch(true);
     }
-    ui.invoke_add_step("case".into());
+    ui.global::<Library>().invoke_add_step("case".into());
     preview_now(&app);
-    let conditions = ui.global::<crate::Conditions>();
+    let conditions = ui.global::<Conditions>();
     let when = |app: &App| app.ctx.st.borrow().recipe.steps[0].when().unwrap_or_default().to_owned();
     conditions.invoke_add("when".into());
     conditions.invoke_set_token("when".into(), 0, "modified".into());
@@ -2064,12 +2158,12 @@ fn rename_by_example_reuses_numbers_and_learns_from_a_second_example() {
     }
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
+        st.replace_paths(&[root]);
+        st.touch(true);
     }
     preview_now(&app);
-    ui.invoke_row_pressed(0, false, false);
-    let panel = ui.global::<crate::Example>();
+    ui.global::<Selection>().invoke_press(0, false, false);
+    let panel = ui.global::<Example>();
     panel.invoke_changed("".into());
     assert_eq!(panel.get_second_original(), "oldname-02.jpg");
     let samples = |i: usize| {
@@ -2121,9 +2215,9 @@ fn rename_by_example_reuses_numbers_and_learns_from_a_second_example() {
 
     panel.invoke_use(0);
     preview_now(&app);
-    let names: Vec<String> = ui.get_rows().iter().map(|r| r.target.to_string()).collect();
+    let names: Vec<String> = ui.global::<Files>().get_rows().iter().map(|r| r.target.to_string()).collect();
     assert_eq!(names, ["oldname-0001_S01E01.jpg", "oldname-0002_S01E02.jpg", "oldname-0005_S01E05.jpg"]);
-    let kinds: Vec<String> = ui.get_steps().iter().map(|s| s.kind.to_string()).collect();
+    let kinds: Vec<String> = ui.global::<CurrentRecipe>().get_steps().iter().map(|s| s.kind.to_string()).collect();
     assert_eq!(kinds, ["extract", "template"]);
 }
 
@@ -2145,12 +2239,12 @@ fn rename_by_example_leaves_ids_alone_and_counts() {
     }
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
+        st.replace_paths(&[root]);
+        st.touch(true);
     }
     preview_now(&app);
-    ui.invoke_row_pressed(0, false, false);
-    let panel = ui.global::<crate::Example>();
+    ui.global::<Selection>().invoke_press(0, false, false);
+    let panel = ui.global::<Example>();
     panel.invoke_changed("".into());
     panel.invoke_changed("0a31cf50-6f01-421f-89ae-f491427766f3-0001_E01S01.jpg".into());
     let first = panel.get_proposals().row_data(0).expect("a proposal");
@@ -2202,12 +2296,12 @@ fn rename_by_example_drops_an_end_number_with_a_second_example() {
     }
     {
         let mut st = app.ctx.st.borrow_mut();
-        st.inputs.paths = vec![root];
-        st.rescan = true;
+        st.replace_paths(&[root]);
+        st.touch(true);
     }
     preview_now(&app);
-    ui.invoke_row_pressed(0, false, false);
-    let panel = ui.global::<crate::Example>();
+    ui.global::<Selection>().invoke_press(0, false, false);
+    let panel = ui.global::<Example>();
     panel.invoke_changed("".into());
     panel.invoke_changed("0a31cf50-6f01-421f-89ae-f491427766f3-0001_S01E01.jpg".into());
     assert!(panel.get_proposals().row_count() > 0);
@@ -2233,6 +2327,257 @@ fn rename_by_example_drops_an_end_number_with_a_second_example() {
     );
     panel.invoke_use(0);
     preview_now(&app);
-    assert_eq!(ui.get_count_problems(), 0);
-    assert_eq!(ui.get_rows().row_data(3).unwrap().target, "1f255e84-1baa-4f8a-b417-99e89907ce96-0004_S01E04.jpg");
+    assert_eq!(ui.global::<Files>().get_count_problems(), 0);
+    assert_eq!(
+        ui.global::<Files>().get_rows().row_data(3).unwrap().target,
+        "1f255e84-1baa-4f8a-b417-99e89907ce96-0004_S01E04.jpg"
+    );
+}
+
+/// List-like settings are stored in their own form ("jpg, png", sorted
+/// map entries). Typing keeps the text as typed, each key lands where the
+/// caret is, and the recipe follows; leaving the field shows the stored form.
+#[test]
+fn lists_can_be_typed_key_by_key() {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::Key;
+    let (_dir, ui, app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1500.0, 1400.0));
+    ui.show().unwrap();
+    ui.invoke_mode_changed(1);
+    let text = r#"
+schema = 1
+name = "t"
+[filter]
+extensions = ["e0"]
+[[lookup]]
+name = "map"
+entries = { l0 = "x" }
+[[step]]
+type = "case"
+mode = "lower"
+when = "ext in ['w0']"
+[[step]]
+type = "extension"
+map = { m0 = "x" }
+[[step]]
+type = "remove"
+classes = ["digits"]
+"#;
+    app.ctx.st.borrow_mut().recipe = recipe::parse(text).unwrap().recipe;
+    app.ctx.refresh_recipe();
+    ui.global::<StepForm>().set_more_open(true);
+
+    let settle = || i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(20));
+    let press = |k: &str| {
+        key(&ui, k);
+        settle();
+    };
+    let shows = |value: &str| {
+        ElementHandle::find_by_element_type_name(&ui, "ValueField")
+            .any(|e| e.accessible_value().as_deref() == Some(value))
+    };
+    let type_over = |step: i32, old: &str, new: &str| {
+        ui.global::<CurrentRecipe>().invoke_select_step(step);
+        settle();
+        if step < 0 {
+            // The sections of the recipe's settings start folded.
+            for more in ElementHandle::find_by_accessible_label(&ui, "More settings").collect::<Vec<_>>() {
+                press_release(&ui, center(&more));
+                settle();
+            }
+        }
+        let field = ElementHandle::find_by_element_type_name(&ui, "ValueField")
+            .find(|e| e.accessible_value().as_deref() == Some(old))
+            .unwrap_or_else(|| panic!("no field shows {old}"));
+        press_release(&ui, center(&field));
+        press(&SharedString::from(Key::End));
+        for _ in old.chars() {
+            press(&SharedString::from(Key::Backspace));
+        }
+        for c in new.chars() {
+            press(&c.to_string());
+        }
+        assert!(shows(new), "{new:?} stays as typed");
+    };
+    let leave = || press(&SharedString::from(Key::Tab));
+    let saved = || recipe::save("", &app.ctx.st.borrow().recipe).unwrap();
+
+    type_over(-1, "e0", "jpg,.png,gif");
+    assert_eq!(app.ctx.st.borrow().recipe.filter.extensions, ["jpg", "png", "gif"]);
+    leave();
+    assert!(shows("jpg, png, gif"));
+
+    type_over(-1, "l0 = x", "b=2;a=3");
+    let entries = app.ctx.st.borrow().recipe.lookups[0].entries.clone();
+    assert_eq!(entries.into_iter().collect::<Vec<_>>(), [("a".into(), "3".into()), ("b".into(), "2".into())]);
+    leave();
+    assert!(shows("a = 3; b = 2"));
+
+    type_over(0, "w0", "jpg,png,gif");
+    assert_eq!(app.ctx.st.borrow().recipe.steps[0].when(), Some("ext in ['jpg', 'png', 'gif']"));
+    // A change made elsewhere shows although the field has the focus.
+    ui.invoke_undo_edit();
+    settle();
+    assert!(!shows("jpg,png,gif"));
+    ui.invoke_redo_edit();
+    settle();
+    assert!(shows("jpg, png, gif"));
+
+    type_over(1, "m0=x", "mp4=m4v,jpeg=jpg");
+    assert!(saved().contains("jpeg = \"jpg\"\nmp4 = \"m4v\""), "{}", saved());
+    leave();
+    assert!(shows("jpeg=jpg, mp4=m4v"));
+
+    type_over(2, "digits", "letters,Non-ASCII");
+    assert!(saved().contains(r#"classes = ["letters", "non_ascii"]"#), "{}", saved());
+    leave();
+    assert!(shows("letters, non_ascii"));
+    // Text the setting can't take gives way to the stored value.
+    type_over(2, "letters, non_ascii", "letters,dig");
+    leave();
+    assert!(shows("letters"));
+}
+
+/// A folder with files, listed and previewed.
+pub(super) fn listed(dir: &Path, app: &App, names: &[&str]) -> PathBuf {
+    let files = dir.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    for n in names {
+        std::fs::write(files.join(n), "x").unwrap();
+    }
+    app.ctx.add_paths(vec![files.clone()]);
+    preview_now(app);
+    files
+}
+
+/// "%Y_%H" passes "%Y", which the list of formats offers too: the text
+/// field stays until a format is picked from the list.
+#[test]
+fn a_custom_date_format_can_be_typed_key_by_key() {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::Key;
+    let (_dir, ui, app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1500.0, 1400.0));
+    ui.show().unwrap();
+    ui.invoke_mode_changed(1);
+    ui.global::<Library>().invoke_add_step("date".into());
+    let format = || {
+        let st = app.ctx.st.borrow();
+        let i = st.selected_step as usize;
+        recipe_edit::fields(&st.recipe, i).into_iter().find(|f| f.key == "custom_format").unwrap().value
+    };
+    let shown = |key: &str| fields(&ui).into_iter().find(|f| f.key == key);
+    let custom = shown("format").unwrap().choices.row_count() as i32 - 1;
+    ui.global::<Fields>().invoke_chosen("format".into(), custom);
+    let before = shown("custom_format").expect("the text field shows").value;
+    let field = ElementHandle::find_by_element_type_name(&ui, "ValueField")
+        .find(|e| e.accessible_value().as_deref() == Some(before.as_str()))
+        .expect("the format's text field");
+    press_release(&ui, center(&field));
+    for _ in 0..before.chars().count() {
+        key(&ui, &SharedString::from(Key::End));
+        key(&ui, &SharedString::from(Key::Backspace));
+    }
+    for c in "%Y_%H".chars() {
+        key(&ui, &c.to_string());
+    }
+    assert_eq!(format(), "%Y_%H");
+
+    ui.global::<Fields>().invoke_edited("custom_format".into(), "%Y".into());
+    assert!(shown("custom_format").is_some());
+    assert_eq!(shown("format").unwrap().current, custom);
+    ui.global::<Fields>().invoke_chosen("format".into(), 0);
+    assert!(shown("custom_format").is_none(), "a format from the list needs no text field");
+}
+
+/// The step being edited stays selected when a step next to it moves past it.
+#[test]
+fn moving_a_neighbour_keeps_the_selected_step() {
+    let (_dir, ui, _app) = setup();
+    for kind in ["case", "number", "date"] {
+        ui.global::<Library>().invoke_add_step(kind.into());
+    }
+    ui.global::<CurrentRecipe>().invoke_select_step(1);
+    let state = || {
+        let kinds: Vec<String> = ui.global::<CurrentRecipe>().get_steps().iter().map(|s| s.kind.to_string()).collect();
+        (kinds.join(" "), ui.global::<CurrentRecipe>().get_selected())
+    };
+    ui.global::<CurrentRecipe>().invoke_move_step(0, 1);
+    assert_eq!(state(), ("number case date".into(), 0));
+    ui.global::<CurrentRecipe>().invoke_move_step(1, -1);
+    assert_eq!(state(), ("case number date".into(), 1));
+    ui.global::<CurrentRecipe>().invoke_move_step(2, -1);
+    assert_eq!(state(), ("case date number".into(), 2));
+    ui.global::<CurrentRecipe>().invoke_move_step(2, 1);
+    assert_eq!(state(), ("case date number".into(), 2), "the last step stays last");
+}
+
+/// The example can be any file of a long list, and its numbers count from
+/// its place there. A dot in the typed name is part of the name, and the
+/// extension may be left out.
+#[test]
+fn rename_by_example_works_far_down_the_list() {
+    let (dir, ui, app) = setup();
+    let root = dir.path().join("in");
+    std::fs::create_dir_all(&root).unwrap();
+    for i in 0..3010 {
+        std::fs::write(root.join(format!("f{i:04}.mp3")), b"").unwrap();
+    }
+    app.ctx.add_paths(vec![root]);
+    preview_now(&app);
+    ui.global::<Selection>().invoke_press(3002, false, false);
+    let panel = ui.global::<Example>();
+    panel.invoke_changed("".into());
+    assert_eq!(panel.get_original(), "f3002.mp3");
+    // Only the last question is answered.
+    panel.invoke_changed("Other".into());
+    let old = app.ctx.example_question().unwrap();
+    assert!(by_example::answer(&old, &AtomicBool::new(true)).is_none());
+    panel.invoke_changed("Album v1.5 - 3003".into());
+    assert_eq!(panel.get_second_wanted(), "Album v1.5 - 3004.mp3");
+    panel.invoke_use(0);
+    preview_now(&app);
+    let target = |i: usize| ui.global::<Files>().get_rows().row_data(i).unwrap().target;
+    assert_eq!(
+        [target(0), target(3002), target(3009)],
+        ["Album v1.5 - 0001.mp3", "Album v1.5 - 3003.mp3", "Album v1.5 - 3010.mp3"]
+    );
+}
+
+/// The fields a recipe asks for show its own values, also right after
+/// something was typed for another recipe.
+#[test]
+fn asked_values_follow_the_recipe() {
+    use i_slint_backend_testing::ElementHandle;
+    let (_dir, ui, app) = setup();
+    ui.window().set_size(slint::LogicalSize::new(1400.0, 1400.0));
+    ui.show().unwrap();
+    for mode in [0, 1] {
+        ui.invoke_mode_changed(mode);
+        let load = |default: &str| {
+            let text = format!("schema = 1\nname = \"t\"\n[[param]]\nid = \"event\"\ndefault = \"{default}\"\n");
+            app.ctx.st.borrow_mut().open(recipe::parse(&text).unwrap().recipe, None, -1);
+            app.ctx.refresh_recipe();
+        };
+        let values = || -> Vec<String> {
+            ElementHandle::find_by_element_type_name(&ui, "TextField")
+                .filter_map(|e| e.accessible_value())
+                .map(Into::into)
+                .collect()
+        };
+        load("holiday");
+        let field = ElementHandle::find_by_element_type_name(&ui, "TextField")
+            .find(|e| e.accessible_value().as_deref() == Some("holiday"))
+            .expect("the asked value");
+        press_release(&ui, center(&field));
+        for c in "xyz".chars() {
+            key(&ui, &c.to_string());
+        }
+        let typed = app.ctx.st.borrow().param("event").unwrap().clone();
+        assert!(typed.contains("xyz"), "{typed}");
+        load("party");
+        assert!(values().contains(&"party".to_owned()), "{:?}", values());
+        assert!(!values().contains(&typed), "{:?}", values());
+    }
 }

@@ -24,6 +24,13 @@ const FIXED: &[(&str, &str)] = &[
     ("enter the text that separates the parts", "separator"),
     ("name what to keep, like (?<title>.+)", "named_group"),
     ("unknown step type", "unknown_step"),
+    ("unknown setting", "unknown_setting"),
+    ("there is nothing to undo", "nothing_to_undo"),
+    ("the file changed since the preview", "file_changed"),
+    ("the copy was changed since it was made; it was kept", "copy_changed"),
+    ("the original is gone; the copy was kept", "original_gone"),
+    ("the copy changed before the move was finished; the original was kept", "move_copy_changed"),
+    ("the original changed while it was being moved; both files were kept", "move_original_changed"),
 ];
 
 /// The text between the first pair of double quotes.
@@ -52,6 +59,7 @@ pub fn classify(message: &str) -> Option<Known> {
         ("unknown counter ", "unknown_counter"),
         ("unknown lookup table ", "unknown_table"),
         ("unknown field ", "unknown_field"),
+        ("unreadable date ", "unreadable_date"),
     ] {
         if let Some(rest) = message.strip_prefix(prefix) {
             let name = quoted(rest)?;
@@ -64,6 +72,8 @@ pub fn classify(message: &str) -> Option<Known> {
         ("invalid regular expression: ", "bad_regex"),
         ("invalid date format: ", "bad_date_format"),
         ("missing value: ", "no_value"),
+        ("counters can't be used here: ", "no_counters"),
+        ("extracted parts can't be used here: ", "no_parts"),
     ] {
         if let Some(rest) = message.strip_prefix(prefix) {
             return known(code, rest.trim(), "", "");
@@ -127,6 +137,9 @@ mod tests {
             ("type = \"extract\"\nwhat = \"pattern\"\npattern = \"x\"", "pattern", "named_group"),
             ("type = \"extract\"\nwhat = \"before\"\nseparator = \"\"", "separator", "separator"),
             ("type = \"date\"\nformat = \"plain\"", "custom_format", "date_code"),
+            ("type = \"clear\"\nwhen = \"modified > '1.7.2024'\"", "when", "unreadable_date"),
+            ("type = \"number\"\nwhen = \"n > 1\"", "when", "no_counters"),
+            ("type = \"number\"\nwhen = \"exists(part.x)\"", "when", "no_parts"),
         ];
         for (step, key, code) in cases {
             let message = error(step, key);

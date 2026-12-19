@@ -17,6 +17,7 @@ mod persist;
 mod preview;
 mod recipe_edit;
 mod runner;
+mod session;
 mod workbench;
 mod worker;
 

@@ -4,8 +4,8 @@ use std::io;
 
 use crate::exec::OpStatus;
 use crate::fs::{DirCache, Fs, Identity, ItemKindExt, stat_opt};
-use crate::journal::Journal;
-use crate::plan::Op;
+use crate::journal::{Copied, Journal};
+use crate::plan::{Op, seed};
 
 #[derive(Debug, thiserror::Error)]
 pub enum UndoError {
@@ -13,12 +13,16 @@ pub enum UndoError {
     Incomplete(String),
     #[error("run {0} changed nothing that is still in effect")]
     NothingToUndo(String),
+    #[error("run {0} is already undone (undo the undo run to redo it)")]
+    AlreadyUndone(String),
+    #[error(transparent)]
+    Io(#[from] io::Error),
 }
 
 /// Ops that revert a finished run: the inverse of every applied op, newest
 /// first. Each one is verified again when it executes, so files changed since
 /// the run are skipped and reported, never overwritten.
-pub fn undo_ops(journal: &Journal) -> Result<Vec<Op>, UndoError> {
+pub(crate) fn undo_ops(journal: &Journal) -> Result<Vec<Op>, UndoError> {
     if journal.end.is_none() {
         return Err(UndoError::Incomplete(journal.header.run_id.clone()));
     }
@@ -26,7 +30,12 @@ pub fn undo_ops(journal: &Journal) -> Result<Vec<Op>, UndoError> {
     if applied.is_empty() {
         return Err(UndoError::NothingToUndo(journal.header.run_id.clone()));
     }
-    Ok(applied.into_iter().rev().filter_map(|i| journal.ops[i].undo(journal.results.get(&i), i)).collect())
+    let seed = seed();
+    Ok(applied
+        .into_iter()
+        .rev()
+        .filter_map(|i| journal.ops[i].undo(journal.results.get(&i).map(|c| &c.created), &format!("{seed}-u{i}")))
+        .collect())
 }
 
 /// Copies and transfers that created their target just before a crash,
@@ -34,7 +43,7 @@ pub fn undo_ops(journal: &Journal) -> Result<Vec<Op>, UndoError> {
 /// when the op had started (so its temp name was ours) **and** the file has
 /// the source's size and modification time (copies keep both). Anything
 /// else at the target is foreign and left alone.
-pub fn adoptions(fs: &dyn Fs, journal: &Journal) -> io::Result<Vec<(usize, Identity)>> {
+pub(crate) fn adoptions(fs: &dyn Fs, journal: &Journal) -> io::Result<Vec<(usize, Copied)>> {
     let mut out = Vec::new();
     for &i in &journal.started {
         if journal.results.contains_key(&i) {
@@ -52,7 +61,7 @@ pub fn adoptions(fs: &dyn Fs, journal: &Journal) -> io::Result<Vec<(usize, Ident
         };
         let is_the_source = t.id.is_some() && t.id == id.id;
         if t.kind.is_file() && matches_source && !is_the_source {
-            out.push((i, t));
+            out.push((i, Copied { created: t, source: src }));
         }
     }
     Ok(out)
@@ -81,7 +90,7 @@ pub fn analyse(fs: &dyn Fs, journal: &Journal) -> io::Result<Vec<OpStatus>> {
             status[i] = OpStatus::Reverted;
         }
     }
-    let adopted: std::collections::BTreeMap<usize, Identity> = adoptions(fs, journal)?.into_iter().collect();
+    let adopted: std::collections::BTreeMap<usize, Copied> = adoptions(fs, journal)?.into_iter().collect();
     let mut dirs = DirCache::new(fs);
     let mut prefix = n;
     for (i, op) in journal.ops.iter().enumerate() {
@@ -111,13 +120,23 @@ pub fn analyse(fs: &dyn Fs, journal: &Journal) -> io::Result<Vec<OpStatus>> {
             Op::Rmdir { path } if prefix == n => stat_opt(fs, path)?.is_none(),
             Op::Rmdir { .. } => false,
             // Copies and transfers never take part in the prefix search;
-            // each is decided by its journal lines and what is on disk.
-            Op::Copy { .. } => journal.results.contains_key(&i) || adopted.contains_key(&i),
-            Op::Transfer { from, id, .. } => {
-                (journal.results.contains_key(&i) || adopted.contains_key(&i))
-                    && !stat_opt(fs, from)?.is_some_and(|s| s.same_file(id))
+            // each is decided by its journal lines and what is on disk. A
+            // rollback brings files back as new ones, so once it has begun
+            // a file in its old place is a reverted op.
+            Op::Copy { to, .. } => {
+                (journal.results.contains_key(&i) || adopted.contains_key(&i)) && stat_opt(fs, to)?.is_some()
             }
-            Op::Uncopy { to, created, .. } => !stat_opt(fs, to)?.is_some_and(|s| s.same_file(created)),
+            Op::Transfer { from, to, id, .. } => {
+                (journal.results.contains_key(&i) || adopted.contains_key(&i))
+                    && match stat_opt(fs, from)? {
+                        Some(s) => !s.same_file(id) && !(journal.rolled_back && stat_opt(fs, to)?.is_none()),
+                        None => true,
+                    }
+            }
+            Op::Uncopy { to, created, .. } => match stat_opt(fs, to)? {
+                Some(s) => !s.same_file(created) && !journal.rolled_back,
+                None => true,
+            },
         };
         if done {
             status[i] = OpStatus::Done;

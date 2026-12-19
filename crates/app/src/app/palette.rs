@@ -57,35 +57,34 @@ impl Ctx {
 
     pub(super) fn palette_search(&self, query: &str) {
         let Some(ui) = self.ui() else { return };
-        let found: Vec<crate::PaletteItem> = self
+        let found = self
             .palette_all(&ui)
             .into_iter()
             .filter(|(item, words)| matches_words(&format!("{} {words}", item.title), query))
             .map(|(item, _)| item)
-            .take(SHOWN)
-            .collect();
-        ui.global::<crate::Palette>().set_results(ModelRc::new(VecModel::from(found)));
+            .take(SHOWN);
+        ui.global::<Palette>().set_results(list(found));
     }
 
     pub(super) fn palette_run(&self, id: &str) {
         let Some(ui) = self.ui() else { return };
-        ui.global::<crate::Palette>().set_open(false);
+        ui.global::<Palette>().set_open(false);
         let Some((group, what)) = id.split_once(':') else { return };
         match (group, what) {
-            ("step", kind) => ui.invoke_add_step(kind.into()),
+            ("step", kind) => ui.global::<Library>().invoke_add_step(kind.into()),
             ("goal", name) => ui.global::<Goals>().invoke_picked(name.into()),
             ("recipe", i) => {
                 if let Ok(i) = i.parse::<i32>() {
-                    ui.invoke_library_selected(i);
+                    ui.global::<CurrentRecipe>().invoke_open(i);
                 }
             }
-            ("act", "add_files") => ui.invoke_add_files(),
+            ("act", "add_files") => ui.global::<Files>().invoke_add_files(),
             ("act", "by_example") => {
                 self.example_reset();
-                ui.global::<crate::Example>().set_open(true);
+                ui.global::<Example>().set_open(true);
             }
-            ("act", "add_folder") => ui.invoke_add_folder(),
-            ("act", "clear_files") => ui.invoke_clear_items(),
+            ("act", "add_folder") => ui.global::<Files>().invoke_add_folder(),
+            ("act", "clear_files") => ui.global::<Files>().invoke_clear(),
             ("act", "rename") => {
                 if ui.get_can_rename() {
                     ui.invoke_rename();
@@ -98,8 +97,8 @@ impl Ctx {
                 ui.global::<Problems>().invoke_opened();
             }
             ("act", "details") => {
-                ui.global::<crate::Details>().set_open(true);
-                ui.global::<crate::Details>().invoke_opened();
+                ui.global::<Details>().set_open(true);
+                ui.global::<Details>().invoke_opened();
             }
             ("act", "history") => ui.invoke_open_history(),
             ("act", "settings") => ui.invoke_open_settings(),
@@ -108,9 +107,9 @@ impl Ctx {
                 ui.set_mode(m);
                 ui.invoke_mode_changed(m);
             }
-            ("act", "new_recipe") => ui.invoke_new_recipe(),
-            ("act", "save_recipe") => ui.invoke_save_recipe(),
-            ("act", "save_recipe_as") => ui.invoke_save_recipe_as(),
+            ("act", "new_recipe") => ui.global::<CurrentRecipe>().invoke_new(),
+            ("act", "save_recipe") => ui.global::<CurrentRecipe>().invoke_save(),
+            ("act", "save_recipe_as") => ui.global::<CurrentRecipe>().invoke_save_as(),
             _ => {}
         }
     }

@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
-import { Button } from "components.slint";
+import { Button, LinkText, SidePanel } from "components.slint";
 
 // Problems grouped by cause, each with the fixes that fit it. Rust fills
 // the groups from the current preview and applies a chosen fix.
@@ -62,15 +62,7 @@ component GroupCard inherits Rectangle {
             font-size: Theme.fs-sm;
             wrap: word-wrap;
         }
-        Rectangle {
-            height: 20px;
-            width: sl.preferred-width;
-            accessible-role: button;
-            accessible-label: @tr("Show these files");
-            accessible-action-default => { Problems.show(root.index); }
-            sl := Text { text: @tr("Show these files"); color: slta.has-hover ? Theme.text : Theme.text-muted; font-size: Theme.fs-sm; }
-            slta := TouchArea { mouse-cursor: pointer; clicked => { Problems.show(root.index); } }
-        }
+        LinkText { text: @tr("Show these files"); clicked => { Problems.show(root.index); } }
         for f[fi] in root.group.fixes: HorizontalLayout {
             alignment: start;
             spacing: Theme.s2;
@@ -90,50 +82,35 @@ component GroupCard inherits Rectangle {
     }
 }
 
-export component ProblemsPanel inherits Rectangle {
+export component ProblemsPanel inherits SidePanel {
     in property <bool> narrow;
-    background: #0006;
-    TouchArea { clicked => { Problems.open = false; } }
-    Rectangle {
-        x: parent.width - self.width;
-        width: root.narrow ? root.width : max(340px, min(root.width * 0.36, 520px));
-        background: Theme.surface;
-        drop-shadow-blur: 24px;
-        drop-shadow-color: Theme.shadow;
-        TouchArea { }
+    title: @tr("Problems");
+    panel-width: root.narrow ? root.width : max(340px, min(root.width * 0.36, 520px));
+    closed => { Problems.open = false; }
+    Text {
+        text: Problems.groups.length == 0
+            ? @tr("No problems: every file can be renamed.")
+            : @tr("Files with a problem are not renamed. Pick a fix; nothing changes on disk, and Ctrl+Z takes a fix back.");
+        color: Theme.text-muted;
+        wrap: word-wrap;
+    }
+    ScrollView {
+        vertical-stretch: 1;
         VerticalLayout {
-            padding: Theme.s4;
             spacing: Theme.s3;
-            HorizontalLayout {
-                Text { text: @tr("Problems"); font-size: Theme.fs-xl; font-weight: 600; color: Theme.text; horizontal-stretch: 1; }
-                Button { text: @tr("Close"); variant: 2; clicked => { Problems.open = false; } }
+            alignment: start;
+            for g[gi] in Problems.groups: GroupCard { group: g; index: gi; }
+            if Problems.notes.length > 0: Text {
+                text: @tr("GOOD TO KNOW");
+                font-size: 11px;
+                font-weight: 700;
+                letter-spacing: 0.4px;
+                color: Theme.text-faint;
             }
-            Text {
-                text: Problems.groups.length == 0
-                    ? @tr("No problems: every file can be renamed.")
-                    : @tr("Files with a problem are not renamed. Pick a fix; nothing changes on disk, and Ctrl+Z takes a fix back.");
+            for n in Problems.notes: Text {
+                text: @tr("{} of {} files have a value for “{}”.", n.have, n.total, Strings.token-label(n.token));
                 color: Theme.text-muted;
                 wrap: word-wrap;
-            }
-            ScrollView {
-                vertical-stretch: 1;
-                VerticalLayout {
-                    spacing: Theme.s3;
-                    alignment: start;
-                    for g[gi] in Problems.groups: GroupCard { group: g; index: gi; }
-                    if Problems.notes.length > 0: Text {
-                        text: @tr("GOOD TO KNOW");
-                        font-size: 11px;
-                        font-weight: 700;
-                        letter-spacing: 0.4px;
-                        color: Theme.text-faint;
-                    }
-                    for n in Problems.notes: Text {
-                        text: @tr("{} of {} files have a value for “{}”.", n.have, n.total, Strings.token-label(n.token));
-                        color: Theme.text-muted;
-                        wrap: word-wrap;
-                    }
-                }
             }
         }
     }

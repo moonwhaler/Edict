@@ -149,19 +149,9 @@ impl Template {
 
     /// Unknown filters and wrong argument counts.
     pub fn check_filters(&self) -> Vec<TemplateError> {
-        let mut out = Vec::new();
-        for part in &self.parts {
-            if let Part::Expr(e) = part {
-                for p in &e.alts {
-                    for f in &p.filters {
-                        if let Err(msg) = filters::check(&f.name, &f.args) {
-                            out.push(TemplateError::new(msg, f.span.clone()));
-                        }
-                    }
-                }
-            }
-        }
-        out
+        self.filter_calls()
+            .filter_map(|f| Some(TemplateError::new(filters::check(&f.name, &f.args).err()?, f.span.clone())))
+            .collect()
     }
 
     /// Evaluates to text. Text produced by expressions never contains `/` or
@@ -175,10 +165,6 @@ impl Template {
     /// paths built from parameters (`{$dest}/photos`), never for names.
     pub fn render_path(&self, lookup: &dyn Lookup) -> Result<String, EvalError> {
         eval::render_with(self, lookup, false)
-    }
-
-    pub fn is_literal(&self) -> bool {
-        self.parts.iter().all(|p| matches!(p, Part::Lit(_)))
     }
 }
 

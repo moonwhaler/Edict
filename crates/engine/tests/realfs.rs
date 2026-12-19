@@ -10,13 +10,13 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use edict_engine::exec::{self, Executor, Stop};
 use edict_engine::fs::{Fs, Identity, RealFs};
 use edict_engine::journal::{EndStatus, Journal, RunKind};
-use edict_engine::plan::{Candidate, RowStatus};
-use edict_engine::{ItemKind, recover};
+use edict_engine::plan::{Action, Candidate, RowStatus};
+use edict_engine::{ItemKind, Problem, recover};
 use proptest::prelude::*;
 
 /// A temp dir, optionally below EDICT_TEST_ROOT (a special mount).
@@ -63,6 +63,200 @@ fn run_and_undo(root: &Path, cands: Vec<Candidate>, expect: &[(&str, &str)]) {
     assert!(!after.keys().any(|k| k.contains(".~rn-")));
     common::undo(&RealFs, &store, &s.run_id);
     assert_eq!(tree(root), before);
+}
+
+fn copy(from: PathBuf, to: PathBuf) -> Candidate {
+    Candidate { action: Action::Copy, ..common::file(from, to) }
+}
+
+/// A hard link is the same file under two names: renaming one to the other
+/// would need to replace it.
+#[test]
+fn a_hard_link_occupies_its_name() {
+    let d = tempdir();
+    let (a, b) = (d.path().join("a"), d.path().join("b"));
+    std::fs::write(&a, "x").unwrap();
+    if std::fs::hard_link(&a, &b).is_err() {
+        return;
+    }
+    let plan = common::plan(&RealFs, &[common::file(&a, &b)]);
+    assert_eq!(plan.rows[0].status, RowStatus::Problems { problems: vec![Problem::TargetExists] });
+    // Both move on when the other name is freed.
+    let plan = common::plan(&RealFs, &[common::file(&a, &b), common::file(&b, d.path().join("c"))]);
+    assert!(plan.is_clean(), "{:?}", plan.rows);
+    let (_t, store) = common::store();
+    common::execute(&RealFs, &store, &plan);
+    assert!(!a.exists() && b.exists() && d.path().join("c").exists());
+}
+
+#[test]
+fn cancelling_a_copy_is_not_a_failure() {
+    let d = tempdir();
+    let big = d.path().join("big");
+    std::fs::File::create(&big).unwrap().set_len(64 << 20).unwrap();
+    let plan = common::plan(&RealFs, &[copy(big, d.path().join("copy"))]);
+    let (_t, store) = common::store();
+    let header = exec::header(&store, RunKind::Run, None, None, &plan.ops);
+    let mut ex = Executor::begin(&CancelsCopies, &store, header, plan.ops).unwrap();
+    let cancel = AtomicBool::new(false);
+    assert!(matches!(ex.run(&cancel, &mut |_, _| {}), Stop::Cancelled));
+    assert!(ex.rollback().is_empty());
+    assert_eq!(ex.finish().unwrap().status, EndStatus::RolledBack);
+    assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
+}
+
+/// The user cancels while a copy is under way.
+struct CancelsCopies;
+
+impl Fs for CancelsCopies {
+    fn stat(&self, p: &Path) -> io::Result<Identity> {
+        RealFs.stat(p)
+    }
+    fn read_dir(&self, p: &Path) -> io::Result<Vec<std::ffi::OsString>> {
+        RealFs.read_dir(p)
+    }
+    fn rename_noreplace(&self, a: &Path, b: &Path) -> io::Result<()> {
+        RealFs.rename_noreplace(a, b)
+    }
+    fn create_dir(&self, p: &Path) -> io::Result<()> {
+        RealFs.create_dir(p)
+    }
+    fn remove_dir(&self, p: &Path) -> io::Result<()> {
+        RealFs.remove_dir(p)
+    }
+    fn copy_file(&self, a: &Path, b: &Path, cancel: &AtomicBool) -> io::Result<()> {
+        cancel.store(true, Ordering::Relaxed);
+        RealFs.copy_file(a, b, cancel)
+    }
+    fn remove_file(&self, p: &Path) -> io::Result<()> {
+        RealFs.remove_file(p)
+    }
+}
+
+#[test]
+fn a_copy_never_removes_a_file_that_was_there() {
+    let d = tempdir();
+    let (a, b) = (d.path().join("a"), d.path().join("b"));
+    std::fs::write(&a, "new").unwrap();
+    std::fs::write(&b, "old").unwrap();
+    assert!(RealFs.copy_file(&a, &b, &AtomicBool::new(false)).is_err());
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "old");
+}
+
+#[cfg(unix)]
+#[test]
+fn links_are_copied_as_links_and_pipes_refused() {
+    let d = tempdir();
+    let ln = d.path().join("ln");
+    std::os::unix::fs::symlink("some/where else", &ln).unwrap();
+    let to = d.path().join("out/ln");
+    let mut c = copy(ln.clone(), to.clone());
+    c.verify = true;
+    let plan = common::plan(&RealFs, &[c]);
+    let (_t, store) = common::store();
+    let run = common::execute(&RealFs, &store, &plan);
+    assert_eq!(std::fs::read_link(&to).unwrap(), Path::new("some/where else"));
+    common::undo(&RealFs, &store, &run.run_id);
+    assert!(std::fs::symlink_metadata(&to).is_err() && std::fs::symlink_metadata(&ln).is_ok());
+
+    let pipe = d.path().join("pipe");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    if made.is_ok_and(|s| s.success()) {
+        let e = RealFs.copy_file(&pipe, &d.path().join("p2"), &AtomicBool::new(false)).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::Unsupported);
+    }
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[test]
+fn copies_keep_extended_attributes() {
+    use rustix::fs::{XattrFlags, getxattr, setxattr};
+    let d = tempdir();
+    let (a, b) = (d.path().join("a"), d.path().join("b"));
+    std::fs::write(&a, "x").unwrap();
+    if setxattr(&a, "user.tag", b"red", XattrFlags::empty()).is_err() {
+        return;
+    }
+    RealFs.copy_file(&a, &b, &AtomicBool::new(false)).unwrap();
+    let mut value = [0u8; 8];
+    let n = getxattr(&b, "user.tag", &mut value[..]).unwrap();
+    assert_eq!(&value[..n], b"red");
+}
+
+/// A private file is not readable by others while its copy grows.
+#[cfg(unix)]
+#[test]
+fn a_copy_under_way_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempdir();
+    let (a, b) = (d.path().join("a"), d.path().join("b"));
+    std::fs::File::create(&a).unwrap().set_len(256 << 20).unwrap();
+    std::fs::set_permissions(&a, std::fs::Permissions::from_mode(0o600)).unwrap();
+    if std::fs::metadata(&a).unwrap().permissions().mode() & 0o777 != 0o600 {
+        return;
+    }
+    std::thread::scope(|s| {
+        let copying = s.spawn(|| RealFs.copy_file(&a, &b, &AtomicBool::new(false)));
+        while !copying.is_finished() {
+            if let Ok(m) = std::fs::metadata(&b) {
+                assert_eq!(m.permissions().mode() & 0o777, 0o600);
+            }
+        }
+        copying.join().unwrap().unwrap();
+    });
+}
+
+/// Like some network drives, `/proc` can't sync folders.
+#[cfg(target_os = "linux")]
+#[test]
+fn folders_that_cannot_be_synced_are_no_error() {
+    RealFs.sync_dir(Path::new("/proc")).unwrap();
+    assert!(RealFs.sync_dir(Path::new("/proc/no such folder")).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_link_to_a_folder_is_copied_and_removed() {
+    let d = tempdir();
+    let (folder, link, copy) = (d.path().join("folder"), d.path().join("link"), d.path().join("copy"));
+    std::fs::create_dir(&folder).unwrap();
+    if std::os::windows::fs::symlink_dir(&folder, &link).is_err() {
+        return;
+    }
+    RealFs.copy_file(&link, &copy, &AtomicBool::new(false)).unwrap();
+    RealFs.remove_file(&copy).unwrap();
+    assert!(std::fs::symlink_metadata(&copy).is_err() && folder.exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn copies_keep_alternate_streams() {
+    let d = tempdir();
+    let (a, b) = (d.path().join("a"), d.path().join("b"));
+    std::fs::write(&a, "x").unwrap();
+    let stream = |p: &Path| format!("{}:Zone.Identifier", p.display());
+    // Without stream support the write fails or makes a file of that name.
+    if std::fs::write(stream(&a), "zone").is_err() || std::fs::read_dir(d.path()).unwrap().count() != 1 {
+        return;
+    }
+    RealFs.copy_file(&a, &b, &AtomicBool::new(false)).unwrap();
+    assert_eq!(std::fs::read_to_string(stream(&b)).unwrap(), "zone");
+}
+
+#[test]
+fn long_paths_are_renamed() {
+    let d = tempdir();
+    let dir = (0..6).fold(d.path().to_path_buf(), |p, _| p.join("a".repeat(60)));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("x"), "x").unwrap();
+    RealFs.rename_noreplace(&dir.join("x"), &dir.join("y")).unwrap();
+    assert!(dir.join("y").exists());
+    assert!(RealFs.available_space(&dir).is_ok());
+    #[cfg(windows)]
+    {
+        let dir = PathBuf::from(dir.display().to_string().replace('\\', "/"));
+        RealFs.rename_noreplace(&dir.join("y"), &dir.join("x")).unwrap();
+    }
 }
 
 #[test]
@@ -265,14 +459,14 @@ proptest! {
         if resume {
             let stop = ex.run(&AtomicBool::new(false), &mut |_, _| {});
             prop_assert!(matches!(stop, Stop::Finished), "{:?}", stop);
-            ex.finish(EndStatus::Complete).unwrap();
+            ex.finish().unwrap();
             for p in ok_rows {
                 prop_assert!(p.exists(), "{:?} missing", p);
             }
             prop_assert!(!tree(r).keys().any(|k| k.contains(".~rn-")));
         } else {
             prop_assert!(ex.rollback().is_empty());
-            ex.finish(EndStatus::RolledBack).unwrap();
+            ex.finish().unwrap();
             prop_assert_eq!(tree(r), before);
         }
     }
@@ -293,7 +487,7 @@ fn copy_keeps_times_and_permissions_and_undo_spares_edited_copies() {
     }
     let (_t, store) = common::store();
     let mut c = common::file(&src, r.join("out/b.txt"));
-    c.action = edict_engine::plan::Action::Copy;
+    c.action = Action::Copy;
     c.verify = true;
     let p = common::plan(&RealFs, &[c]);
     let run = common::execute(&RealFs, &store, &p);
@@ -314,8 +508,7 @@ fn copy_keeps_times_and_permissions_and_undo_spares_edited_copies() {
     );
     // Edit the copy: undo must keep it.
     std::fs::write(&copy, b"edited!").unwrap();
-    let j = common::journal(&store, &run.run_id);
-    let ops = recover::undo_ops(&j).unwrap();
+    let ops = store.undo_ops(&run.run_id).unwrap();
     let header = exec::header(&store, RunKind::Undo, Some(run.run_id), None, &ops);
     let mut ex = Executor::begin(&RealFs, &store, header, ops).unwrap();
     assert!(matches!(ex.run(&AtomicBool::new(false), &mut |_, _| {}), Stop::Failed { .. }));
@@ -335,7 +528,7 @@ fn transfer_between_volumes() {
     std::fs::write(&a, b"payload").unwrap();
     let (_t, store) = common::store();
     let mut c = common::file(&a, &b);
-    c.action = edict_engine::plan::Action::MoveTo;
+    c.action = Action::MoveTo;
     let p = common::plan(&RealFs, &[c]);
     assert_eq!(p.rows[0].status, RowStatus::Ok, "{:?}", p.rows);
     assert!(p.ops.iter().any(|o| matches!(o, edict_engine::Op::Transfer { .. })), "{:?}", p.ops);
@@ -396,7 +589,7 @@ proptest! {
         let status = recover::analyse(&RealFs, &journal).unwrap();
         let mut ex = Executor::resume(&RealFs, &journal, status).unwrap();
         prop_assert!(ex.rollback().is_empty());
-        ex.finish(EndStatus::RolledBack).unwrap();
+        ex.finish().unwrap();
         prop_assert_eq!(tree(r), before);
     }
 }

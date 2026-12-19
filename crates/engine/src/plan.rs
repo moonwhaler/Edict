@@ -3,8 +3,9 @@
 //! - collisions are detected on case-folded, NFC-normalised keys wherever the
 //!   target directory is (or may be) case-insensitive
 //! - a target occupied by a file that itself moves away in the same plan is
-//!   fine; chains are ordered so the occupant moves first, cycles and
-//!   case-only renames go through a temporary name in the same directory
+//!   fine for renames on one drive; chains are ordered so the occupant moves
+//!   first, cycles and case-only renames go through a temporary name in the
+//!   same directory
 //! - missing target directories become explicit `Mkdir` ops (undoable)
 //! - files are renamed first (under their old paths), then directories,
 //!   deepest first
@@ -18,8 +19,8 @@ use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::branding::TEMP_PREFIX;
-use crate::fs::{CaseMode, Fs, Identity, probe_case, stat_opt};
-use crate::model::ItemKind;
+use crate::fs::{CaseMode, DirCache, Fs, Identity, probe_case, stat_opt};
+use crate::model::{ItemKind, split_name};
 use crate::pathenc;
 use crate::problem::Problem;
 
@@ -29,6 +30,9 @@ pub struct Candidate {
     pub source: PathBuf,
     pub kind: ItemKind,
     pub target: Result<PathBuf, Vec<Problem>>,
+    /// The stem the steps gave the target. [`Candidate::target_stem`] uses it
+    /// while it fits `target`.
+    pub stem: Option<String>,
     /// Companion group: rows of one group succeed or fail together.
     pub group: Option<Grouping>,
     pub action: Action,
@@ -51,7 +55,14 @@ pub enum Action {
 
 impl Candidate {
     pub fn new(source: PathBuf, kind: ItemKind, target: Result<PathBuf, Vec<Problem>>) -> Self {
-        Self { source, kind, target, group: None, action: Action::Rename, verify: false }
+        Self { source, kind, target, stem: None, group: None, action: Action::Rename, verify: false }
+    }
+
+    /// The target's name without its extension.
+    pub fn target_stem(&self) -> Option<String> {
+        let name = self.target.as_ref().ok()?.file_name()?.to_str()?;
+        let fits = |s: &&String| name.strip_prefix(s.as_str()).is_some_and(|r| r.is_empty() || r.starts_with('.'));
+        Some(self.stem.as_ref().filter(fits).cloned().unwrap_or_else(|| split_name(name, self.kind).0))
     }
 }
 
@@ -150,17 +161,16 @@ pub enum Op {
     },
 }
 
-/// A fresh temporary name next to `near`, for ops created at undo time.
-pub fn fresh_temp(near: &Path, salt: usize) -> PathBuf {
-    let dir = near.parent().unwrap_or(Path::new(""));
-    dir.join(format!("{TEMP_PREFIX}{}-u{salt}", seed()))
+fn temp_next_to(path: &Path, name: &str) -> PathBuf {
+    path.with_file_name(format!("{TEMP_PREFIX}{name}"))
 }
 
 impl Op {
     /// The op that reverts this one. Copy and transfer need the identity of
     /// the file they created (`result`); without it they were not applied
-    /// and there is nothing to revert. `salt` keeps temp names unique.
-    pub fn undo(&self, result: Option<&Identity>, salt: usize) -> Option<Op> {
+    /// and there is nothing to revert. `temp_name` is for the op's temp file
+    /// and must be unique.
+    pub fn undo(&self, result: Option<&Identity>, temp_name: &str) -> Option<Op> {
         Some(match self {
             Op::Rename { from, to, id, group } => {
                 Op::Rename { from: to.clone(), to: from.clone(), id: id.clone(), group: *group }
@@ -177,7 +187,7 @@ impl Op {
             Op::Transfer { from, to, verify, group, .. } => Op::Transfer {
                 from: to.clone(),
                 to: from.clone(),
-                temp: fresh_temp(from, salt),
+                temp: temp_next_to(from, temp_name),
                 id: result?.clone(),
                 verify: *verify,
                 group: *group,
@@ -185,17 +195,12 @@ impl Op {
             Op::Uncopy { from, to, id, group, .. } => Op::Copy {
                 from: from.clone(),
                 to: to.clone(),
-                temp: fresh_temp(to, salt),
+                temp: temp_next_to(to, temp_name),
                 id: id.clone(),
                 verify: false,
                 group: *group,
             },
         })
-    }
-
-    /// Whether the op moves a file away from `from` (so its path frees up).
-    pub fn vacates(&self) -> bool {
-        matches!(self, Op::Rename { .. } | Op::Transfer { .. })
     }
 
     /// Whether the op creates a file whose identity is recorded in the journal.
@@ -219,6 +224,17 @@ impl Op {
             Op::Rename { from, to, .. } | Op::Uncopy { from, to, .. } => vec![from, to],
             Op::Copy { from, to, temp, .. } | Op::Transfer { from, to, temp, .. } => vec![from, to, temp],
             Op::Mkdir { path } | Op::Rmdir { path } => vec![path],
+        }
+    }
+
+    /// Where the op starts and where it leads.
+    pub fn ends(&self) -> (&Path, Option<&Path>) {
+        match self {
+            Op::Rename { from, to, .. }
+            | Op::Copy { from, to, .. }
+            | Op::Transfer { from, to, .. }
+            | Op::Uncopy { from, to, .. } => (from, Some(to)),
+            Op::Mkdir { path } | Op::Rmdir { path } => (path, None),
         }
     }
 
@@ -250,30 +266,29 @@ impl Plan {
     }
 }
 
-/// Case mode of a directory, probing its nearest existing ancestor.
-fn dir_mode(fs: &dyn Fs, dir: &Path) -> CaseMode {
-    let mut probe = dir;
-    loop {
-        match stat_opt(fs, probe) {
-            Ok(Some(id)) if id.kind == ItemKind::Dir => return probe_case(fs, probe),
-            Ok(None) => match probe.parent() {
-                Some(p) => probe = p,
-                None => return CaseMode::Insensitive,
-            },
-            _ => return CaseMode::Insensitive,
+/// The directory itself, or its nearest ancestor that exists.
+fn existing_dir<'p>(fs: &dyn Fs, dir: &'p Path) -> Option<&'p Path> {
+    for dir in dir.ancestors() {
+        match stat_opt(fs, dir) {
+            Ok(None) => {}
+            Ok(Some(id)) if id.kind == ItemKind::Dir => return Some(dir),
+            _ => return None,
         }
     }
+    None
 }
 
-/// Case-folding keys. Each distinct directory is probed once, in parallel.
-struct Keys<'a> {
-    fs: &'a dyn Fs,
+/// Case-folding keys for paths in the probed directories, and in those that
+/// are missing on the way to them.
+struct Keys {
     /// Keyed by the raw bytes of the directory path (cheaper to hash than `Path`).
     modes: HashMap<std::ffi::OsString, CaseMode>,
 }
 
-impl<'a> Keys<'a> {
-    fn probe<'p>(fs: &'a dyn Fs, dirs: impl Iterator<Item = &'p Path>) -> Self {
+impl Keys {
+    /// Reads each existing directory once, in parallel. A missing one has the
+    /// mode of its nearest ancestor that exists.
+    fn probe<'p>(fs: &dyn Fs, dirs: impl Iterator<Item = &'p Path>) -> Self {
         // Items usually share parents: skip runs of the same directory cheaply.
         let mut distinct: HashSet<&std::ffi::OsStr> = HashSet::new();
         let mut last: Option<&std::ffi::OsStr> = None;
@@ -284,17 +299,24 @@ impl<'a> Keys<'a> {
                 last = Some(d);
             }
         }
-        let list: Vec<&std::ffi::OsStr> = distinct.into_iter().collect();
-        let modes: HashMap<std::ffi::OsString, CaseMode> =
-            list.par_iter().map(|d| (d.to_os_string(), dir_mode(fs, Path::new(d)))).collect();
-        Self { fs, modes }
+        let found: Vec<(&Path, Option<&Path>)> = distinct
+            .into_par_iter()
+            .map(|d| {
+                let dir = Path::new(d);
+                (dir, existing_dir(fs, dir))
+            })
+            .collect();
+        let existing: HashSet<&Path> = found.iter().filter_map(|(_, e)| *e).collect();
+        let probed: HashMap<&Path, CaseMode> = existing.into_par_iter().map(|d| (d, probe_case(fs, d))).collect();
+        let mode = |e: Option<&Path>| e.and_then(|e| probed.get(e)).copied().unwrap_or(CaseMode::Insensitive);
+        let mut modes: HashMap<_, _> = found.iter().map(|(d, e)| (d.as_os_str().to_owned(), mode(*e))).collect();
+        modes.extend(probed.iter().map(|(d, m)| (d.as_os_str().to_owned(), *m)));
+        Self { modes }
     }
 
     fn key(&self, path: &Path) -> String {
-        let mode = match path.parent() {
-            Some(p) => self.modes.get(p.as_os_str()).copied().unwrap_or_else(|| dir_mode(self.fs, p)),
-            None => CaseMode::Insensitive,
-        };
+        let mode = path.ancestors().skip(1).find_map(|d| self.modes.get(d.as_os_str()));
+        let mode = mode.copied().unwrap_or(CaseMode::Insensitive);
         let Some(text) = path.to_str() else {
             // Not Unicode: exact bytes, never merged with anything else.
             return format!("\0{path:?}");
@@ -317,10 +339,9 @@ struct Temps<'a> {
 
 impl Temps<'_> {
     fn next(&mut self, near: &Path) -> PathBuf {
-        let dir = near.parent().unwrap_or(Path::new(""));
         loop {
             self.n += 1;
-            let p = dir.join(format!("{TEMP_PREFIX}{}-{}", self.seed, self.n));
+            let p = temp_next_to(near, &format!("{}-{}", self.seed, self.n));
             if !self.used.contains(&p) && matches!(stat_opt(self.fs, &p), Ok(None)) {
                 self.used.insert(p.clone());
                 return p;
@@ -329,7 +350,9 @@ impl Temps<'_> {
     }
 }
 
-fn seed() -> String {
+/// A prefix that keeps the temporary names of one plan or undo apart from
+/// those of others.
+pub(crate) fn seed() -> String {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
     format!("{:x}{:x}", std::process::id() & 0xffff, nanos)
 }
@@ -467,10 +490,9 @@ pub fn build_cancellable(fs: &dyn Fs, cands: &[Candidate], cancel: &AtomicBool) 
     let mut sorted = active.clone();
     sorted.par_sort_unstable_by(|&a, &b| tkey[a].cmp(&tkey[b]));
     for run in sorted.chunk_by(|&a, &b| tkey[a] == tkey[b]).filter(|r| r.len() > 1) {
+        let Some(&first) = run.iter().min() else { continue };
         for &i in run {
-            let mut with: Vec<usize> = run.iter().copied().filter(|&j| j != i).collect();
-            with.sort_unstable();
-            problems[i].push(Problem::DuplicateTarget { with });
+            problems[i].push(Problem::DuplicateTarget { first, others: run.len() - 1 });
         }
     }
 
@@ -502,32 +524,29 @@ pub fn build_cancellable(fs: &dyn Fs, cands: &[Candidate], cancel: &AtomicBool) 
     let mut dest_dir: Vec<Option<(PathBuf, Option<u64>)>> = vec![None; n];
     let mut blocker: Vec<Option<usize>> = vec![None; n];
     let mut mkdirs: Vec<Vec<PathBuf>> = vec![Vec::new(); n];
+    let mut listings = DirCache::new(fs);
     for (&i, probe) in to_probe.iter().zip(probes) {
-        let (Some(probe), Some(sid)) = (probe, src_id[i].as_ref()) else { continue };
+        let (Some(probe), Some(sid), Some(t)) = (probe, src_id[i].as_ref(), target(i)) else { continue };
         let copy = cands[i].action == Action::Copy;
         match probe {
-            Probe::Exists(tid) if copy => {
-                // A copy may wait for a file that moves away, never replace one.
-                if let Some(&j) = by_source.get(&tkey[i])
-                    && j != i
-                    && src_id[j].as_ref().is_some_and(|s| s.same_file(&tid))
-                {
-                    blocker[i] = Some(j);
-                } else {
-                    problems[i].push(Problem::TargetExists);
-                }
-            }
+            Probe::Exists(_) if copy => problems[i].push(Problem::TargetExists),
             Probe::Exists(tid) => {
-                if sid.same_file(&tid) {
-                    // Same file under another spelling (case or normalisation only).
+                let same = sid.same_file(&tid);
+                if same && keys.key(&cands[i].source) == tkey[i] {
+                    // Another spelling of the same name (case or normalisation only).
                     needs_temp[i] = true;
                 } else if let Some(&j) = by_source.get(&tkey[i])
                     && j != i
                     && cands[j].kind == cands[i].kind
+                    && tid.dev() == sid.dev()
                     && src_id[j].as_ref().is_some_and(|s| s.same_file(&tid))
                 {
                     blocker[i] = Some(j);
+                } else if same && !(listings.exact_exists(&cands[i].source) && listings.exact_exists(t)) {
+                    // One name that the filesystem folds in its own way.
+                    needs_temp[i] = true;
                 } else {
+                    // Taken, if only by a hard link to the same file.
                     problems[i].push(Problem::TargetExists);
                 }
             }
@@ -567,20 +586,15 @@ pub fn build_cancellable(fs: &dyn Fs, cands: &[Candidate], cancel: &AtomicBool) 
         }
     }
 
-    // A row whose occupant can no longer move is blocked too (fixpoint).
-    loop {
-        let mut changed = false;
-        for &i in &active {
-            if problems[i].is_empty()
-                && let Some(j) = blocker[i]
-                && !problems[j].is_empty()
-            {
-                problems[i].push(Problem::TargetExists);
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
+    // A row whose occupant can no longer move is blocked too, and so on along
+    // the chain. Targets are distinct here, so one row at most waits for another.
+    let mut waiting: HashMap<usize, usize> =
+        active.iter().filter(|&&i| problems[i].is_empty()).filter_map(|&i| Some((blocker[i]?, i))).collect();
+    let mut stuck: Vec<usize> = waiting.keys().copied().filter(|&j| !problems[j].is_empty()).collect();
+    while let Some(j) = stuck.pop() {
+        if let Some(i) = waiting.remove(&j) {
+            problems[i].push(Problem::TargetExists);
+            stuck.push(i);
         }
     }
 
@@ -826,10 +840,17 @@ pub fn build_with_policy_cancellable(
 ) -> Option<(Plan, Vec<usize>)> {
     let mut work: Vec<Candidate> = cands.to_vec();
     let mut changed: HashSet<usize> = HashSet::new();
-    let mut suffix = vec![1usize; cands.len()];
-    let members = |id: u32| -> Vec<usize> {
-        cands.iter().enumerate().filter(|(_, c)| c.group.is_some_and(|g| g.id == id)).map(|(j, _)| j).collect()
-    };
+    let mut members: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (j, c) in cands.iter().enumerate() {
+        if let Some(g) = c.group {
+            members.entry(g.id).or_default().push(j);
+        }
+    }
+    let vacated: HashSet<&Path> =
+        cands.iter().filter(|c| c.action != Action::Copy).map(|c| c.source.as_path()).collect();
+    let occupied = |p: &Path| !vacated.contains(p) && matches!(stat_opt(fs, p), Ok(Some(_)));
+    // The last number given out, per wanted target.
+    let mut suffix: HashMap<PathBuf, usize> = HashMap::new();
     for _round in 0..64 {
         let plan = build_cancellable(fs, &work, cancel)?;
         let problem_rows: Vec<usize> = plan
@@ -843,15 +864,15 @@ pub fn build_with_policy_cancellable(
             return Some((plan, sorted(changed)));
         }
         let mut progressed = false;
+        let mut taken: HashSet<PathBuf> = work.iter().filter_map(|c| c.target.as_ref().ok().cloned()).collect();
+        let mut suffixed: HashSet<usize> = HashSet::new();
         for &i in &problem_rows {
             let RowStatus::Problems { problems } = &plan.rows[i].status else { continue };
             match policy {
                 ConflictPolicy::Skip => {
-                    let rows = match cands[i].group {
-                        Some(g) => members(g.id),
-                        None => vec![i],
-                    };
-                    for j in rows {
+                    let alone = [i];
+                    let rows = cands[i].group.and_then(|g| members.get(&g.id)).map_or(&alone[..], Vec::as_slice);
+                    for &j in rows {
                         if work[j].target.as_ref().ok() != Some(&work[j].source) {
                             work[j].target = Ok(work[j].source.clone());
                             changed.insert(j);
@@ -860,30 +881,42 @@ pub fn build_with_policy_cancellable(
                     }
                 }
                 ConflictPolicy::Suffix if problems.iter().all(Problem::is_conflict) => {
-                    // In a duplicate group the first row keeps its name.
-                    let first_of_group = problems.iter().all(|p| match p {
-                        Problem::DuplicateTarget { with } => with.iter().all(|&j| j > i),
+                    // Of several rows with one target the first keeps its name.
+                    let first = problems.iter().all(|p| match p {
+                        Problem::DuplicateTarget { first, .. } => *first == i,
                         _ => false,
                     });
-                    if first_of_group {
+                    if first && work[i].target.as_ref().is_ok_and(|t| !occupied(t)) {
                         continue;
                     }
                     // In a companion group the primary takes the suffix and
                     // the companions follow, so their names keep matching.
                     let p = cands[i].group.map_or(i, |g| g.id as usize);
-                    let Ok(base) = &cands[p].target else { continue };
-                    suffix[p] += 1;
-                    let new_target = with_suffix(base, suffix[p], cands[p].kind);
+                    if !suffixed.insert(p) {
+                        continue;
+                    }
+                    let (Ok(base), Some(stem)) = (&cands[p].target, cands[p].target_stem()) else { continue };
+                    let k = suffix.entry(base.clone()).or_insert(1);
+                    let (new_stem, new_target) = loop {
+                        *k += 1;
+                        let s = format!("{stem} ({k})");
+                        let t = with_stem(base, &stem, &s);
+                        if !taken.contains(&t) && !occupied(&t) {
+                            break (s, t);
+                        }
+                    };
+                    taken.insert(new_target.clone());
                     work[p].target = Ok(new_target.clone());
                     changed.insert(p);
                     if let Some(g) = cands[i].group {
-                        for j in members(g.id) {
+                        for &j in members.get(&g.id).into_iter().flatten() {
                             if j != p
                                 && let Some(gj) = cands[j].group
                             {
                                 work[j].target = Ok(crate::companions::companion_target(
                                     &cands[p].source,
                                     &new_target,
+                                    &new_stem,
                                     gj.role,
                                     &cands[j].source,
                                 ));
@@ -909,12 +942,8 @@ fn sorted(set: HashSet<usize>) -> Vec<usize> {
     v
 }
 
-fn with_suffix(path: &Path, k: usize, kind: ItemKind) -> PathBuf {
-    let Some(name) = path.file_name().and_then(|n| n.to_str()) else { return path.to_path_buf() };
-    let (stem, ext) = crate::model::split_name(name, kind);
-    let name = match ext {
-        Some(e) => format!("{stem} ({k}).{e}"),
-        None => format!("{stem} ({k})"),
-    };
-    path.with_file_name(name)
+/// `path` with `stem` at the start of its name replaced.
+fn with_stem(path: &Path, stem: &str, new_stem: &str) -> PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!("{new_stem}{}", &name[stem.len()..]))
 }

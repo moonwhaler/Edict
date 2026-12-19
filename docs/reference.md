@@ -16,7 +16,7 @@
 | `{n}`, `{n.name}`, `{n:auto}` | Counters; `:auto` pads to the largest number |
 | `{{`, `}}` | Literal `{` and `}` |
 
-A token without a value (no tag, no date) is **missing**: the row is blocked unless a `??` fallback provides a value. Text produced by expressions never contains `/` or `\\` (they become `_`); only literal `/` in a template with `scope = "path"` creates folders. Dates use local time unless `|utc` is used.
+A token without a value (no tag, no date) is **missing**: the row is blocked unless a `??` fallback provides a value. A file whose content can't be read is blocked even with a fallback. Text produced by expressions never contains `/` or `\\` (they become `_`); only literal `/` in a template with `scope = "path"` creates folders. Dates use local time unless `|utc` is used.
 
 ## Tokens
 
@@ -120,7 +120,7 @@ Audio, image, video and hash tokens are read from the file's content (tags, EXIF
 | `video.audio` | text | Codec of the first audio track: AAC, AC-3, Opus, … | `AAC` |
 | `video.fps` | decimal | Frames per second. | `23.976` |
 | `video.hdr` | text | HDR10 or HLG; missing for standard dynamic range. | `HDR10` |
-| `video.resolution` | text | Resolution by height: 480p, 720p, 1080p, 4K, 8K. | `1080p` |
+| `video.resolution` | text | Resolution class of the frame, wide, upright or cropped: 480p, 720p, 1080p, 1440p, 4K, 8K. | `1080p` |
 | `video.make` | text | Device maker, when the recorder stores it. | `Apple` |
 | `video.model` | text | Device model, when the recorder stores it. | `iPhone 15` |
 
@@ -185,11 +185,11 @@ Audio, image, video and hash tokens are read from the file's content (tags, EXIF
 | Form | Meaning |
 |---|---|
 | `a == b`, `a != b` | Equal / not equal. Text ignores case, numbers compare as numbers |
-| `<`, `<=`, `>`, `>=` | Order: numbers, dates (`exif.date >= '2024-01-01'`), else text. A date without a time stands for the whole day: `== '2024-07-14'` is true all that day and `<= '2024-07-14'` includes it. With a time (`'2024-07-14 10:30'`) it is exact to the minute, or to the second when seconds are written. A year (`'2024'`) or a month (`'2024-07'`) alone stands for all of it. |
+| `<`, `<=`, `>`, `>=` | Order: numbers, dates (`exif.date >= '2024-01-01'`), else text. A date without a time stands for the whole day: `== '2024-07-14'` is true all that day and `<= '2024-07-14'` includes it. With a time (`'2024-07-14 10:30'`) it is exact to the minute, or to the second when seconds are written. A year (`'2024'`) or a month (`'2024-07'`) alone stands for all of it. Other text compared with a date token is an error. |
 | `a ~ 'regex'` | Regular expression search (`(?i)` for case-insensitive) |
 | `ext in ['jpg', 'png']` | One of a list |
 | `exists(audio.album)` | The token has a value |
 | `not`, `and`, `or`, `( )` | Combine conditions |
 | `audio.year` | A bare value: true when not empty and not 0 |
 
-A missing value makes a step condition a row problem (as in templates) unless it is guarded with `exists()` or `??`. In `[filter] when` a missing value means "not matching". Counters (`n`) can be used in step conditions, not in the filter.
+A missing value makes a step condition a row problem (as in templates) unless it is guarded with `exists()` or `??`. In `[filter] when` a missing value means "not matching". Counters (`n`) and `part.NAME` can be used in step conditions, but not in the filter or in a number step: those are checked on the original name, before the steps run.

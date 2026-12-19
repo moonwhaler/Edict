@@ -3,14 +3,14 @@ import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 import { Button, TextField, DiffLine, DiffPart } from "components.slint";
 
-// Rename by example: the user types the name they want for one file; Rust
-// answers with recipes that produce it, each shown with what it does to the
-// first few files.
 // Another file under a proposal: its name now, and the new one with what
 // changed marked.
 export struct ExampleSample { original: string, target: string, parts: [DiffPart] }
 // lines: how each number typed was read; unfit: the last line is a warning.
 export struct ExampleProposal { shape: string, lines: [string], unfit: bool, samples: [ExampleSample] }
+// Rename by example: the user types the name they want for one file; Rust
+// answers with recipes that produce it, each shown with what it does to the
+// first few files.
 export global Example {
     in-out property <bool> open;
     // The example file's current name; empty when no file is loaded.
@@ -78,7 +78,7 @@ export component ExamplePanel inherits Rectangle {
                     text <=> root.wanted;
                     accessible-label: @tr("The name you want");
                     edited(t) => { Example.changed(t); }
-                    cancelled => { Example.open = false; }
+                    cancelled => { Example.open = false; return accept; }
                     accepted => { if Example.proposals.length > 0 { Example.use(0); } }
                 }
             }
@@ -99,10 +99,9 @@ export component ExamplePanel inherits Rectangle {
                         height: 32px;
                         mono: true;
                         text <=> Example.second-wanted;
-                        bound: Example.second-wanted;
                         accessible-label: @tr("The name you want for the next file");
                         edited(t) => { Example.second-edited = true; Example.second-changed(); }
-                        cancelled => { Example.open = false; }
+                        cancelled => { Example.open = false; return accept; }
                         accepted => { if Example.proposals.length > 0 { Example.use(0); } }
                     }
                     if Example.second-edited: Button {
@@ -151,7 +150,7 @@ export component ExamplePanel inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 6px;
                                     Text { text: "→"; color: Theme.accent; font-size: Theme.fs-sm; vertical-alignment: center; }
-                                    DiffLine { parts: s.parts; size: Theme.fs-sm; weight: 500; horizontal-stretch: 1; fade-to: Theme.bg; }
+                                    DiffLine { parts: s.parts; size: Theme.fs-sm; weight: 500; horizontal-stretch: 1; }
                                 }
                             }
                         }

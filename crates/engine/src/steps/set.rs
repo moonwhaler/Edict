@@ -1,9 +1,10 @@
-use serde::{Deserialize, Serialize};
-
-use super::{CheckCtx, EvalCtx, FieldIssue, NameParts, Step, StepError, check_template, yes};
 use std::sync::OnceLock;
 
+use serde::{Deserialize, Serialize};
+
+use super::fields::{Field, FieldKind, unset};
 use super::guided::compiled;
+use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, check_template, yes};
 use crate::template::Template;
 
 /// Replaces the whole name (not the extension) with the given text. Values
@@ -26,8 +27,12 @@ pub struct SetName {
 
 impl Default for SetName {
     fn default() -> Self {
-        Self { text: String::new(), enabled: true, when: None, group: None, compiled: OnceLock::new() }
+        unset()
     }
+}
+
+impl SetName {
+    pub(super) const FIELDS: &[Field] = &[Field::new("text", FieldKind::Template)];
 }
 
 impl Step for SetName {
@@ -43,5 +48,9 @@ impl Step for SetName {
 
     fn templates(&self) -> Vec<String> {
         vec![self.text.clone()]
+    }
+
+    fn summary(&self, _label: Label<'_>) -> String {
+        format!("“{}”", self.text)
     }
 }

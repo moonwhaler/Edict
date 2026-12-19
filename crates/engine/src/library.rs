@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::files;
 use crate::recipe::{self, Loaded, Recipe};
 use crate::steps::StepConfig;
 
@@ -65,7 +66,7 @@ pub fn list(dir: &Path) -> std::io::Result<Vec<Entry>> {
     for e in read.filter_map(Result::ok) {
         let p = e.path();
         if p.extension().is_some_and(|x| x == "toml") {
-            match std::fs::read_to_string(&p) {
+            match files::read_text(&p) {
                 Ok(text) => out.push(entry(p.display().to_string(), Some(p), text)),
                 Err(err) => out.push(Entry {
                     id: p.display().to_string(),
@@ -102,13 +103,7 @@ pub fn new_path(dir: &Path, name: &str) -> PathBuf {
 /// comments and unknown keys are kept.
 pub fn save(path: &Path, recipe: &Recipe, original: Option<&str>) -> Result<(), String> {
     let text = recipe::save(original.unwrap_or(""), recipe).map_err(|e| e.to_string())?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    // Write to a temp file in the same folder, then replace: never a half-written recipe.
-    let tmp = path.with_extension("toml.tmp");
-    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    files::write_atomic(path, &text).map_err(|e| e.to_string())
 }
 
 /// A saved, reusable step.

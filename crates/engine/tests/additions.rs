@@ -4,15 +4,19 @@
 
 mod common;
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use edict_engine::fs::{CachedFs, FakeFs};
+use edict_engine::exec::{Executor, Stop};
+use edict_engine::fs::{CachedFs, FakeFs, Fs};
+use edict_engine::journal::{EndStatus, RunKind};
 use edict_engine::plan::{self, Candidate, ConflictPolicy, RowStatus};
-use edict_engine::recipe;
+use edict_engine::recover::UndoError;
 use edict_engine::steps::Batch;
 use edict_engine::{Item, ItemKind};
+use edict_engine::{recipe, recover};
 use proptest::prelude::*;
 
 #[test]
@@ -27,12 +31,12 @@ fn prune_keeps_undo_chains_whole() {
     let u1 = common::undo(&fs, &store, &r1.run_id);
     let _r2 = common::execute(&fs, &store, &common::plan(&fs, &[common::file("/r/b", "/r/b1")]));
     let r3 = common::execute(&fs, &store, &common::plan(&fs, &[common::file("/r/c", "/r/c1")]));
-    assert!(store.undone().unwrap().contains(&r1.run_id));
+    assert!(store.undone().unwrap().fully.contains(&r1.run_id));
 
     // Keep one chain: the newest. Run 1 and its undo go together.
     let removed = store.prune(1, 0).unwrap();
     assert_eq!(removed, 3);
-    let left: Vec<String> = store.journals().unwrap().into_iter().map(|j| j.unwrap().header.run_id).collect();
+    let left: Vec<String> = store.runs().unwrap().into_iter().map(|j| j.unwrap().header.run_id).collect();
     assert_eq!(left, vec![r3.run_id.clone()]);
     assert!(!left.contains(&u1.run_id));
 
@@ -49,13 +53,172 @@ fn incomplete_journals_survive_pruning() {
     let (_t, store) = common::store();
     {
         let plan = common::plan(&fs, &[common::file("/r/a", "/r/a1")]);
-        let header = edict_engine::exec::header(&store, edict_engine::journal::RunKind::Run, None, None, &plan.ops);
-        let _ex = edict_engine::exec::Executor::begin(&fs, &store, header, plan.ops).unwrap();
+        let header = edict_engine::exec::header(&store, RunKind::Run, None, None, &plan.ops);
+        let _ex = Executor::begin(&fs, &store, header, plan.ops).unwrap();
         // dropped without finishing: incomplete
     }
     common::execute(&fs, &store, &common::plan(&fs, &[common::file("/r/b", "/r/b1")]));
     assert_eq!(store.prune(1, 0).unwrap(), 0);
     assert_eq!(store.incomplete().unwrap().len(), 1);
+}
+
+#[test]
+fn a_torn_journal_tail_does_not_block_recovery() {
+    let fs = FakeFs::new(false);
+    fs.add_file("/r/a", 0);
+    for tail in [&b"{\"t\":\"do"[..], b"\0\0\0\0", b"{\"t\":\"done\",\"upto\":1}", b"\xff\n{\"t\":\"ready\"}\n"] {
+        let (_t, store) = common::store();
+        let plan = common::plan(&fs, &[common::file("/r/a", "/r/b")]);
+        let header = edict_engine::exec::header(&store, RunKind::Run, None, None, &plan.ops);
+        let path = store.journal_path(&header.run_id);
+        drop(Executor::begin(&fs, &store, header, plan.ops).unwrap());
+        std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(tail).unwrap();
+
+        let journal = store.incomplete().unwrap().remove(0);
+        let status = recover::analyse(&fs, &journal).unwrap();
+        let mut ex = Executor::resume(&fs, &journal, status).unwrap();
+        assert!(matches!(ex.run(&AtomicBool::new(false), &mut |_, _| {}), Stop::Finished));
+        let run = ex.finish().unwrap();
+        assert!(store.incomplete().unwrap().is_empty(), "tail {tail:?}");
+        common::undo(&fs, &store, &run.run_id);
+    }
+}
+
+/// Only the line break after the end marker is missing.
+#[test]
+fn a_torn_end_marker_is_recovered() {
+    let fs = FakeFs::new(false);
+    fs.add_file("/r/a", 0);
+    let (_t, store) = common::store();
+    let run = common::execute(&fs, &store, &common::plan(&fs, &[common::file("/r/a", "/r/b")]));
+    let path = store.journal_path(&run.run_id);
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.trim_end()).unwrap();
+
+    let journal = store.incomplete().unwrap().remove(0);
+    let status = recover::analyse(&fs, &journal).unwrap();
+    Executor::resume(&fs, &journal, status).unwrap().finish().unwrap();
+    assert!(store.incomplete().unwrap().is_empty());
+    common::undo(&fs, &store, &run.run_id);
+}
+
+#[test]
+fn a_journal_cut_before_ready_blocks_nothing_and_is_pruned() {
+    let fs = FakeFs::new(false);
+    fs.add_file("/r/a", 0);
+    let (_t, store) = common::store();
+    let plan = common::plan(&fs, &[common::file("/r/a", "/r/b")]);
+    let header = edict_engine::exec::header(&store, RunKind::Run, None, None, &plan.ops);
+    let path = store.journal_path(&header.run_id);
+    drop(Executor::begin(&fs, &store, header, plan.ops).unwrap());
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, &text[..text.find("ready").unwrap()]).unwrap();
+    assert!(store.incomplete().unwrap().is_empty());
+    {
+        let _running = store.lock().unwrap();
+        assert_eq!(store.prune(100, 100).unwrap(), 0, "a run in progress may be writing it");
+    }
+    assert_eq!(store.prune(100, 100).unwrap(), 1);
+    assert!(!path.exists());
+}
+
+/// An undo stopped inside a swap leaves nothing half swapped, and undoing
+/// the run again finishes it.
+#[test]
+fn a_stopped_undo_can_be_continued() {
+    let fs = FakeFs::new(false);
+    for n in ["a", "b", "c", "d"] {
+        fs.add_file(format!("/r/{n}"), 0);
+    }
+    let before = fs.snapshot();
+    let (_t, store) = common::store();
+    let swaps = [("a", "b"), ("b", "a"), ("c", "d"), ("d", "c")]
+        .map(|(f, t)| common::file(format!("/r/{f}"), format!("/r/{t}")));
+    let run = common::execute(&fs, &store, &common::plan(&fs, &swaps));
+
+    let ops = store.undo_ops(&run.run_id).unwrap();
+    assert_eq!(ops.len(), 6);
+    let header = edict_engine::exec::header(&store, RunKind::Undo, Some(run.run_id.clone()), None, &ops);
+    let mut ex = Executor::begin(&fs, &store, header, ops).unwrap();
+    let cancel = AtomicBool::new(false);
+    let stop = ex.run(&cancel, &mut |done, _| cancel.store(done == 4, Ordering::Relaxed));
+    assert!(matches!(stop, Stop::Cancelled));
+    assert!(ex.settle().is_empty());
+    assert_eq!(ex.finish().unwrap().status, EndStatus::Partial);
+    assert!(fs.snapshot().iter().all(|(p, _)| !p.to_string_lossy().contains(".~rn-")), "{:?}", fs.snapshot());
+
+    let undone = store.undone().unwrap();
+    assert!(!undone.fully.contains(&run.run_id));
+    assert!(undone.partly.contains_key(&run.run_id));
+    assert_eq!(store.last_undoable().unwrap().as_ref(), Some(&run.run_id));
+    let rest = store.undo_ops(&run.run_id).unwrap();
+    assert_eq!(rest.len(), 3);
+    let header = edict_engine::exec::header(&store, RunKind::Undo, Some(run.run_id.clone()), None, &rest);
+    let mut ex = Executor::begin(&fs, &store, header, rest).unwrap();
+    assert!(matches!(ex.run(&AtomicBool::new(false), &mut |_, _| {}), Stop::Finished));
+    assert_eq!(ex.finish().unwrap().status, EndStatus::Complete);
+    assert_eq!(fs.snapshot(), before);
+    assert!(store.undone().unwrap().fully.contains(&run.run_id));
+    assert!(matches!(store.undo_ops(&run.run_id), Err(UndoError::AlreadyUndone(_))));
+}
+
+/// A run or undo that skipped every file changed nothing: it ends as partial,
+/// and is neither undone itself nor makes another run count as undone.
+#[test]
+fn skipping_everything_leaves_nothing_in_effect() {
+    let fs = FakeFs::new(false);
+    for n in ["a", "b", "c"] {
+        fs.add_file(format!("/r/{n}"), 0);
+    }
+    let (_t, store) = common::store();
+    let skip_all = |kind, undo_of, ops: Vec<plan::Op>| {
+        let header = edict_engine::exec::header(&store, kind, undo_of, None, &ops);
+        let mut ex = Executor::begin(&fs, &store, header, ops).unwrap();
+        while let Stop::Failed { error, .. } = ex.run(&AtomicBool::new(false), &mut |_, _| {}) {
+            ex.skip(&error.to_string());
+        }
+        let summary = ex.finish().unwrap();
+        assert_eq!((summary.status, summary.done), (EndStatus::Partial, 0));
+        assert!(!store.runs().unwrap().pop().unwrap().unwrap().in_effect());
+        summary.run_id
+    };
+    let pairs = [common::file("/r/a", "/r/a1"), common::file("/r/b", "/r/b1")];
+    let run = common::execute(&fs, &store, &common::plan(&fs, &pairs)).run_id;
+
+    for (from, to) in [("/r/a1", "/r/a2"), ("/r/b1", "/r/b2")] {
+        fs.rename_noreplace(from.as_ref(), to.as_ref()).unwrap();
+    }
+    skip_all(RunKind::Undo, Some(run.clone()), store.undo_ops(&run).unwrap());
+    let undone = store.undone().unwrap();
+    assert!(undone.fully.is_empty() && undone.partly.is_empty());
+
+    let ops = common::plan(&fs, &[common::file("/r/c", "/r/c1")]).ops;
+    fs.rename_noreplace("/r/c".as_ref(), "/r/c2".as_ref()).unwrap();
+    let nothing = skip_all(RunKind::Run, None, ops);
+    assert!(matches!(store.undo_ops(&nothing), Err(UndoError::NothingToUndo(_))));
+    assert_eq!(store.last_undoable().unwrap(), Some(run.clone()));
+
+    for (from, to) in [("/r/a2", "/r/a1"), ("/r/b2", "/r/b1")] {
+        fs.rename_noreplace(from.as_ref(), to.as_ref()).unwrap();
+    }
+    assert_eq!(common::undo(&fs, &store, &run).status, EndStatus::Complete);
+}
+
+#[test]
+fn run_info_matches_the_whole_journal() {
+    let fs = FakeFs::new(false);
+    fs.add_file("/r/a", 0);
+    let (_t, store) = common::store();
+    let run = common::execute(&fs, &store, &common::plan(&fs, &[common::file("/r/a", "/r/new/a")]));
+    let info = store.runs().unwrap().remove(0).unwrap();
+    assert_eq!((info.end, info.rename_count()), (Some(EndStatus::Complete), 1));
+    assert!(info.in_effect() && info.reached_the_end());
+    // Journals written without the count are read in full for it.
+    let path = store.journal_path(&run.run_id);
+    let text = std::fs::read_to_string(&path).unwrap().replacen(",\"renames\":1", "", 1);
+    std::fs::write(&path, text).unwrap();
+    let info = store.runs().unwrap().remove(0).unwrap();
+    assert_eq!((info.header.renames, info.rename_count()), (None, 1));
 }
 
 #[test]

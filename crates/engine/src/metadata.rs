@@ -3,6 +3,7 @@
 //! crate implements [`MetaSource`].
 
 use std::collections::HashMap;
+use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -41,7 +42,10 @@ pub enum Family {
     /// Name, path and filesystem metadata: always available.
     File,
     Audio,
+    /// EXIF.
     Image,
+    /// Caption data (XMP, IPTC) and place of an image.
+    Xmp,
     Video,
     /// Title, author and pages of PDF, EPUB and office documents.
     Document,
@@ -55,7 +59,7 @@ impl Family {
         match self {
             Family::File => "File",
             Family::Audio => "Audio",
-            Family::Image => "Image (EXIF)",
+            Family::Image | Family::Xmp => "Image (EXIF)",
             Family::Video => "Video",
             Family::Document => "Document",
             Family::Media => "Media",
@@ -71,6 +75,7 @@ impl Family {
             Family::Media => &[Family::Image, Family::Video, Family::Audio],
             Family::Audio => &[Family::Audio],
             Family::Image => &[Family::Image],
+            Family::Xmp => &[Family::Xmp],
             Family::Video => &[Family::Video],
             Family::Document => &[Family::Document],
             Family::Hash(HashAlg::Crc32) => &[Family::Hash(HashAlg::Crc32)],
@@ -84,7 +89,7 @@ impl Family {
     /// Values of this family are read from the file's content by one reader
     /// (not the name or file system, not a mix of readers, not a checksum).
     pub fn slot_is_read(self) -> bool {
-        matches!(self, Family::Audio | Family::Image | Family::Video | Family::Document)
+        matches!(self, Family::Audio | Family::Image | Family::Xmp | Family::Video | Family::Document)
     }
 
     /// Slot of a readable family in per-item caches.
@@ -94,20 +99,25 @@ impl Family {
             Family::Image => 1,
             Family::Video => 2,
             Family::Document => 3,
-            Family::Hash(a) => 4 + a as usize,
+            Family::Xmp => 4,
+            Family::Hash(a) => 5 + a as usize,
             Family::File | Family::Media => return None,
         })
     }
 }
 
-pub(crate) const SLOTS: usize = 9;
+pub(crate) const SLOTS: usize = 10;
 
-/// A value as read from a file. Dates without a time zone (most EXIF dates)
-/// are interpreted in the batch's time zone when a template uses them.
+/// A value as read from a file. A date whose own UTC offset is stored with it
+/// is a [`Value::DateTime`]; the other dates get the batch's time zone when a
+/// template uses them.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MetaValue {
     Value(Value),
+    /// A local date without a time zone (most EXIF dates).
     Naive(jiff::civil::DateTime),
+    /// A moment stored in UTC (video headers).
+    Instant(jiff::Timestamp),
 }
 
 impl MetaValue {
@@ -118,6 +128,7 @@ impl MetaValue {
                 Ok(z) => Value::DateTime(z),
                 Err(_) => Value::Missing,
             },
+            MetaValue::Instant(ts) => Value::DateTime(ts.to_zoned_datetime(tz.clone())),
         }
     }
 }
@@ -134,8 +145,9 @@ pub type MetaRecord = HashMap<&'static str, MetaValue>;
 
 /// Reads metadata. Implementations cache and must be cheap on repeated calls.
 pub trait MetaSource: Send + Sync {
-    /// `None` when the file can't be read or has nothing of this family.
-    fn read(&self, path: &Path, family: Family) -> Option<Arc<MetaRecord>>;
+    /// `None` when the file has nothing of this family; an error when that
+    /// can't be told because the file can't be read.
+    fn read(&self, path: &Path, family: Family) -> io::Result<Option<Arc<MetaRecord>>>;
 
     /// Reads `families` for all `items` ahead of evaluation (in parallel,
     /// cancellable). Returns `false` when cancelled. The default does nothing:

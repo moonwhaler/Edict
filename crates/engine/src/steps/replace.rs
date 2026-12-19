@@ -3,7 +3,8 @@ use std::sync::OnceLock;
 use regex::{NoExpand, Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 
-use super::{CheckCtx, EvalCtx, FieldIssue, NameParts, Scope, Step, StepError, edit_scope, yes};
+use super::fields::{Field, FieldKind};
+use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Scope, Step, StepError, edit_scope, yes};
 
 /// Replaces a literal text or a regular expression.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -34,6 +35,15 @@ pub struct Replace {
 }
 
 impl Replace {
+    pub(super) const FIELDS: &[Field] = &[
+        Field::new("find", FieldKind::Text).required(),
+        Field::new("replace", FieldKind::Text),
+        Field::new("regex", FieldKind::Switch),
+        Field::new("case_sensitive", FieldKind::Switch),
+        Field::new("occurrence", FieldKind::NonZero),
+        Field::choice("scope", Scope::CHOICES),
+    ];
+
     pub fn new(find: impl Into<String>, replace: impl Into<String>) -> Self {
         Self {
             find: find.into(),
@@ -108,6 +118,10 @@ impl Step for Replace {
             });
         }
         out
+    }
+
+    fn summary(&self, _label: Label<'_>) -> String {
+        format!("“{}” → “{}”{}", self.find, self.replace, if self.regex { "  (.*)" } else { "" })
     }
 }
 

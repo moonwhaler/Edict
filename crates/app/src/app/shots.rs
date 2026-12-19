@@ -102,8 +102,8 @@ fn readme_shots() {
 
     ui.invoke_mode_changed(1);
     preview_now(&app);
-    ui.invoke_wb_search("beach".into());
-    ui.invoke_wb_pick(0);
+    ui.global::<Inspect>().invoke_search("beach".into());
+    ui.global::<Inspect>().invoke_pick(0);
     preview_now(&app);
     shot("inspect");
     ui.invoke_mode_changed(0);

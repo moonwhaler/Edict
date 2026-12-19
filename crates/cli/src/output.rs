@@ -6,9 +6,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use edict_engine::exec::Summary;
-use edict_engine::journal::{EndStatus, Journal, RunKind};
+use edict_engine::journal::{EndStatus, Info, RunKind};
 use edict_engine::plan::{Op, Plan, RowStatus};
+use edict_engine::store::Undone;
 use serde::Serialize;
+
+use crate::Outcome;
 
 fn cwd() -> Option<PathBuf> {
     std::env::current_dir().ok()
@@ -70,13 +73,21 @@ pub fn plan_table(plan: &Plan, adjusted: &[usize], all: bool) {
         let _ = writeln!(out, "{line}");
     }
     let unchanged = plan.rows.iter().filter(|r| r.status == RowStatus::Unchanged).count();
-    eprintln!(
+    err!(
         "{} to rename, {} with problems, {} unchanged{}",
         plan.change_count(),
         plan.problem_count(),
         unchanged,
         if adjusted.is_empty() { String::new() } else { format!(", {} adjusted by --on-conflict", adjusted.len()) }
     );
+}
+
+#[derive(Serialize)]
+struct RunJson<'a> {
+    version: u32,
+    plan: PlanJson<'a>,
+    unreadable: Vec<UnreadableJson<'a>>,
+    result: Option<ResultJson<'a>>,
 }
 
 #[derive(Serialize)]
@@ -88,15 +99,51 @@ struct PlanJson<'a> {
     operations: usize,
 }
 
-pub fn plan_json(plan: &Plan, adjusted: &[usize]) -> Result<()> {
-    let j = PlanJson {
-        rows: &plan.rows,
-        adjusted_rows: adjusted,
-        changes: plan.change_count(),
-        problems: plan.problem_count(),
-        operations: plan.ops.len(),
+#[derive(Serialize)]
+struct UnreadableJson<'a> {
+    #[serde(with = "edict_engine::pathenc")]
+    path: PathBuf,
+    error: &'a str,
+}
+
+#[derive(Serialize)]
+struct ResultJson<'a> {
+    run_id: &'a str,
+    status: EndStatus,
+    applied: usize,
+    skipped: usize,
+    reverted: usize,
+    errors: &'a [String],
+}
+
+/// The one object `run --format json` prints, documented in the user guide.
+/// A change that breaks readers raises `version`.
+pub fn run_json(
+    plan: &Plan,
+    adjusted: &[usize],
+    unreadable: &[(PathBuf, String)],
+    outcome: Option<&Outcome>,
+) -> Result<()> {
+    let j = RunJson {
+        version: 1,
+        plan: PlanJson {
+            rows: &plan.rows,
+            adjusted_rows: adjusted,
+            changes: plan.change_count(),
+            problems: plan.problem_count(),
+            operations: plan.ops.len(),
+        },
+        unreadable: unreadable.iter().map(|(path, error)| UnreadableJson { path: path.clone(), error }).collect(),
+        result: outcome.map(|Outcome { summary, errors }| ResultJson {
+            run_id: &summary.run_id,
+            status: summary.status,
+            applied: summary.done,
+            skipped: summary.skipped,
+            reverted: summary.reverted,
+            errors,
+        }),
     };
-    println!("{}", serde_json::to_string_pretty(&j)?);
+    out!("{}", serde_json::to_string_pretty(&j)?);
     Ok(())
 }
 
@@ -118,20 +165,23 @@ impl Progress {
         let pct = done * 100 / total.max(1);
         if pct != self.last {
             self.last = pct;
-            eprint!("\r{done}/{total} ({pct}%)");
+            let _ = write!(std::io::stderr(), "\r{done}/{total} ({pct}%)");
         }
     }
 
     pub fn finish(&self) {
         if self.enabled && self.total > 0 {
-            eprintln!();
+            err!();
         }
     }
 }
 
-pub fn summary(run_id: &str, s: &Summary, kind: RunKind) {
+pub fn summary(s: &Summary, kind: RunKind) {
+    let run_id = &s.run_id;
     let what = match s.status {
         EndStatus::Complete => "done",
+        EndStatus::Partial if s.done == 0 && kind == RunKind::Undo => "nothing undone",
+        EndStatus::Partial if s.done == 0 => "nothing applied",
         EndStatus::Partial => "partially applied",
         EndStatus::RolledBack => "rolled back",
         EndStatus::Abandoned => "abandoned",
@@ -144,10 +194,10 @@ pub fn summary(run_id: &str, s: &Summary, kind: RunKind) {
         extra.push(format!("{} reverted", s.reverted));
     }
     let extra = if extra.is_empty() { String::new() } else { format!(", {}", extra.join(", ")) };
-    eprintln!("run {run_id}: {what} ({} operations applied{extra})", s.done);
+    err!("run {run_id}: {what} ({} operations applied{extra})", s.done);
     if s.done > 0 && s.status != EndStatus::RolledBack {
         let verb = if kind == RunKind::Undo { "redo" } else { "undo" };
-        eprintln!("{verb} with: edict undo {run_id}");
+        err!("{verb} with: edict undo {run_id}");
     }
 }
 
@@ -155,20 +205,27 @@ fn local_time(ts: jiff::Timestamp) -> String {
     ts.to_zoned_datetime(jiff::tz::TimeZone::system()).strftime("%Y-%m-%d %H:%M:%S").to_string()
 }
 
-fn status_text(j: &Journal, undone: &HashSet<String>) -> String {
+fn status_text(j: &Info, undone: &Undone) -> String {
     let base = match j.end {
         None => "INTERRUPTED",
         Some(EndStatus::Complete) => "complete",
+        Some(EndStatus::Partial) if !j.in_effect() => "nothing applied",
         Some(EndStatus::Partial) => "partial",
         Some(EndStatus::RolledBack) => "rolled back",
         Some(EndStatus::Abandoned) => "abandoned",
     };
-    if undone.contains(&j.header.run_id) { format!("{base}, undone") } else { base.to_owned() }
+    if undone.fully.contains(&j.header.run_id) {
+        format!("{base}, undone")
+    } else if undone.partly.contains_key(&j.header.run_id) {
+        format!("{base}, partly undone")
+    } else {
+        base.to_owned()
+    }
 }
 
-pub fn history_table(journals: &[Journal], undone: &HashSet<String>) {
+pub fn history_table(journals: &[Info], undone: &Undone) {
     if journals.is_empty() {
-        eprintln!("no runs yet");
+        err!("no runs yet");
         return;
     }
     let mut out = std::io::stdout().lock();
@@ -202,9 +259,10 @@ struct HistoryJson<'a> {
     renames: usize,
     status: Option<EndStatus>,
     undone: bool,
+    partly_undone: bool,
 }
 
-pub fn history_json(journals: &[Journal], undone: &HashSet<String>) -> Result<()> {
+pub fn history_json(journals: &[Info], undone: &Undone) -> Result<()> {
     let rows: Vec<HistoryJson<'_>> = journals
         .iter()
         .map(|j| HistoryJson {
@@ -212,12 +270,13 @@ pub fn history_json(journals: &[Journal], undone: &HashSet<String>) -> Result<()
             kind: j.header.kind,
             created: j.header.created,
             undo_of: j.header.undo_of.as_deref(),
-            operations: j.ops.len(),
+            operations: j.header.op_count,
             renames: j.rename_count(),
             status: j.end,
-            undone: undone.contains(&j.header.run_id),
+            undone: undone.fully.contains(&j.header.run_id),
+            partly_undone: undone.partly.contains_key(&j.header.run_id),
         })
         .collect();
-    println!("{}", serde_json::to_string_pretty(&rows)?);
+    out!("{}", serde_json::to_string_pretty(&rows)?);
     Ok(())
 }

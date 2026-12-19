@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use super::{FileTimes, Fs, Identity};
@@ -34,11 +35,19 @@ pub struct CachedFs {
     stats: RwLock<HashMap<OsString, Cached<Identity>>>,
     dirs: RwLock<HashMap<OsString, Cached<Vec<OsString>>>>,
     times: RwLock<HashMap<OsString, Cached<FileTimes>>>,
+    /// Counts the invalidations: an answer fetched before one is not kept.
+    epoch: AtomicU64,
 }
 
 impl CachedFs {
     pub fn new(inner: Arc<dyn Fs>) -> Self {
-        Self { inner, stats: RwLock::default(), dirs: RwLock::default(), times: RwLock::default() }
+        Self {
+            inner,
+            stats: RwLock::default(),
+            dirs: RwLock::default(),
+            times: RwLock::default(),
+            epoch: AtomicU64::new(0),
+        }
     }
 
     pub fn invalidate_all(&self) {
@@ -56,6 +65,7 @@ impl CachedFs {
     }
 
     fn cached<T: Clone>(
+        &self,
         map: &RwLock<HashMap<OsString, Cached<T>>>,
         path: &Path,
         fetch: impl FnOnce() -> io::Result<T>,
@@ -64,10 +74,12 @@ impl CachedFs {
         if let Some(hit) = map.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(path.as_os_str()) {
             return load(hit);
         }
+        let epoch = self.epoch.load(Ordering::SeqCst);
         let r = fetch();
-        map.write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(path.as_os_str().to_os_string(), store(&r));
+        let mut map = map.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.epoch.load(Ordering::SeqCst) == epoch {
+            map.insert(path.as_os_str().to_os_string(), store(&r));
+        }
         r
     }
 }
@@ -78,6 +90,7 @@ fn for_each_map(
     b: impl FnOnce(&mut HashMap<OsString, Cached<Vec<OsString>>>),
     t: impl FnOnce(&mut HashMap<OsString, Cached<FileTimes>>),
 ) {
+    c.epoch.fetch_add(1, Ordering::SeqCst);
     a(&mut c.stats.write().unwrap_or_else(std::sync::PoisonError::into_inner));
     b(&mut c.dirs.write().unwrap_or_else(std::sync::PoisonError::into_inner));
     t(&mut c.times.write().unwrap_or_else(std::sync::PoisonError::into_inner));
@@ -85,15 +98,15 @@ fn for_each_map(
 
 impl Fs for CachedFs {
     fn stat(&self, path: &Path) -> io::Result<Identity> {
-        Self::cached(&self.stats, path, || self.inner.stat(path))
+        self.cached(&self.stats, path, || self.inner.stat(path))
     }
 
     fn read_dir(&self, path: &Path) -> io::Result<Vec<OsString>> {
-        Self::cached(&self.dirs, path, || self.inner.read_dir(path))
+        self.cached(&self.dirs, path, || self.inner.read_dir(path))
     }
 
     fn times(&self, path: &Path) -> io::Result<FileTimes> {
-        Self::cached(&self.times, path, || self.inner.times(path))
+        self.cached(&self.times, path, || self.inner.times(path))
     }
 
     fn rename_noreplace(&self, from: &Path, to: &Path) -> io::Result<()> {
@@ -162,5 +175,22 @@ mod tests {
         assert!(c.stat(Path::new("/r/a")).is_ok());
         c.invalidate_all();
         assert!(c.stat(Path::new("/r/a")).is_err());
+    }
+
+    #[test]
+    fn an_answer_from_before_an_invalidation_is_not_kept() {
+        let fake = Arc::new(FakeFs::new(false));
+        fake.add_file("/r/a", 1);
+        let (a, b) = (Path::new("/r/a"), Path::new("/r/b"));
+        let c = CachedFs::new(fake.clone());
+        // Another thread renames the file while this one reads it.
+        let read = c.cached(&c.stats, a, || {
+            let before = fake.stat(a);
+            fake.rename_noreplace(a, b).unwrap();
+            c.invalidate_all();
+            before
+        });
+        assert!(read.is_ok());
+        assert!(c.stat(a).is_err());
     }
 }

@@ -70,11 +70,6 @@ impl Fix {
             Fix::GoToStep { .. } => "go_to_step",
         }
     }
-
-    /// Navigation only: no undo step, no toast.
-    pub fn navigates(&self) -> bool {
-        matches!(self, Fix::GoToStep { .. })
-    }
 }
 
 fn field(recipe: &Recipe, step: usize, key: &str) -> Option<recipe_edit::FieldView> {

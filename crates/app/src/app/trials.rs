@@ -25,7 +25,7 @@ pub(super) struct Trials {
 }
 
 /// Files that have a problem in `p` (left-out files don't count).
-fn troubled(p: &crate::worker::Preview) -> HashSet<&Path> {
+fn troubled(p: &Preview) -> HashSet<&Path> {
     p.plan
         .rows
         .iter()
@@ -39,7 +39,7 @@ fn troubled(p: &crate::worker::Preview) -> HashSet<&Path> {
 
 /// What a fix does: how many of the group's `files` are without a problem
 /// in the trial, and how many files got a problem they didn't have `now`.
-pub(super) fn tally(files: &[PathBuf], now: &crate::worker::Preview, trial: &crate::worker::Preview) -> (i32, i32) {
+pub(super) fn tally(files: &[PathBuf], now: &Preview, trial: &Preview) -> (i32, i32) {
     let (before, after) = (troubled(now), troubled(trial));
     let solved = files.iter().filter(|f| !after.contains(f.as_path())).count();
     let fresh = after.iter().filter(|f| !before.contains(*f)).count();
@@ -50,31 +50,16 @@ impl Ctx {
     /// The preview job as it would be after `fix`; `None` for fixes that
     /// need no trial or can't be applied.
     pub(super) fn trial_job(&self, fix: &Fix, serial: u64) -> Option<Job> {
-        let st = self.st.borrow();
-        let mut recipe = st.recipe.clone();
-        let (mut policy_id, mut portable) = (st.settings.policy, st.settings.portable);
+        let mut trial = self.st.borrow().session.clone();
         match fix {
-            Fix::Suffix => policy_id = 2,
-            Fix::PortableOff => portable = false,
+            Fix::Suffix => trial.checks.policy = 2,
+            Fix::PortableOff => trial.checks.portable = false,
             Fix::Exclude | Fix::Drop | Fix::Rescan | Fix::GoToStep { .. } => return None,
             other => {
-                fixes::apply_to_recipe(other, &mut recipe)?;
+                fixes::apply_to_recipe(other, &mut trial.recipe)?;
             }
         }
-        Some(Job {
-            generation: serial,
-            inputs: Arc::new(st.inputs.clone()),
-            recipe: Arc::new(recipe),
-            params: st.params.clone(),
-            policy: policy(policy_id),
-            rules: if portable { NameRules::Portable } else { NameRules::CurrentOs },
-            excluded: Arc::new(st.excluded.clone()),
-            removed: Arc::new(st.removed.clone()),
-            manual: Arc::new(st.manual.clone()),
-            rescan: false,
-            focus: None,
-            stop_after: None,
-        })
+        Some(Job { generation: serial, ..trial.job(None, None) })
     }
 
     /// Queues a trial for every fix on show. Called when the panel opens and
@@ -121,7 +106,7 @@ impl Ctx {
     }
 
     /// A trial's preview arrived from the trial worker.
-    pub(super) fn on_trial(&self, trial: crate::worker::Preview) {
+    pub(super) fn on_trial(&self, trial: Preview) {
         let Some((serial, group, fix)) = self.st.borrow().trials.running else { return };
         if serial != trial.generation {
             return; // of an older panel state

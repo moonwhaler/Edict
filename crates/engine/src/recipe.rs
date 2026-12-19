@@ -1,12 +1,14 @@
 //! Recipe files (TOML, one recipe per file).
 //!
-//! Loading never loses information: keys this version does not understand,
-//! unknown step types and features that are not implemented yet are reported
-//! as issues. A recipe with a blocking issue loads and displays, but cannot run.
+//! Loading never loses information: keys and step types this version does not
+//! understand are reported as issues. A recipe with a blocking issue loads and
+//! displays, but cannot run.
 //! Saving edits the original document in place, so comments and unknown keys
 //! survive.
 
-use std::collections::{HashMap, HashSet};
+mod save;
+
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -15,9 +17,12 @@ use crate::lookup::LookupDef;
 use crate::metadata::Family;
 use crate::model::Item;
 use crate::scan::KindFilter;
-use crate::steps::{CheckCtx, CondPlace, StepConfig, check_condition, check_template};
+use crate::steps::{CheckCtx, CondPlace, StepConfig, check_condition, check_reset};
+use crate::template::{Condition, Primary, Reference, Template};
 use crate::tokens;
 use crate::value::Value;
+
+pub use save::save;
 
 pub const SCHEMA: u32 = 1;
 
@@ -35,7 +40,7 @@ pub struct Recipe {
     pub params: Vec<Param>,
     #[serde(default, rename = "counter")]
     pub counters: Vec<CounterDef>,
-    #[serde(default, rename = "lookup", skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, rename = "lookup")]
     pub lookups: Vec<LookupDef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub companions: Option<crate::companions::Companions>,
@@ -57,7 +62,7 @@ pub struct Output {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
     /// Compare the content of copies before finishing them.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub verify: bool,
 }
 
@@ -303,11 +308,9 @@ impl Recipe {
             if c.step == 0 {
                 issue(format!("counter[{i}].step"), "must not be 0".into());
             }
-            if !matches!(c.reset_on.as_str(), "batch" | "folder" | "") {
-                let ctx = CheckCtx { params: &params, counters: &[], tables: &tables };
-                for f in check_template("reset_on", &c.reset_on, &ctx) {
-                    issue(format!("counter[{i}].reset_on"), f.message);
-                }
+            let ctx = CheckCtx { params: &params, counters: &[], tables: &tables };
+            for f in check_reset("reset_on", &c.reset_on, &ctx) {
+                issue(format!("counter[{i}].reset_on"), f.message);
             }
         }
         let mut counters: Vec<Option<String>> = self.counters.iter().map(|c| c.name.clone()).collect();
@@ -335,7 +338,7 @@ impl Recipe {
                 }
             }
             if let Some(w) = step.when().filter(|w| !w.trim().is_empty()) {
-                for f in check_condition("when", w, &ctx, CondPlace::Step) {
+                for f in check_condition("when", w, &ctx, step.when_place()) {
                     issue(format!("step[{i}].when"), f.message);
                 }
             }
@@ -346,15 +349,13 @@ impl Recipe {
             }
         }
         if let Some(to) = self.output.as_ref().and_then(|o| o.to.as_deref()) {
-            match crate::template::Template::parse(to) {
+            match Template::parse(to) {
                 Err(e) => issue("output.to".into(), e.message),
                 Ok(t) => {
                     for r in t.references() {
                         match &r.primary {
-                            crate::template::Primary::Param(p) if params.contains(p) => {}
-                            crate::template::Primary::Param(p) => {
-                                issue("output.to".into(), format!("unknown parameter \"${p}\""))
-                            }
+                            Primary::Param(p) if params.contains(p) => {}
+                            Primary::Param(p) => issue("output.to".into(), format!("unknown parameter \"${p}\"")),
                             _ => issue("output.to".into(), "only {$parameters} can be used in the destination".into()),
                         }
                     }
@@ -384,66 +385,32 @@ impl Recipe {
         }
     }
 
-    /// Metadata families the recipe refers to anywhere (step settings,
-    /// conditions, order keys, counter resets). Over-approximates: every
-    /// string setting that parses as a template counts.
-    pub fn families(&self, phase: Phase) -> std::collections::BTreeSet<Family> {
-        let mut names: Vec<String> = Vec::new();
-        let push_refs = |refs: Vec<crate::template::Reference>, names: &mut Vec<String>| {
-            for r in refs {
-                if let crate::template::Primary::Token(n) = r.primary {
-                    names.push(n);
-                }
-            }
-        };
-        let from_cond = |s: &str, names: &mut Vec<String>| {
-            if let Ok(c) = crate::template::Condition::parse(s) {
-                push_refs(c.references(), names);
-            }
-        };
+    /// Metadata families that `phase` reads.
+    pub fn families(&self, phase: Phase) -> BTreeSet<Family> {
+        let names = self.references(phase);
+        names.iter().filter_map(|n| tokens::find(n)).map(|t| t.family).filter(|f| *f != Family::File).collect()
+    }
+
+    /// Names of all tokens that `phase` reads: in conditions, in the
+    /// templates of enabled steps, in counter resets and in the order.
+    pub fn references(&self, phase: Phase) -> BTreeSet<String> {
+        fn tokens_in(refs: Vec<Reference>) -> impl Iterator<Item = String> {
+            refs.into_iter().filter_map(|r| if let Primary::Token(name) = r.primary { Some(name) } else { None })
+        }
+        let when = |w: &str| Condition::parse(w).map(|c| c.references()).unwrap_or_default();
         if phase == Phase::Filter {
-            if let Some(w) = &self.filter.when {
-                from_cond(w, &mut names);
-            }
-            return family_set(&names);
+            return tokens_in(self.filter.when.as_deref().map(when).unwrap_or_default()).collect();
         }
-        for step in self.steps.iter().filter(|s| s.enabled()) {
-            if let Some(w) = step.when() {
-                from_cond(w, &mut names);
-            }
-        }
-        let mut from_template = |s: &str| {
-            if let Ok(t) = crate::template::Template::parse(s) {
-                for r in t.references() {
-                    if let crate::template::Primary::Token(n) = r.primary {
-                        names.push(n);
-                    }
-                }
-            }
-        };
-        for step in self.steps.iter().filter(|s| s.enabled()) {
-            if let Ok(toml::Value::Table(t)) = toml::Value::try_from(step) {
-                for v in t.values() {
-                    if let toml::Value::String(s) = v {
-                        from_template(s);
-                    }
-                }
+        let mut out: BTreeSet<String> = self.order.by.iter().map(|k| k.trim_start_matches('-').to_owned()).collect();
+        let steps = || self.steps.iter().filter(|s| s.enabled());
+        out.extend(steps().filter_map(|s| s.when()).flat_map(|w| tokens_in(when(w))));
+        let of_steps = steps().filter_map(|s| s.as_step()).flat_map(|s| s.templates());
+        for t in of_steps.chain(self.counters.iter().map(|c| c.reset_on.clone())) {
+            if let Ok(t) = Template::parse(&t) {
+                out.extend(tokens_in(t.references()));
             }
         }
-        for step in self.steps.iter().filter(|s| s.enabled()) {
-            if let Some(s) = step.as_step() {
-                for t in s.templates() {
-                    from_template(&t);
-                }
-            }
-        }
-        for c in &self.counters {
-            from_template(&c.reset_on);
-        }
-        for k in &self.order.by {
-            names.push(k.trim_start_matches('-').to_owned());
-        }
-        family_set(&names)
+        out
     }
 
     /// Resolves `[output]`. `override_` (CLI `--copy-to` / `--move-to`)
@@ -462,8 +429,7 @@ impl Recipe {
                 let dest = match out.to.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
                     None => None,
                     Some(t) => {
-                        let tpl =
-                            crate::template::Template::parse(t).map_err(|e| format!("output.to: {}", e.message))?;
+                        let tpl = Template::parse(t).map_err(|e| format!("output.to: {}", e.message))?;
                         Some(std::path::PathBuf::from(
                             tpl.render_path(&ParamLookup(params)).map_err(|e| format!("output.to: {e}"))?,
                         ))
@@ -516,18 +482,6 @@ impl crate::template::Lookup for ParamLookup<'_> {
         static UTC: jiff::tz::TimeZone = jiff::tz::TimeZone::UTC;
         &UTC
     }
-}
-
-fn family_set(names: &[String]) -> std::collections::BTreeSet<Family> {
-    let mut out = std::collections::BTreeSet::new();
-    for n in names {
-        if let Some(info) = tokens::find(n)
-            && info.family != Family::File
-        {
-            out.insert(info.family);
-        }
-    }
-    out
 }
 
 pub fn parse(text: &str) -> Result<Loaded, RecipeError> {
@@ -583,142 +537,38 @@ fn parse_inner(text: &str) -> Result<Loaded, RecipeError> {
     }
     // Keys that do not survive a typed round trip are unknown to this version.
     let back = toml::Value::try_from(&recipe).map_err(|e| RecipeError::Invalid(e.to_string()))?;
-    let raw_steps = raw.get("step").and_then(toml::Value::as_array);
     for (i, step) in recipe.steps.iter().enumerate() {
-        let p = format!("step[{i}]");
-        if matches!(step, StepConfig::Unknown) {
-            let name = raw_steps
-                .and_then(|s| s.get(i))
-                .and_then(|s| s.get("type"))
-                .and_then(toml::Value::as_str)
-                .unwrap_or("?");
+        if let StepConfig::Unknown(step) = step {
+            let name = step.get("type").and_then(toml::Value::as_str).unwrap_or_default();
             issues.push(Issue {
-                path: format!("{p}.type"),
+                path: format!("step[{i}].type"),
                 message: format!("unknown step type \"{name}\""),
                 blocks_run: true,
             });
         }
     }
-    diff(&toml::Value::Table(raw), &back, "", &recipe, &mut issues);
+    diff(&toml::Value::Table(raw), &back, "", &mut issues);
     issues.extend(recipe.check());
     Ok(Loaded { recipe, issues })
 }
 
-fn diff(raw: &toml::Value, back: &toml::Value, path: &str, recipe: &Recipe, issues: &mut Vec<Issue>) {
+fn diff(raw: &toml::Value, back: &toml::Value, path: &str, issues: &mut Vec<Issue>) {
     match (raw, back) {
         (toml::Value::Table(r), toml::Value::Table(b)) => {
             for (k, v) in r {
                 let p = if path.is_empty() { k.clone() } else { format!("{path}.{k}") };
                 match b.get(k) {
-                    Some(bv) => diff(v, bv, &p, recipe, issues),
+                    Some(bv) => diff(v, bv, &p, issues),
                     None => issues.push(Issue { path: p, message: "unknown setting".into(), blocks_run: true }),
                 }
             }
         }
         (toml::Value::Array(r), toml::Value::Array(b)) => {
             for (i, (rv, bv)) in r.iter().zip(b).enumerate() {
-                if path == "step" && matches!(recipe.steps.get(i), Some(StepConfig::Unknown)) {
-                    continue;
-                }
-                diff(rv, bv, &format!("{path}[{i}]"), recipe, issues);
+                diff(rv, bv, &format!("{path}[{i}]"), issues);
             }
         }
         _ => {}
-    }
-}
-
-/// Writes `recipe` into `original` (the file's current text). Only values
-/// that differ from what `original` already says are touched, so comments,
-/// formatting, defaults left out by hand and keys unknown to this version
-/// all survive.
-pub fn save(original: &str, recipe: &Recipe) -> Result<String, RecipeError> {
-    let invalid = |e: &dyn std::fmt::Display| RecipeError::Invalid(e.to_string());
-    let to_doc = |r: &Recipe| -> Result<toml_edit::DocumentMut, RecipeError> {
-        toml::to_string(r).map_err(|e| invalid(&e))?.parse().map_err(|e: toml_edit::TomlError| invalid(&e))
-    };
-    let new = to_doc(recipe)?;
-    if original.trim().is_empty() {
-        let mut doc = new;
-        prune_empty(doc.as_table_mut());
-        return Ok(doc.to_string());
-    }
-    let mut doc: toml_edit::DocumentMut = original.parse().map_err(|e: toml_edit::TomlError| invalid(&e))?;
-    let old = to_doc(&parse(original)?.recipe)?;
-    merge_table(doc.as_table_mut(), new.as_table(), Some(old.as_table()));
-    Ok(doc.to_string())
-}
-
-fn same(a: &toml_edit::Item, b: &toml_edit::Item) -> bool {
-    a.to_string().trim() == b.to_string().trim()
-}
-
-/// Applies the difference between `old` and `new` to `dst`.
-fn merge_table(dst: &mut toml_edit::Table, new: &toml_edit::Table, old: Option<&toml_edit::Table>) {
-    for (key, item) in new.iter() {
-        let old_item = old.and_then(|o| o.get(key));
-        if old_item.is_some_and(|o| same(o, item)) {
-            continue;
-        }
-        match (dst.get_mut(key), item) {
-            (Some(toml_edit::Item::Table(d)), toml_edit::Item::Table(s)) => {
-                merge_table(d, s, old_item.and_then(toml_edit::Item::as_table));
-            }
-            (Some(toml_edit::Item::ArrayOfTables(d)), toml_edit::Item::ArrayOfTables(s)) => {
-                let olds = old_item.and_then(toml_edit::Item::as_array_of_tables);
-                for (i, st) in s.iter().enumerate() {
-                    match d.get_mut(i) {
-                        Some(dt) => merge_table(dt, st, olds.and_then(|o| o.get(i))),
-                        None => {
-                            let mut t = st.clone();
-                            prune_empty(&mut t);
-                            d.push(t);
-                        }
-                    }
-                }
-                while d.len() > s.len() {
-                    d.remove(d.len() - 1);
-                }
-            }
-            (Some(toml_edit::Item::Value(d)), toml_edit::Item::Value(s)) => {
-                let decor = d.decor().clone();
-                *d = s.clone();
-                *d.decor_mut() = decor;
-            }
-            (_, item) => {
-                let mut item = item.clone();
-                if let Some(t) = item.as_table_mut() {
-                    prune_empty(t);
-                }
-                dst.insert(key, item);
-            }
-        }
-    }
-    // Keys this version knows that the recipe no longer has.
-    if let Some(old) = old {
-        for (key, _) in old.iter() {
-            if !new.contains_key(key) {
-                dst.remove(key);
-            }
-        }
-    }
-}
-
-/// Drops empty arrays and tables (defaults) from freshly written tables.
-fn prune_empty(t: &mut toml_edit::Table) {
-    let keys: Vec<String> = t.iter().map(|(k, _)| k.to_owned()).collect();
-    for k in keys {
-        let empty = match t.get_mut(&k) {
-            Some(toml_edit::Item::Table(sub)) => {
-                prune_empty(sub);
-                sub.is_empty()
-            }
-            Some(toml_edit::Item::Value(toml_edit::Value::Array(a))) => a.is_empty(),
-            Some(toml_edit::Item::ArrayOfTables(a)) => a.is_empty(),
-            _ => false,
-        };
-        if empty {
-            t.remove(&k);
-        }
     }
 }
 
@@ -742,6 +592,74 @@ mod tests {
         let paths: Vec<_> = l.issues.iter().map(|i| i.path.as_str()).collect();
         assert_eq!(paths, vec!["future", "step[0].mystery"]);
         assert!(!l.runnable());
+    }
+
+    #[test]
+    fn defaults_written_out_are_known_settings() {
+        let l = parse(
+            r#"schema = 1
+name = "x"
+description = ""
+tags = []
+[filter]
+when = ""
+[companions]
+enabled = true
+[output]
+mode = "rename"
+to = ""
+verify = false
+[[lookup]]
+name = "a"
+entries = {}
+file = ""
+header = false
+case_sensitive = false
+[[step]]
+type = "sanitize"
+ascii = false
+group = ""
+[[step]]
+type = "extract"
+pattern = ""
+remove = false
+"#,
+        )
+        .unwrap();
+        assert_eq!(l.issues, []);
+        assert!(parse("schema = 1\nname = \"x\"\nlookup = []\nstep = []\n").unwrap().runnable());
+    }
+
+    #[test]
+    fn what_decides_the_numbers_is_checked() {
+        let issues = |text: &str| -> Vec<String> {
+            let l = parse(&format!("schema = 1\nname = \"x\"\n{text}")).unwrap();
+            l.issues.into_iter().map(|i| format!("{}: {}", i.path, i.message)).collect()
+        };
+        let number = |setting: &str| issues(&format!("[[step]]\ntype = \"number\"\n{setting}\n"));
+        assert_eq!(
+            number("reset = \"{parnet}\""),
+            ["step[0].reset: unknown token \"parnet\" (at position 2); did you mean \"parent\"?"]
+        );
+        for fine in ["reset = \"batch\"", "reset = \"folder\"", "reset = \"{parent}\"", "when = \"size > 1\""] {
+            assert!(number(fine).is_empty(), "{fine}");
+        }
+        let counters = "counters can't be used here: this decides which number a file gets (at position";
+        let parts = "extracted parts can't be used here: this is checked before the steps run (at position";
+        assert_eq!(number("when = \"n > 1\""), [format!("step[0].when: {counters} 1)")]);
+        assert_eq!(number("reset = \"{n}\""), [format!("step[0].reset: {counters} 2)")]);
+        assert_eq!(number("when = \"exists(part.x)\""), [format!("step[0].when: {parts} 1)")]);
+        assert_eq!(issues("[[counter]]\nreset_on = \"{part.x}\"\n"), [format!("counter[0].reset_on: {parts} 2)")]);
+        assert!(issues("[[step]]\ntype = \"clear\"\nwhen = \"n > 1 and exists(part.x)\"\n").is_empty());
+    }
+
+    #[test]
+    fn unreadable_dates_block_run() {
+        for when in ["modified >= '2024-7-1'", "modified >= '01.07.2024'"] {
+            let l = parse(&format!("schema = 1\nname = \"x\"\n[filter]\nwhen = \"{when}\"\n")).unwrap();
+            assert!(!l.runnable(), "{when}");
+            assert!(l.issues[0].message.starts_with("unreadable date \""), "{:?}", l.issues);
+        }
     }
 
     #[test]

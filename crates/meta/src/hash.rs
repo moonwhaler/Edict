@@ -1,11 +1,11 @@
-use std::fs::File;
 use std::io::Read;
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use edict_engine::metadata::{HashAlg, MetaRecord, MetaValue};
 use edict_engine::value::Value;
 use sha1::Digest;
+
+use crate::source::Source;
 
 enum Hasher {
     Crc32(crc32fast::Hasher),
@@ -53,16 +53,15 @@ impl Hasher {
 }
 
 /// Digests of the file content for the given algorithms, in one pass.
-/// `None` when the file can't be read or `cancel` was set.
-pub fn digest(path: &Path, algs: &[HashAlg], cancel: &AtomicBool) -> Option<Vec<(HashAlg, String)>> {
-    let mut f = File::open(path).ok()?;
+/// `None` when a read failed or `cancel` was set.
+pub fn digest(src: &mut Source, algs: &[HashAlg], cancel: &AtomicBool) -> Option<Vec<(HashAlg, String)>> {
     let mut hashers: Vec<(HashAlg, Hasher)> = algs.iter().map(|a| (*a, Hasher::new(*a))).collect();
     let mut buf = vec![0u8; 1 << 20];
     loop {
         if cancel.load(Ordering::Relaxed) {
             return None;
         }
-        let n = match f.read(&mut buf) {
+        let n = match src.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
@@ -88,13 +87,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("hello");
         std::fs::write(&p, "hello").unwrap();
-        let d = digest(&p, &HashAlg::ALL, &AtomicBool::new(false)).unwrap();
+        let mut src = Source::open(&p).unwrap().unwrap();
+        let d = digest(&mut src, &HashAlg::ALL, &AtomicBool::new(false)).unwrap();
         let get = |a: HashAlg| d.iter().find(|(x, _)| *x == a).unwrap().1.clone();
         assert_eq!(get(HashAlg::Crc32), "3610a686");
         assert_eq!(get(HashAlg::Md5), "5d41402abc4b2a76b9719d911017c592");
         assert_eq!(get(HashAlg::Sha1), "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d");
         assert_eq!(get(HashAlg::Sha256), "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
         assert_eq!(get(HashAlg::Blake3), "ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f");
-        assert!(digest(&p, &[HashAlg::Md5], &AtomicBool::new(true)).is_none());
+        assert!(digest(&mut src, &[HashAlg::Md5], &AtomicBool::new(true)).is_none());
     }
 }

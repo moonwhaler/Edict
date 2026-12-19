@@ -1440,6 +1440,7 @@ dependencies = [
  "edict-meta",
  "i-slint-backend-testing",
  "jiff",
+ "proptest",
  "rfd",
  "serde",
  "serde_json",

@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::{EvalCtx, NameParts, Scope, Step, StepError, edit_scope, yes};
+use super::fields::{Field, FieldKind, unset};
+use super::{EvalCtx, Label, NameParts, Scope, Step, StepError, edit_scope, yes};
 use crate::text;
 
 fn underscore() -> String {
@@ -38,20 +39,19 @@ pub struct Clean {
 
 impl Default for Clean {
     fn default() -> Self {
-        Self {
-            round: false,
-            square: true,
-            curly: true,
-            separators: underscore(),
-            scope: Scope::Stem,
-            enabled: true,
-            when: None,
-            group: None,
-        }
+        unset()
     }
 }
 
 impl Clean {
+    pub(super) const FIELDS: &[Field] = &[
+        Field::new("square", FieldKind::Switch),
+        Field::new("curly", FieldKind::Switch),
+        Field::new("round", FieldKind::Switch),
+        Field::new("separators", FieldKind::Text),
+        Field::choice("scope", Scope::CHOICES),
+    ];
+
     pub fn clean(&self, s: &str) -> String {
         let mut out = String::with_capacity(s.len());
         let mut stack: Vec<char> = Vec::new();
@@ -104,6 +104,14 @@ impl Step for Clean {
                 Ok(self.clean(t))
             }
         })
+    }
+
+    fn summary(&self, _label: Label<'_>) -> String {
+        let brackets = [(self.square, "[ ]"), (self.curly, "{ }"), (self.round, "( )")];
+        let brackets = brackets.into_iter().filter(|(on, _)| *on).map(|(_, sign)| sign).collect::<Vec<_>>().join(" ");
+        let separators =
+            if self.separators.is_empty() { String::new() } else { format!("{} → ␣", self.separators) };
+        [brackets, separators].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
     }
 }
 

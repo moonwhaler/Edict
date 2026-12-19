@@ -164,6 +164,13 @@ impl Workbench {
         true
     }
 
+    /// Files were renamed: the example, the pins and the history go with them.
+    pub fn follow(&mut self, moved: &dyn Fn(&Path) -> PathBuf) {
+        for f in self.focus.iter_mut().chain(&mut self.history).chain(&mut self.pins).chain(&mut self.hits) {
+            *f = moved(f);
+        }
+    }
+
     /// Drops pins (and the example) that are no longer in the batch.
     pub fn prune(&mut self, present: &dyn Fn(&Path) -> bool) {
         self.pins.retain(|p| present(p));
