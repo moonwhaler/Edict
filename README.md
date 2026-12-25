@@ -1,4 +1,8 @@
 <p align="center">
+  <img src="docs/edict-60fps.webp" width="900" alt="Promo video: messy file names are cleaned up step by step in Edict, renamed with dates in front, and restored with Undo">
+</p>
+
+<p align="center">
   <img src="crates/app/assets/logo.svg" width="128" height="128" alt="">
 </p>
 
