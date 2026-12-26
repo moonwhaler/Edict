@@ -59,7 +59,7 @@ use crate::session::Session;
 use crate::worker::{Caches, Job, Preview, Progress, TraceResult, Worker};
 use crate::{
     AppWindow, Conditions, CurrentRecipe, Details, DiffPart, Example, Fields, Files, FixOffer, GoalCard, Goals, Groups,
-    HistoryRow, Inspect, Library, LibraryItem, Names, OptionsForm, Palette, Problems, Selection, Strings, Theme,
+    HistoryRow, Inspect, Library, LibraryItem, Names, OptionsForm, Palette, Place, Problems, Selection, Strings, Theme,
     ToastAction, TokenSearch, Util,
 };
 use background::{Latest, on_ui};
@@ -299,6 +299,8 @@ mod look_tests;
 mod metadata_tests;
 #[cfg(test)]
 mod name_tests;
+#[cfg(test)]
+mod place_tests;
 #[cfg(test)]
 mod preview_tests;
 #[cfg(test)]

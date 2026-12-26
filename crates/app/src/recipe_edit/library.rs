@@ -28,7 +28,7 @@ pub const LIBRARY: &[(&str, &str)] = &[
 /// titles and descriptions are searched too).
 const LIBRARY_KEYWORDS: &[(&str, &str)] = &[
     ("replace", "find search substitute swap text regex underscore"),
-    ("insert", "add prefix suffix append prepend text"),
+    ("insert", "add prefix suffix append prepend text position place middle between before after character"),
     ("remove", "delete cut strip trim characters digits brackets spaces"),
     ("case", "upper lower title capital capitalise capitalize"),
     ("swap", "exchange reorder artist title around separator"),
@@ -104,6 +104,7 @@ mod tests {
         assert!(kinds("Directory").contains(&"folders"));
         assert!(kinds("exif").contains(&"date") && kinds("exif").contains(&"info"));
         assert_eq!(kinds("zero leading"), ["pad_numbers"]);
+        assert_eq!((kinds("position"), kinds("middle")), (vec!["insert"], vec!["insert"]));
         assert!(kinds("nothing-like-this").is_empty());
         assert_eq!(kinds("title of shorten"), ["shorten"], "translated text is searched too");
         for (_, k) in LIBRARY {

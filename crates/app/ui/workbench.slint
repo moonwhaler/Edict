@@ -7,6 +7,7 @@ import { OptionsEditor, StepEditor } from "fields.slint";
 import { CurrentRecipe, ParamFields } from "recipe.slint";
 import { FlowRow, Inspect, PinRow } from "inspect.slint";
 import { StepFlow } from "flow.slint";
+import { Place, PlaceHint, PlaceLine } from "place.slint";
 
 // The example file: where it is, its new name, and what stands out about it.
 component ExampleCard inherits Card {
@@ -196,6 +197,14 @@ component Inspector inherits Card {
                 padding-right: Theme.s2;
                 alignment: start;
                 if CurrentRecipe.selected >= 0: Text { text: Strings.step-hint(Inspect.flow[CurrentRecipe.selected].kind); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
+                if Place.letters.length > 0: Rectangle {
+                    Rectangle { x: 0; width: 2px; background: Theme.border; }
+                    VerticalLayout {
+                        padding-left: 10px;
+                        PlaceHint { }
+                        PlaceLine { }
+                    }
+                }
                 if CurrentRecipe.selected >= 0: StepEditor { }
                 if CurrentRecipe.selected < 0 && CurrentRecipe.params.length > 0: ParamFields { spacing: Theme.s3; }
                 if CurrentRecipe.selected < 0: OptionsEditor { }

@@ -89,6 +89,21 @@ On a step card you can:
 - turn it off and on with its switch,
 - open **…** (or right-click) to duplicate, move, save as preset, inspect or delete it. Ctrl+D duplicates the selected step.
 
+### Inserting text at a place
+
+The step **Insert** adds a text before or after the name, or anywhere in it. Choose the place in its sentence:
+
+| Place | `IMG2024` with `-` inserted |
+|---|---|
+| after character 3 | `IMG-2024` |
+| from the end, before character 2 | `IMG20-24` |
+| after the text `IMG` | `IMG-2024` |
+| before the text `2024` | `IMG-2024` |
+
+Count characters when all names are built alike. When their beginnings differ in length, use a text that occurs in each name: Edict takes its first occurrence with exactly these letters, and leaves names without it as they are. Emoji and letters with accents count as one character.
+
+Or pick the place in the example's name above the sentence: click between two letters. The arrow keys move the text from there, Home and End put it before or after the name.
+
 ### Working with several files at once
 
 Select rows with a click, Shift+click (a range), Ctrl+click (add or remove one) or Ctrl+A (all). With two or more selected, a bar appears above the list:

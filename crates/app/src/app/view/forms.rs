@@ -11,7 +11,7 @@ use crate::app::{Ctx, State};
 use crate::messages::texts;
 use crate::recipe_edit::{self, FieldView, Form, Kind, Piece};
 use crate::session::Checks;
-use crate::{AppWindow, CondRow, Field, OptionSection, OptionsForm, SentencePart, Span, StepForm, Strings};
+use crate::{AppWindow, CondRow, Field, OptionSection, OptionsForm, Place, SentencePart, Span, StepForm, Strings};
 
 impl Keep for Field {
     fn keep(&mut self, old: &Self) {
@@ -27,6 +27,8 @@ impl Keep for Field {
         self.cond = old.cond.clone();
     }
 }
+
+impl Keep for SharedString {}
 
 impl Keep for SentencePart {
     fn keep(&mut self, old: &Self) {
@@ -234,17 +236,32 @@ fn result_line_full(strings: &Strings, trace: Option<&Trace>, selected: i32) -> 
         return (6, t.before.clone(), file_name(p));
     }
     let Some(s) = t.steps.get(sel) else { return none };
-    let before = t.steps[..sel]
-        .iter()
-        .rev()
-        .find_map(|s| if let TraceState::Done(n) = &s.state { Some(n.clone()) } else { None })
-        .unwrap_or_else(|| t.before.clone());
+    let before = s.before.relative();
     match &s.state {
         TraceState::Done(n) => (1, before, n.clone()),
         TraceState::Skipped => (2, before, String::new()),
         TraceState::Disabled => (3, before, String::new()),
         TraceState::Failed(problems) => (4, before, problem_texts(strings, problems)),
         TraceState::NotReached => (5, before, String::new()),
+    }
+}
+
+/// Where the selected step puts its text in the focused file's name.
+fn show_places(ui: &AppWindow, st: &State) {
+    let selected = usize::try_from(st.selected_step).ok();
+    let traced = selected.and_then(|i| Some((st.recipe.steps.get(i)?, st.trace.as_ref()?.steps.get(i)?)));
+    let places = traced
+        .filter(|(_, t)| t.state != TraceState::NotReached)
+        .and_then(|(step, t)| recipe_edit::places(step, &t.before));
+    let line = ui.global::<Place>();
+    let Some(places) = places else { return line.set_letters(list([])) };
+    line.set_name(places.letters.concat().into());
+    line.set_first(places.first as i32);
+    line.set_last(places.last as i32);
+    line.set_at(places.at.map_or(-1, |at| at as i32));
+    let letters = places.letters.into_iter().map(SharedString::from).collect();
+    if let Some(m) = sync(&line.get_letters(), letters, |_, _| true) {
+        line.set_letters(m);
     }
 }
 
@@ -260,5 +277,6 @@ impl Ctx {
         shown.set_result_before(before.into());
         shown.set_result_after(after.into());
         shown.set_result_folder(folder.into());
+        show_places(&ui, &st);
     }
 }

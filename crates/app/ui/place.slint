@@ -1,0 +1,133 @@
+import { Theme } from "theme.slint";
+import { FocusRing, KeyList } from "components.slint";
+import { Names } from "files.slint";
+import { MarkedName } from "name.slint";
+
+// The example's name as the selected step gets it, to pick the place where the
+// step puts its text. Places are counted in letters: 0 is in front of the first
+// one. No letters: there is nothing to pick.
+export global Place {
+    in property <[string]> letters;
+    in property <string> name;
+    // The step's own part of the name; the rest is only shown.
+    in property <int> first;
+    in property <int> last;
+    // Where the text goes (-1: nowhere in this name).
+    in property <int> at: -1;
+    // A place was picked, with the keyboard or (false) with the mouse.
+    callback picked(int, bool);
+}
+
+component Caret inherits Rectangle {
+    width: 2px;
+    height: 18px;
+    border-radius: 1px;
+    background: Theme.accent;
+}
+
+// The name with the text in it, which is marked. A long name is cut so that the
+// text stays in view.
+export component PlacedName inherits MarkedName {
+    in property <string> before;
+    height: 20px;
+    min-width: 0px;
+    preferred-width: 0px;
+    horizontal-stretch: 1;
+    weight: 500;
+    parts: Names.new-parts({ original: root.before, target-name: root.name }, floor(root.width / digit.preferred-width));
+    digit := Text { visible: false; text: "0"; font-family: Theme.mono; font-size: Theme.fs; accessible-role: none; }
+}
+
+export component PlaceHint inherits Text {
+    text: @tr("Click where the text belongs");
+    font-size: 11px;
+    color: Theme.text-faint;
+    overflow: elide;
+}
+
+// The name, letter by letter. A click between two letters puts the text there;
+// so do the arrow keys, Home and End.
+export component PlaceLine inherits Rectangle {
+    property <length> line-h: 24px;
+    // The letter under the pointer, and whether the pointer is on its right half.
+    property <int> over: -1;
+    property <bool> right-half;
+    // The place a click would pick (-1: none).
+    property <int> aimed: rest.has-hover && rest.on-last-line ? Place.last
+        : root.over < 0 || root.over >= Place.letters.length ? -1
+        : root.within(root.over + (root.right-half ? 1 : 0));
+    pure function within(at: int) -> int { clamp(at, Place.first, Place.last) }
+    function pick(at: int, by-key: bool) { Place.picked(root.within(at), by-key); }
+    function click(at: int) {
+        keys.focus();
+        root.pick(at, false);
+    }
+    function step(by: int) { root.pick(Place.at < 0 ? Place.first : Place.at + by, true); }
+    height: line.preferred-height;
+    accessible-role: slider;
+    accessible-label: @tr("Place of the text");
+    accessible-description: Place.name;
+    accessible-value: Place.at < 0 ? "" : Place.at - Place.first;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: Place.last - Place.first;
+    accessible-value-step: 1;
+    accessible-action-increment => { root.step(1); }
+    accessible-action-decrement => { root.step(-1); }
+    forward-focus: keys;
+    keys := KeyList {
+        key-pressed(e) => {
+            if e.modifiers.control || e.modifiers.alt || e.modifiers.meta { return reject; }
+            if e.text == Key.LeftArrow { root.step(-1); return accept; }
+            if e.text == Key.RightArrow { root.step(1); return accept; }
+            if e.text == Key.Home { root.pick(Place.first, true); return accept; }
+            if e.text == Key.End { root.pick(Place.last, true); return accept; }
+            reject
+        }
+    }
+    // The room after the last letter is the end of the name.
+    rest := TouchArea {
+        property <bool> on-last-line: self.mouse-y >= root.height - root.line-h;
+        mouse-cursor: self.on-last-line ? MouseCursor.text : MouseCursor.default;
+        clicked => { if self.on-last-line { root.click(Place.last); } }
+    }
+    line := FlexboxLayout {
+        spacing: 0px;
+        for letter[i] in Place.letters: Rectangle {
+            width: glyph.preferred-width;
+            height: root.line-h;
+            glyph := Text {
+                text: letter;
+                font-family: Theme.mono;
+                font-size: Theme.fs;
+                color: i >= Place.first && i < Place.last ? Theme.text : Theme.text-faint;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+            ta := TouchArea {
+                property <bool> right-half: self.mouse-x > self.width / 2;
+                mouse-cursor: text;
+                clicked => { root.click(i + (self.right-half ? 1 : 0)); }
+                changed right-half => { if self.has-hover { root.right-half = self.right-half; } }
+                changed has-hover => {
+                    if self.has-hover {
+                        root.right-half = self.right-half;
+                        root.over = i;
+                    } else if root.over == i {
+                        root.over = -1;
+                    }
+                }
+            }
+            // A place shows in front of its letter, the last one also behind it.
+            for at in [i, i + 1]: Caret {
+                visible: (at == Place.at || at == root.aimed) && (at == i || at == Place.letters.length);
+                opacity: at == Place.at ? 1 : 0.45;
+                x: at == i ? -1px : parent.width - 1px;
+            }
+        }
+    }
+    FocusRing {
+        show: keys.keyed;
+        x: -4px;
+        width: root.width + 8px;
+    }
+}

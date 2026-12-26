@@ -5,7 +5,7 @@ use edict_engine::recipe::Recipe;
 use edict_engine::steps::{COMMON_FIELDS, DATE_FORMATS, Field, FieldKind, StepType, check_condition};
 
 use super::form::{FieldView, Kind, cond_spans, place_in, spans};
-use super::{Edit, table, with_check_ctx};
+use super::{Edit, insert_place, table, with_check_ctx};
 use crate::messages::{Code, Notice};
 
 /// The last entry of a date format's menu. It reveals a text field, which
@@ -123,6 +123,9 @@ pub fn fields(recipe: &Recipe, index: usize) -> Vec<FieldView> {
             out.push(view);
         }
     }
+    if kind.name == "insert" {
+        insert_place::show(&mut out, &t);
+    }
     out
 }
 
@@ -159,6 +162,12 @@ pub fn keep_custom_format(fields: &mut [FieldView], typed: &str) {
 pub fn apply(recipe: &mut Recipe, index: usize, key: &str, edit: Edit) -> Result<(), Notice> {
     let step = recipe.steps.get_mut(index).ok_or(Code::NotAccepted)?;
     let kind = step.step_type().ok_or(Code::UnknownStep)?;
+    if kind.name == "insert" && insert_place::KEYS.contains(&key) {
+        let mut t = table(step);
+        insert_place::apply(&mut t, key, edit)?;
+        *step = t.try_into().map_err(|_: toml::de::Error| Code::NotAccepted)?;
+        return Ok(());
+    }
     let typed_format = key == CUSTOM_FORMAT;
     let field = edited(kind)
         .find(|f| if typed_format { f.kind == FieldKind::DateFormat } else { f.key == key })

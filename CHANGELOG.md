@@ -42,6 +42,9 @@ Recipes
   as `Show.Name.S01E04.Title.1080p.mkv`, and subtitles follow with their
   language (`.en.srt`). A new goal, "New name + number", names files after
   their folder.
+- The Insert step puts its text anywhere in the name: after a character, before
+  a character counted from the end, or after or before a text such as `IMG`. A
+  click in the example name picks the place.
 - "Take apart the name" also gives the show, the title and the last of several
   episodes, and knows more ways to write dates and episodes (`15.07.2024`,
   `20240715`, `S2 - 08`, `S2024E01`).

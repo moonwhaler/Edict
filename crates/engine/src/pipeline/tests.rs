@@ -267,6 +267,8 @@ fn trace_shows_every_step() {
     let eval = evaluate(&items, &l.recipe, &batch);
     let t = trace_item(&items, &eval, &l.recipe, &batch, std::path::Path::new("/r/a.txt")).unwrap();
     assert_eq!(t.before, "a.txt");
+    let before: Vec<String> = t.steps.iter().map(|s| s.before.file_name()).collect();
+    assert_eq!(before, ["a.txt", "A.txt", "A.txt", "A.txt", "A.txt"]);
     let states: Vec<TraceState> = t.steps.into_iter().map(|s| s.state).collect();
     assert_eq!(states[0], TraceState::Done("A.txt".into()));
     assert_eq!(states[1], TraceState::Disabled);

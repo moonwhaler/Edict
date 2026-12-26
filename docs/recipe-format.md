@@ -83,7 +83,7 @@ afterwards) or `"path"` (folders below the root plus the stem, joined with
 | `template` | `pattern`: a template, e.g. `"{n:02} {stem}"`. |
 | `replace` | `find`, `replace`, `regex` (default `false`; `$1` and `$name` refer to groups, `$1_` is group 1 and an underscore, `$$` a dollar sign), `case_sensitive` (default `true`), `occurrence` (only the n-th; negative counts from the end). |
 | `case` | `mode`: `"title"`, `"sentence"`, `"lower"`, `"upper"`; `keep_capitals` (default `false`): with `title` and `sentence`, letters already in capitals stay (`NASA`). Title case always keeps episode codes, Roman numerals and short capitals (`DNA`). |
-| `insert` | `text` (a template), `position` (`"start"`/`"end"`) or `index` (character position, negative from the end). |
+| `insert` | `text` (a template) and its place. `position`: `"start"`, `"end"` (default), `"after_text"` or `"before_text"`. `anchor`: the text in the name the last two look for (first occurrence, exact letters; accents match however the name stores them); a name without it stays unchanged. `index`: a character position instead of `position`: `3` is after the third character, `-2` before the second from the end; in a shorter name the text goes to its end or start. |
 | `remove` | `first`, `last` (characters), `from` + `count`, `bracketed` (remove `(...)` and `[...]`), `classes` (`["digits", "letters", "whitespace", "punctuation", "non_ascii"]`), `trim`, `trim_chars`, `collapse_spaces`. |
 | `extension` | `set` (new extension; `""` removes it), `case` (`"lower"`/`"upper"`), `map` (`{ jpeg = "jpg" }`, with or without dots). |
 | `sanitize` | `target` (`"portable"` default, or `"current_os"`), `replacement` (default `"_"`), `ascii` (transliterate to plain ASCII first: "Ä" becomes "A"). |

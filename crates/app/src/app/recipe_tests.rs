@@ -12,15 +12,20 @@ fn result_line_follows_the_trace() {
     use edict_engine::pipeline::{StepTrace, Trace, TraceState};
     let (_dir, ui, _app) = setup();
     let result_line = |trace, selected| result_line(&ui.global::<Strings>(), trace, selected);
+    let step = |index, dir: &[&str], stem: &str, state| {
+        let dir = dir.iter().map(|d| (*d).to_owned()).collect();
+        let before = edict_engine::NameParts { dir, stem: stem.into(), ext: Some("txt".into()), vars: Vec::new() };
+        StepTrace { index, before, state }
+    };
     let missing = edict_engine::Problem::MissingValue { token: "audio.artist".into(), step: Some(2) };
     let t = Trace {
         path: "/r/a.txt".into(),
         before: "a.txt".into(),
         steps: vec![
-            StepTrace { index: 0, state: TraceState::Done("A.txt".into()) },
-            StepTrace { index: 1, state: TraceState::Skipped },
-            StepTrace { index: 2, state: TraceState::Failed(vec![missing]) },
-            StepTrace { index: 3, state: TraceState::NotReached },
+            step(0, &[], "a", TraceState::Done("A.txt".into())),
+            step(1, &[], "A", TraceState::Skipped),
+            step(2, &[], "A", TraceState::Failed(vec![missing])),
+            step(3, &[], "A", TraceState::NotReached),
         ],
         companion_of: None,
     };
@@ -35,12 +40,12 @@ fn result_line_follows_the_trace() {
     assert_eq!(result_line(Some(&c), 0), (6, "a.xmp".into(), "a.cr3".into(), String::new()));
     // A step that moves the file into folders: file name plus the folder.
     let f = Trace {
-        path: "/r/sub/a.jpg".into(),
-        before: "sub/a.jpg".into(),
-        steps: vec![StepTrace { index: 0, state: TraceState::Done("2024/2024-07-15/a.jpg".into()) }],
+        path: "/r/sub/a.txt".into(),
+        before: "sub/a.txt".into(),
+        steps: vec![step(0, &["sub"], "a", TraceState::Done("2024/2024-07-15/a.txt".into()))],
         companion_of: None,
     };
-    assert_eq!(result_line(Some(&f), 0), (1, "a.jpg".into(), "a.jpg".into(), "2024/2024-07-15".into()));
+    assert_eq!(result_line(Some(&f), 0), (1, "a.txt".into(), "a.txt".into(), "2024/2024-07-15".into()));
 }
 
 #[test]

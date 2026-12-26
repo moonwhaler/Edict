@@ -126,8 +126,9 @@ impl<'a> Maker<'a> {
         let items = self.files.items.clone();
         let mut eval = pipeline::evaluate_cancellable(&items, &job.recipe, &batch, cancel)?;
         let coverage = coverage(&items, &job.recipe, &batch);
-        let focus = job.focus.clone().or_else(|| eval.order.first().map(|&i| items[i].path.clone()));
-        let trace = focus.and_then(|f| trace_item(&items, &eval, &job.recipe, &batch, &f));
+        let traced = |path: &Path| trace_item(&items, &eval, &job.recipe, &batch, path);
+        // The focused file may have left the list with this very edit.
+        let trace = job.focus.as_deref().and_then(traced).or_else(|| traced(&items[*eval.order.first()?].path));
 
         let mut candidates = std::mem::take(&mut eval.candidates);
         let roles = candidates.iter().map(role).collect();

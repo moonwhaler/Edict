@@ -70,7 +70,7 @@ export global Strings {
         if kind == "set" { return @tr("Replace the name with your own text"); }
         if kind == "replace" { return @tr("Find and replace text or patterns"); }
         if kind == "case" { return @tr("lower, UPPER, Title or Sentence case"); }
-        if kind == "insert" { return @tr("Add text at the start, end or a position"); }
+        if kind == "insert" { return @tr("Add text before or after the name, or anywhere in it"); }
         if kind == "remove" { return @tr("Cut characters, brackets or spaces"); }
         if kind == "extension" { return @tr("Change or tidy the extension"); }
         if kind == "sanitize" { return @tr("Replace characters not allowed in names"); }
@@ -143,6 +143,7 @@ export global Strings {
         if code == "folder_chars" { return @tr("A folder name can't contain / or \\."); }
         if code == "slash_outside_path" { return @tr("“/” makes folders. Set “Applies to” to “Folders and name” to use it."); }
         if code == "separator" { return @tr("Enter the text that separates the parts."); }
+        if code == "anchor" { return @tr("Enter the text to look for in the name."); }
         if code == "bad_regex" { return @tr("Not a valid pattern: {}", a); }
         if code == "named_group" { return @tr("Name what to keep, like (?<title>.+)."); }
         if code == "unknown_group" { return @tr("The search pattern has no group “{}”. Write $$ for a dollar sign.", a); }
@@ -172,11 +173,10 @@ export global Strings {
         if code == "unknown_step" { return @tr("This step type is not known to this version."); }
 
         if code == "unknown_token" && b != "" { return @tr("Unknown value “{}”. Did you mean “{}”?", a, b); }
-        if code == "unknown_token" { return @tr("Unknown value “{}”.", a); }
+        if code == "unknown_token" || code == "unknown_field" { return @tr("Unknown value “{}”.", a); }
         if code == "unknown_parameter" { return @tr("Unknown parameter “{}”.", a); }
         if code == "unknown_counter" { return @tr("Unknown counter “{}”.", a); }
         if code == "unknown_table" { return @tr("Unknown lookup table “{}”.", a); }
-        if code == "unknown_field" { return @tr("Unknown value “{}”.", a); }
         if code == "unknown_filter" { return @tr("There is no filter “{}”.", a); }
         if code == "filter_arguments" { return @tr("Write it like this: {}", a); }
         if code == "no_counters" { return @tr("Counters can't be used here."); }
@@ -389,7 +389,7 @@ export global Strings {
         if kind == "template" { return @tr("Build [scope] from this template: [pattern]"); }
         if kind == "replace" { return @tr("Find [find] and replace it with [replace] in [scope]."); }
         if kind == "case" { return @tr("Change [scope] to [mode]."); }
-        if kind == "insert" { return @tr("Insert this text [position]: [text]"); }
+        if kind == "insert" { return @tr("Insert this text [position] [index] [anchor]: [text]"); }
         if kind == "remove" { return @tr("Remove [first] characters from the start and [last] from the end of [scope]."); }
         if kind == "extension" { return @tr("Make the extension [case]."); }
         if kind == "sanitize" { return @tr("Make names safe for [target], replacing forbidden characters with [replacement]."); }
@@ -421,12 +421,16 @@ export global Strings {
         if key == "output.mode" && value == "rename" { return @tr("Rename the files where they are"); }
         if key == "output.mode" && value == "move" { return @tr("Move the files to a folder"); }
         if key == "output.mode" && value == "copy" { return @tr("Copy the files to a folder"); }
-        if key == "run.policy" && value == "fail" { return @tr("show a problem"); }
+        if (key == "run.policy" && value == "fail") || (key == "if_missing" && value == "problem") { return @tr("show a problem"); }
         if key == "run.policy" && value == "skip" { return @tr("keep the old name"); }
         if key == "run.policy" && value == "suffix" { return @tr("add (2), (3), …"); }
         if key == "position" && value == "start" { return @tr("before the name"); }
         if key == "position" && value == "end" { return @tr("after the name"); }
         if key == "position" && value == "replace" { return @tr("instead of the name"); }
+        if key == "position" && value == "after_character" { return @tr("after character"); }
+        if key == "position" && value == "from_end" { return @tr("from the end, before character"); }
+        if key == "position" && value == "after_text" { return @tr("after the text"); }
+        if key == "position" && value == "before_text" { return @tr("before the text"); }
         if key == "separator" && value == " " { return @tr("a space"); }
         if key == "separator" && value == " - " { return @tr("a dash with spaces ( - )"); }
         if key == "separator" && value == "_" { return @tr("an underscore (_)"); }
@@ -440,20 +444,17 @@ export global Strings {
         if key == "source" && value == "modified" { return @tr("the date the file was modified"); }
         if key == "source" && value == "created" { return @tr("the date the file was created"); }
         if key == "format" && value == "custom" { return @tr("my own format:"); }
-        if key == "if_missing" && value == "problem" { return @tr("show a problem"); }
         if key == "if_missing" && value == "skip" { return @tr("leave the name unchanged"); }
         if key == "if_missing" && value == "text" { return @tr("use this text:"); }
         if key == "what" && value == "episode" { return @tr("the season and episode (S01E02, 1x02)"); }
         if key == "what" && value == "date" { return @tr("a date (2024-07-15, 20240715)"); }
-        if key == "what" && value == "first_number" { return @tr("the first number"); }
-        if key == "what" && value == "last_number" { return @tr("the last number"); }
+        if (key == "what" && value == "first_number") || (key == "which" && value == "first") { return @tr("the first number"); }
+        if (key == "what" && value == "last_number") || (key == "which" && value == "last") { return @tr("the last number"); }
         if key == "what" && value == "brackets" { return @tr("the text in brackets"); }
         if key == "what" && value == "before" { return @tr("the text before"); }
         if key == "what" && value == "after" { return @tr("the text after"); }
         if key == "what" && value == "pattern" { return @tr("my own pattern:"); }
         if key == "which" && value == "all" { return @tr("all numbers"); }
-        if key == "which" && value == "first" { return @tr("the first number"); }
-        if key == "which" && value == "last" { return @tr("the last number"); }
         if key == "at" && value == "first" { return @tr("the first"); }
         if key == "at" && value == "last" { return @tr("the last"); }
         if key == "scope" && value == "stem" { return @tr("the name without extension"); }
@@ -651,6 +652,15 @@ export global Strings {
         if key == "position" && value == "start" { return @tr("Before the name"); }
         if key == "position" && value == "end" { return @tr("After the name"); }
         if key == "position" && value == "replace" { return @tr("Instead of the name"); }
+        if key == "position" && value == "after_character" { return @tr("After a character"); }
+        if key == "position" && value == "from_end" { return @tr("Before a character, counted from the end"); }
+        if key == "position" && value == "after_text" { return @tr("After a text in the name"); }
+        if key == "position" && value == "before_text" { return @tr("Before a text in the name"); }
+        // The place of an insert step on its card: value is the number or text.
+        if key == "after_character" { return @tr("After character {}", value); }
+        if key == "from_end" { return @tr("Before character {} from the end", value); }
+        if key == "after_text" { return @tr("After “{}”", value); }
+        if key == "before_text" { return @tr("Before “{}”", value); }
         if key == "digits" && value == "auto" { return @tr("As many as needed"); }
         if key == "digits" && value == "0" { return @tr("No leading zeros"); }
         if key == "digits" && value == "1" { return "1"; }
@@ -676,15 +686,8 @@ export global Strings {
         if key == "format" && value == "%Y-%m" { return "2024-07"; }
         if key == "format" && value == "%Y" { return "2024"; }
         if key == "format" && value == "custom" { return @tr("Custom…"); }
-        if key == "field" && value == "artist" { return @tr("Artist"); }
-        if key == "field" && value == "albumartist" { return @tr("Album artist"); }
-        if key == "field" && value == "title" { return @tr("Title"); }
-        if key == "field" && value == "album" { return @tr("Album"); }
+        if key == "field" && (value == "artist" || value == "albumartist" || value == "title" || value == "album" || value == "disc" || value == "year" || value == "genre" || value == "composer") { return token-label("audio." + value); }
         if key == "field" && value == "track" { return @tr("Track number (01)"); }
-        if key == "field" && value == "disc" { return @tr("Disc number"); }
-        if key == "field" && value == "year" { return @tr("Year"); }
-        if key == "field" && value == "genre" { return @tr("Genre"); }
-        if key == "field" && value == "composer" { return @tr("Composer"); }
         if key == "field" && value == "camera_make" { return @tr("Camera maker"); }
         if key == "field" && value == "camera_model" { return @tr("Camera model"); }
         if key == "field" && value == "lens" { return @tr("Lens"); }
@@ -719,15 +722,13 @@ export global Strings {
         if key == "separator" && value == "" { return @tr("Nothing"); }
         if key == "what" && value == "episode" { return @tr("Season and episode (S01E02, 1x02)"); }
         if key == "what" && value == "date" { return @tr("A date (2024-07-15, 20240715)"); }
-        if key == "what" && value == "first_number" { return @tr("The first number"); }
-        if key == "what" && value == "last_number" { return @tr("The last number"); }
+        if (key == "what" && value == "first_number") || (key == "which" && value == "first") { return @tr("The first number"); }
+        if (key == "what" && value == "last_number") || (key == "which" && value == "last") { return @tr("The last number"); }
         if key == "what" && value == "brackets" { return @tr("Text in brackets"); }
         if key == "what" && value == "before" { return @tr("Text before a separator"); }
         if key == "what" && value == "after" { return @tr("Text after a separator"); }
         if key == "what" && value == "pattern" { return @tr("My own pattern"); }
         if key == "which" && value == "all" { return @tr("All numbers"); }
-        if key == "which" && value == "first" { return @tr("The first number"); }
-        if key == "which" && value == "last" { return @tr("The last number"); }
         if key == "at" && value == "first" { return @tr("The first occurrence"); }
         if key == "at" && value == "last" { return @tr("The last occurrence"); }
         return choice-label(value);
@@ -767,7 +768,8 @@ export global Strings {
         if key == "keep_capitals" { return @tr("Keep words such as DNA or iPhone"); }
         if key == "text" { return @tr("Text"); }
         if key == "position" { return @tr("Where"); }
-        if key == "index" { return @tr("At character (overrides Where; negative counts from the end)"); }
+        if key == "index" { return @tr("Character number"); }
+        if key == "anchor" { return @tr("Text in the name"); }
         if key == "first" { return @tr("Remove characters at the start"); }
         if key == "last" { return @tr("Remove characters at the end"); }
         if key == "from" { return @tr("Remove from character"); }
@@ -822,8 +824,6 @@ export global Strings {
         if value == "upper" { return @tr("UPPER CASE"); }
         if value == "title" { return @tr("Title Case"); }
         if value == "sentence" { return @tr("Sentence case"); }
-        if value == "start" { return @tr("At the start"); }
-        if value == "end" { return @tr("At the end"); }
         if value == "keep" { return @tr("Keep as is"); }
         if value == "portable" { return @tr("Windows, macOS and Linux"); }
         if value == "current_os" { return @tr("This computer only"); }

@@ -1,5 +1,7 @@
 //! Callbacks: recipe.
 
+use edict_engine::steps::StepConfig;
+
 use super::*;
 
 /// Changes a condition through the builder: reads the rows the text stands
@@ -95,6 +97,10 @@ pub(super) fn edit_field(c: &Ctx, key: &str, e: Edit, typing: bool) {
             {
                 let mut st = c.st.borrow_mut();
                 st.refused.remove(&place);
+                // Another place in the name takes another number, or none.
+                if key == "position" {
+                    st.refused.remove(&(step, "index".into()));
+                }
                 st.history.typing = typing;
                 if matches!(key, "format" | "custom_format") {
                     st.typed_format = typed;
@@ -144,6 +150,26 @@ fn wire_fields(ui: &AppWindow, ctx: &Ctx) {
             c.edited(Change::Setting);
         }
     });
+}
+
+/// Puts the selected step's text where it was picked in the example's name.
+fn pick_place(c: &Ctx, at: i32, by_key: bool) {
+    let Some(ui) = c.ui() else { return };
+    let place = ui.global::<Place>();
+    let (first, last) = (place.get_first(), place.get_last());
+    let changed = {
+        let mut st = c.st.borrow_mut();
+        let selected = st.selected_step;
+        let step = usize::try_from(selected).ok().and_then(|i| st.recipe.steps.get_mut(i));
+        let Some(StepConfig::Insert(step)) = step else { return };
+        let changed = recipe_edit::pick(step, (at - first) as usize, (last - first) as usize, by_key);
+        let refused = st.refused.remove(&(selected, "index".into()));
+        changed || refused
+    };
+    if changed {
+        c.st.borrow_mut().history.typing = by_key;
+        c.edited(Change::Setting);
+    }
 }
 
 fn wire_conditions(ui: &AppWindow, ctx: &Ctx) {
@@ -214,6 +240,8 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
 
     wire_conditions(ui, ctx);
     wire_fields(ui, ctx);
+    let place = ui.global::<Place>();
+    on!(ctx, place.on_picked, |c, at, by_key| pick_place(&c, at, by_key));
 
     // Recipe and library
     on!(ctx, recipe.on_open, |c, i| {

@@ -1,6 +1,7 @@
 //! Text helpers shared by steps and template filters.
 
 use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -160,11 +161,26 @@ pub fn collapse_whitespace(s: &str) -> String {
 /// Slices by user-perceived characters; negative indices count from the end.
 pub fn slice(s: &str, start: Option<i64>, end: Option<i64>) -> String {
     let g: Vec<&str> = s.graphemes(true).collect();
-    let len = g.len() as i64;
-    let norm = |i: i64| -> usize { (if i < 0 { (len + i).max(0) } else { i.min(len) }) as usize };
-    let a = start.map_or(0, norm);
-    let b = end.map_or(g.len(), norm);
+    let a = start.map_or(0, |i| position(g.len(), i));
+    let b = end.map_or(g.len(), |i| position(g.len(), i));
     if a >= b { String::new() } else { g[a..b].concat() }
+}
+
+/// The position `index` means in a text of `len` characters: negative ones
+/// count from the end, and those outside the text are its start or end.
+pub fn position(len: usize, index: i64) -> usize {
+    let len = len as i64;
+    (if index < 0 { (len + index).max(0) } else { index.min(len) }) as usize
+}
+
+/// Where `part` first occurs in `s` as whole user-perceived characters,
+/// however either of them stores accents. An empty `part` occurs nowhere.
+pub fn find(s: &str, part: &str) -> Option<Range<usize>> {
+    let (s, part) = (nfc(s), nfc(part));
+    let s: Vec<&str> = s.graphemes(true).collect();
+    let part: Vec<&str> = part.graphemes(true).collect();
+    let start = (0..s.len()).find(|&i| s[i..].starts_with(&part))?;
+    (!part.is_empty()).then_some(start..start + part.len())
 }
 
 pub fn grapheme_len(s: &str) -> usize {

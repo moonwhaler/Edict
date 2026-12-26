@@ -30,9 +30,9 @@ impl Refused {
         self.0.insert(place, Entry { typed, why });
     }
 
-    /// The setting has a value again.
-    pub(super) fn remove(&mut self, place: &Place) {
-        self.0.remove(place);
+    /// The setting has a value again. Returns whether it was refused before.
+    pub(super) fn remove(&mut self, place: &Place) -> bool {
+        self.0.remove(place).is_some()
     }
 
     pub(super) fn clear(&mut self) {

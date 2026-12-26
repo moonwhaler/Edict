@@ -5,6 +5,7 @@ import { Strings } from "strings.slint";
 import { Selection } from "files.slint";
 import { Button, Card, DotsButton, DragCard, FoldIcon, Icon, MenuFrame, MenuRow, Pressable, SectionTitle, Select, TextField, Toggle } from "components.slint";
 import { OptionsEditor, OptionsForm, StepEditor, StepForm } from "fields.slint";
+import { Place, PlacedName, PlaceHint, PlaceLine } from "place.slint";
 
 // group: the named block the step belongs to ("" for none). head: it is the
 // block's first step, which shows the group's header. members, group-on and
@@ -260,6 +261,8 @@ component StepCardView inherits DragCard {
 // What the selected step does to one file.
 component StepResult inherits Rectangle {
     property <int> state: StepForm.result-state;
+    // The step has put its text in the name above.
+    property <bool> placed: root.state == 1 && Place.letters.length > 0;
     border-radius: Theme.r-sm;
     background: root.state == 4 ? Theme.danger-soft : transparent;
     Rectangle { x: 0; width: 2px; background: root.state == 4 ? Theme.danger : Theme.border; }
@@ -269,17 +272,23 @@ component StepResult inherits Rectangle {
         padding-top: root.state == 4 ? 6px : 0px;
         padding-bottom: self.padding-top;
         spacing: 2px;
-        Text {
-            text: Selection.count > 0 ? @tr("For the selected file") : @tr("Example: first file");
-            font-size: 11px;
-            font-weight: 600;
-            color: Theme.text-faint;
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Text {
+                text: Selection.count > 0 ? @tr("For the selected file") : @tr("Example: first file");
+                font-size: 11px;
+                font-weight: 600;
+                color: Theme.text-faint;
+            }
+            if Place.letters.length > 0: PlaceHint { horizontal-stretch: 1; }
         }
-        Text { text: StepForm.result-before; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
+        if Place.letters.length > 0: PlaceLine { }
+        if Place.letters.length == 0: Text { text: StepForm.result-before; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
         HorizontalLayout {
             spacing: 6px;
             Text { text: "→"; font-size: Theme.fs-sm; color: Theme.accent-text; vertical-alignment: center; }
-            Text {
+            if root.placed: PlacedName { before: StepForm.result-before; name: StepForm.result-after; }
+            if !root.placed: Text {
                 horizontal-stretch: 1;
                 text: root.state == 1 || root.state == 4 ? StepForm.result-after
                     : root.state == 2 ? @tr("unchanged (the condition doesn't match)")

@@ -25,6 +25,8 @@ pub enum TraceState {
 pub struct StepTrace {
     /// Index in the recipe's steps.
     pub index: usize,
+    /// The name as the step gets it.
+    pub before: NameParts,
     pub state: TraceState,
 }
 
@@ -39,19 +41,13 @@ pub struct Trace {
     pub companion_of: Option<PathBuf>,
 }
 
-fn shown(parts: &NameParts) -> String {
-    let mut comps = parts.dir.clone();
-    comps.push(parts.file_name());
-    comps.join("/")
-}
-
 /// Traces one item of an evaluated batch through the steps. `None` when the
 /// item is not in the batch (filtered out).
 pub fn trace_item(items: &[Item], eval: &Evaluation, recipe: &Recipe, batch: &Batch, focus: &Path) -> Option<Trace> {
     let pos = eval.order.iter().position(|&i| items[i].path == focus)?;
     let item = &items[eval.order[pos]];
     let original = NameParts::from_item(item).ok()?;
-    let before = shown(&original);
+    let before = original.relative();
     if let Some(g) = item.group.as_ref().filter(|g| g.is_companion()) {
         return Some(Trace {
             path: item.path.clone(),
@@ -69,13 +65,17 @@ pub fn trace_item(items: &[Item], eval: &Evaluation, recipe: &Recipe, batch: &Ba
         .enumerate()
         .map(|(index, s)| StepTrace {
             index,
+            before: original.clone(),
             state: if s.enabled() { TraceState::NotReached } else { TraceState::Disabled },
         })
         .collect();
     let mut parts = original;
     let _ = run_steps(&ctx, &compiled, &mut parts, &mut |i, seen| {
         steps[i].state = match seen {
-            Seen::Done(p) => TraceState::Done(shown(p)),
+            Seen::Done(p) => {
+                steps[i + 1..].iter_mut().for_each(|s| s.before = p.clone());
+                TraceState::Done(p.relative())
+            }
             Seen::Skipped => TraceState::Skipped,
             Seen::Failed(p) => TraceState::Failed(p.to_vec()),
         };

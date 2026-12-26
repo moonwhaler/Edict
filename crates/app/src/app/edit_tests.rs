@@ -3,7 +3,7 @@
 use slint::Model;
 
 use super::run_tests::{names, open_text};
-use super::tests::{fields, key, listed, preview_now, setup};
+use super::tests::{fields, key, listed, preview_now, setup, visible_fields};
 use super::*;
 use crate::{Field, StepForm};
 
@@ -84,6 +84,107 @@ fn undo_takes_back_a_refused_setting_before_older_edits() {
     assert_eq!((field(&ui, "start").value.as_str(), field(&ui, "start").error.as_str()), ("7", ""));
     ui.invoke_undo_edit();
     assert_eq!(field(&ui, "start").value, "1");
+}
+
+/// The insert step's sentence with its controls: "Insert this text [after character] [3]:".
+fn insert_sentence(ui: &AppWindow) -> String {
+    let strings = ui.global::<Strings>();
+    let shown = |p: crate::SentencePart| match p.field.key.as_str() {
+        "" => p.text.to_string(),
+        "position" => {
+            let place = p.field.choices.row_data(p.field.current as usize).unwrap();
+            format!("[{}]{}", strings.invoke_choice_inline("position".into(), place), p.tail)
+        }
+        _ => format!("[{}]{}", p.field.value, p.tail),
+    };
+    ui.global::<StepForm>().get_sentence().iter().map(shown).collect::<Vec<_>>().join(" ")
+}
+
+fn pick_place(ui: &AppWindow, place: &str) {
+    let at = field(ui, "position").choices.iter().position(|c| c == place).unwrap();
+    ui.global::<Fields>().invoke_chosen("position".into(), at as i32);
+}
+
+#[test]
+fn the_insert_step_reads_well_for_every_place() {
+    let (_dir, ui, app) = setup();
+    ui.global::<Library>().invoke_add_step("insert".into());
+    ui.global::<Fields>().invoke_edited("text".into(), "-".into());
+    let card = || ui.global::<CurrentRecipe>().get_steps().row_data(0).unwrap().summary;
+    let expect = |place: &str, sentence: &str, summary: &str| {
+        pick_place(&ui, place);
+        assert_eq!(insert_sentence(&ui), format!("Insert this text {sentence}:"));
+        assert_eq!(card(), format!("+ “-” · {summary}"));
+        assert_eq!(fields(&ui).len(), visible_fields(&app));
+    };
+    expect("start", "[before the name]", "Before the name");
+    expect("end", "[after the name]", "After the name");
+    expect("after_character", "[after character] [1]", "After character 1");
+    expect("from_end", "[from the end, before character] [1]", "Before character 1 from the end");
+    expect("after_text", "[after the text] []", "After “”");
+    ui.global::<Fields>().invoke_edited("anchor".into(), "IMG".into());
+    expect("after_text", "[after the text] [IMG]", "After “IMG”");
+    expect("before_text", "[before the text] [IMG]", "Before “IMG”");
+}
+
+#[test]
+fn the_number_of_a_place_can_be_emptied_and_typed_again() {
+    let (dir, ui, app) = setup();
+    listed(dir.path(), &app, &["abcdef.txt"]);
+    ui.global::<Library>().invoke_add_step("insert".into());
+    ui.global::<Fields>().invoke_edited("text".into(), "-".into());
+    pick_place(&ui, "from_end");
+    for bad in ["", "0"] {
+        ui.global::<Fields>().invoke_edited("index".into(), bad.into());
+        assert_eq!(insert_sentence(&ui), format!("Insert this text [from the end, before character] [{bad}]:"));
+        assert_ne!(field(&ui, "index").error, "");
+        assert!(!ui.get_can_rename());
+    }
+    ui.global::<Fields>().invoke_edited("index".into(), "2".into());
+    assert_eq!(field(&ui, "index").error, "");
+    preview_now(&app);
+    assert_eq!(ui.global::<Files>().get_rows().row_data(0).unwrap().target_name, "abcd-ef.txt");
+    assert!(ui.get_can_rename());
+}
+
+#[test]
+fn another_place_drops_a_refused_number() {
+    let (dir, ui, app) = setup();
+    listed(dir.path(), &app, &["abcdef.txt"]);
+    ui.global::<Library>().invoke_add_step("insert".into());
+    ui.global::<Fields>().invoke_edited("text".into(), "-".into());
+    for place in ["from_end", "end"] {
+        pick_place(&ui, "after_character");
+        ui.global::<Fields>().invoke_edited("index".into(), "x".into());
+        assert_eq!(ui.global::<CurrentRecipe>().get_issues().row_count(), 1);
+        pick_place(&ui, place);
+        assert_eq!(ui.global::<CurrentRecipe>().get_issues().row_count(), 0, "{place}");
+        preview_now(&app);
+        assert!(ui.get_can_rename(), "{place}");
+    }
+}
+
+#[test]
+fn undo_and_redo_restore_the_place() {
+    let (_dir, ui, _app) = setup();
+    ui.global::<Library>().invoke_add_step("insert".into());
+    pick_place(&ui, "after_character");
+    ui.global::<Fields>().invoke_edited("index".into(), "3".into());
+    pick_place(&ui, "start");
+    let step = |back: bool| {
+        if back {
+            ui.invoke_undo_edit()
+        } else {
+            ui.invoke_redo_edit()
+        }
+        insert_sentence(&ui)
+    };
+    assert_eq!(step(true), "Insert this text [after character] [3]:");
+    assert_eq!(step(true), "Insert this text [after character] [1]:");
+    assert_eq!(step(true), "Insert this text [after the name]:");
+    assert_eq!(step(false), "Insert this text [after character] [1]:");
+    assert_eq!(step(false), "Insert this text [after character] [3]:");
+    assert_eq!(step(false), "Insert this text [before the name]:");
 }
 
 #[test]

@@ -218,8 +218,7 @@ pub struct CheckCtx<'a> {
     pub parts: &'a [String],
 }
 
-/// Names a setting's value for people: `label(key, value)`. With an empty key
-/// the value gets its general name, whatever setting it belongs to.
+/// Names a setting's value for people: `label(key, value)`.
 pub type Label<'a> = &'a dyn Fn(&str, &str) -> String;
 
 /// The value of a choice as recipes write it.
@@ -398,6 +397,19 @@ pub enum Scope {
 
 impl Scope {
     const CHOICES: &[&str] = &["stem", "name", "ext", "path"];
+
+    /// A name around the text a step with this scope edits: what comes before
+    /// it, the text, and what comes after it.
+    pub fn split(self, parts: &NameParts) -> [String; 3] {
+        let ext = parts.ext.clone().unwrap_or_default();
+        let dotted = if ext.is_empty() { String::new() } else { format!(".{ext}") };
+        match self {
+            Scope::Stem => [String::new(), parts.stem.clone(), dotted],
+            Scope::Ext => [format!("{}.", parts.stem), ext, String::new()],
+            Scope::Name => [String::new(), parts.file_name(), String::new()],
+            Scope::Path => [String::new(), join_path(parts), dotted],
+        }
+    }
 }
 
 macro_rules! step_types {
@@ -572,9 +584,7 @@ pub(crate) mod testing {
         let ctx = EvalCtx { tokens: &tokens, index: 0, batch: &batch, counters: &counters, tables: &tables, step: 0 };
         let mut parts = NameParts::from_item(&item).expect("a name");
         step.apply(&ctx, &mut parts)?;
-        let mut comps = parts.dir.clone();
-        comps.push(parts.file_name());
-        Ok(comps.join("/"))
+        Ok(parts.relative())
     }
 
     pub fn ctx() -> CheckCtx<'static> {

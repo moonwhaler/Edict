@@ -35,6 +35,7 @@ codes! {
     // Settings of steps and of the recipe.
     SwapText = "swap_text",
     Separator = "separator",
+    Anchor = "anchor",
     MinLength = "min_length",
     Digits = "digits",
     Increment = "increment",
@@ -203,6 +204,7 @@ impl From<&Fault> for Notice {
         match fault {
             Fault::NoSwapText => Code::SwapText.into(),
             Fault::NoSeparator => Code::Separator.into(),
+            Fault::NoAnchor => Code::Anchor.into(),
             Fault::LengthZero => Code::MinLength.into(),
             Fault::Digits => Code::Digits.into(),
             Fault::IncrementZero => Code::Increment.into(),
@@ -397,6 +399,7 @@ mod tests {
             ("type = \"replace\"\nfind = \"a\"\nreplace = \"$2\"\nregex = true", "replace", Code::UnknownGroup),
             ("type = \"extract\"\nwhat = \"pattern\"\npattern = \"x\"", "pattern", Code::NamedGroup),
             ("type = \"extract\"\nwhat = \"before\"\nseparator = \"\"", "separator", Code::Separator),
+            ("type = \"insert\"\ntext = \"-\"\nposition = \"after_text\"", "anchor", Code::Anchor),
             ("type = \"date\"\nformat = \"plain\"", "custom_format", Code::DatePlain),
             ("type = \"clear\"\nwhen = \"modified > '1.7.2024'\"", "when", Code::UnreadableDate),
             ("type = \"number\"\nwhen = \"n > 1\"", "when", Code::NoCounters),

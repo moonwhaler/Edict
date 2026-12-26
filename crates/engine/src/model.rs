@@ -82,6 +82,13 @@ impl NameParts {
         }
     }
 
+    /// The name after the folders below the root, joined with `/`.
+    pub fn relative(&self) -> String {
+        let mut comps = self.dir.clone();
+        comps.push(self.file_name());
+        comps.join("/")
+    }
+
     pub fn target_path(&self, root: &Path) -> PathBuf {
         let mut p = root.to_path_buf();
         for d in &self.dir {

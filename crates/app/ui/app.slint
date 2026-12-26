@@ -21,11 +21,12 @@ import { Palette, PalettePanel, PaletteGroup, PaletteItem } from "palette.slint"
 import { Example, ExamplePanel, ExampleProposal } from "example.slint";
 import { Problems, ProblemsPanel, ProblemGroup, FixOffer, CoverageNote } from "problems.slint";
 import { Fields, StepForm, SentencePart, OptionsForm, OptionSection, Conditions, CondRow, Field, Span, TokenChip, TokenSearch } from "fields.slint";
+import { Place } from "place.slint";
 import { RecipePanel, CurrentRecipe, Library, Groups, GroupAction, StepCard, ParamField, LibraryItem } from "recipe.slint";
 
 import { Util } from "util.slint";
 import { Dates, DateParts, MonthGrid } from "datepick.slint";
-export { Choice, Command, GroupAction, PaletteGroup, SelectionAction, ToastAction, CurrentRecipe, Library, LibraryItem, Fields, Files, Inspect, Theme, Strings, Util, Dates, DateParts, MonthGrid, TokenSearch, Selection, Tip, Groups, Example, ExampleProposal, Palette, PaletteItem, NameHint, OptionsForm, OptionSection, Conditions, CondRow, Details, FileValue, Names, CoverageNote, Problems, ProblemGroup, FixOffer, StepForm, SentencePart, Goals, GoalCard, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
+export { Choice, Command, GroupAction, PaletteGroup, SelectionAction, ToastAction, CurrentRecipe, Library, LibraryItem, Fields, Files, Inspect, Theme, Strings, Util, Dates, DateParts, MonthGrid, TokenSearch, Selection, Tip, Groups, Example, ExampleProposal, Palette, PaletteItem, NameHint, OptionsForm, OptionSection, Conditions, CondRow, Details, FileValue, Names, CoverageNote, Problems, ProblemGroup, FixOffer, StepForm, SentencePart, Goals, GoalCard, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow, Place }
 
 export struct HistoryRow { id: string, time: string, recipe: string, is-undo: bool, renames: int, status: string, undone: bool, can-undo: bool }
 

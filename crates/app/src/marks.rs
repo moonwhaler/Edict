@@ -34,7 +34,7 @@ fn plain(name: &str) -> Pieces {
 /// shares only chance letters with the old one, and pieces of a name that is
 /// read from right to left would be put in the wrong order.
 pub fn changes(before: &str, after: &str) -> Option<Pieces> {
-    if [before, after].iter().any(|name| name.chars().any(reads_leftwards)) {
+    if [before, after].into_iter().any(reads_leftwards) {
         return None;
     }
     let spans = diff(before, after, true);
@@ -54,9 +54,10 @@ fn extension(name: &str) -> Option<&str> {
     name.rfind('.').filter(|dot| *dot > 0).map(|dot| &name[dot..])
 }
 
-/// Hebrew, Arabic and the other scripts written from right to left.
-fn reads_leftwards(c: char) -> bool {
-    matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}' | '\u{10800}'..='\u{10fff}' | '\u{1e800}'..='\u{1efff}')
+/// Whether `text` has letters of Hebrew, Arabic or another script written from
+/// right to left.
+pub fn reads_leftwards(text: &str) -> bool {
+    text.chars().any(|c| matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}' | '\u{10800}'..='\u{10fff}' | '\u{1e800}'..='\u{1efff}'))
 }
 
 /// Shortens the pieces to `room` characters in all (wide ones count twice).

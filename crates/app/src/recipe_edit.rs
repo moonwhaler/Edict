@@ -3,8 +3,10 @@
 //! checks validate the result.
 
 mod form;
+mod insert_place;
 mod library;
 mod options;
+mod place;
 mod step;
 
 use edict_engine::recipe::Recipe;
@@ -13,6 +15,7 @@ use edict_engine::steps::{CheckCtx, StepConfig};
 pub use form::{FieldView, Form, Kind, Piece, form};
 pub use library::{LIBRARY, info_key, keywords, new_step, search_library};
 pub use options::{apply_option, options};
+pub use place::{pick, places};
 pub use step::{apply, fields, insert_token, keep_custom_format};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

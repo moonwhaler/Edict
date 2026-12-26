@@ -16,6 +16,8 @@ pub enum Fault {
     NoSwapText,
     #[error("enter the text that separates the parts")]
     NoSeparator,
+    #[error("enter the text to look for in the name")]
+    NoAnchor,
     #[error("the length must be at least 1")]
     LengthZero,
     #[error("use 1 to 12 digits")]
