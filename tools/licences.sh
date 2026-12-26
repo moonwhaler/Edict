@@ -5,7 +5,7 @@
 #
 #   tools/licences.sh DEST TARGET...
 #
-# Needs cargo-about (Arch: cargo-about; else: cargo install cargo-about).
+# Needs cargo-about (Arch: cargo-about; else: cargo install --features cli cargo-about).
 set -eu
 dest=$1
 shift

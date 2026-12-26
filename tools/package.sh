@@ -20,7 +20,7 @@ work=target/package
 mkdir -p dist "$work"
 [ $# -gt 0 ] || set -- linux appimage windows
 PATH=$PATH:$HOME/.cargo/bin
-command -v cargo-about >/dev/null || { echo "cargo-about is needed: cargo install cargo-about" >&2; exit 1; }
+command -v cargo-about >/dev/null || { echo "cargo-about is needed: cargo install --features cli cargo-about" >&2; exit 1; }
 tools/check.sh
 
 linux_bins=target/linux-compat/release

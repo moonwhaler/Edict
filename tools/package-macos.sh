@@ -6,7 +6,7 @@
 #
 # Needs rustup (https://rustup.rs) and the Xcode command line tools
 # (xcode-select --install), and cargo-about for the licence notices
-# (cargo install cargo-about). Signing:
+# (cargo install --features cli cargo-about). Signing:
 #   EDICT_SIGN_ID        a "Developer ID Application: ..." identity from your
 #                        keychain. Without it the app is signed ad hoc: it runs,
 #                        but macOS asks once before opening it (see README).
@@ -16,6 +16,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 [ "$(uname -s)" = Darwin ] || { echo "run this on macOS" >&2; exit 1; }
+PATH=$HOME/.cargo/bin:$PATH
+command -v cargo-about >/dev/null || { echo "cargo-about is needed: cargo install --features cli cargo-about" >&2; exit 1; }
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 targets="aarch64-apple-darwin x86_64-apple-darwin"

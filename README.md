@@ -83,7 +83,7 @@ is missing.
 The release packages come from `tools/package.sh`, which starts with these
 checks (see its header for what each package needs: podman for Linux,
 appimagetool, rustup's Windows target and mingw-w64-gcc for Windows). All need
-cargo-about (`cargo install cargo-about`) for the licence notices. They land in `dist/` with a `SHA256SUMS` file.
+cargo-about (`cargo install --features cli cargo-about`) for the licence notices. They land in `dist/` with a `SHA256SUMS` file.
 The macOS disk image is built on a Mac with `tools/package-macos.sh`
 (rustup, the Xcode command line tools and cargo-about; its header explains signing and
 notarization).
