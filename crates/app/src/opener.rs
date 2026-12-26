@@ -2,19 +2,32 @@
 //! showing it in the file manager. Done with what each system ships, so no
 //! further dependency: `xdg-open`, `open`, `explorer`.
 
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+/// Explorer reads its command line itself: quotes belong around the path
+/// alone, not around the whole argument, and a comma outside them ends the
+/// path. So the argument is passed on as written here.
+fn explorer(option: &str, path: &Path) -> Command {
+    let mut argument = OsString::from(option);
+    argument.push("\"");
+    argument.push(path);
+    argument.push("\"");
+    let mut c = Command::new("explorer");
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::raw_arg(&mut c, argument);
+    #[cfg(not(windows))]
+    c.arg(argument);
+    c
+}
+
 /// The command that opens `path` with its application.
 fn open_command(path: &Path) -> Command {
-    let mut c;
     if cfg!(target_os = "windows") {
-        c = Command::new("explorer");
-    } else if cfg!(target_os = "macos") {
-        c = Command::new("open");
-    } else {
-        c = Command::new("xdg-open");
+        return explorer("", path);
     }
+    let mut c = Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" });
     c.arg(path);
     c
 }
@@ -37,11 +50,7 @@ fn file_uri(path: &Path) -> String {
 fn reveal_commands(path: &Path) -> Vec<Command> {
     let folder = path.parent().unwrap_or(path);
     if cfg!(target_os = "windows") {
-        let mut c = Command::new("explorer");
-        let mut arg = std::ffi::OsString::from("/select,");
-        arg.push(path);
-        c.arg(arg);
-        vec![c]
+        vec![explorer("/select,", path)]
     } else if cfg!(target_os = "macos") {
         let mut c = Command::new("open");
         c.arg("-R").arg(path);
@@ -114,8 +123,10 @@ mod tests {
     #[test]
     fn commands_name_the_file_and_addresses_are_escaped() {
         let path = Path::new("/tmp/my photos/a#1 ä.jpg");
-        let open = open_command(path);
-        assert_eq!(open.get_args().collect::<Vec<_>>(), [path.as_os_str()]);
+        if !cfg!(target_os = "windows") {
+            let open = open_command(path);
+            assert_eq!(open.get_args().collect::<Vec<_>>(), [path.as_os_str()]);
+        }
         assert_eq!(file_uri(path), "file:///tmp/my%20photos/a%231%20%C3%A4.jpg");
         let reveal = reveal_commands(path);
         assert!(!reveal.is_empty());
@@ -126,5 +137,15 @@ mod tests {
         // Never used in tests, but must keep compiling.
         let _ = run as fn(Vec<Command>) -> bool;
         assert!(!launch(Path::new("/nowhere/at/all.txt"), false));
+    }
+
+    #[test]
+    fn explorer_gets_the_quotes_around_the_path_only() {
+        let argument = |option| {
+            let command = explorer(option, Path::new(r"C:\my photos\a, b.jpg"));
+            command.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(argument("/select,"), [r#"/select,"C:\my photos\a, b.jpg""#]);
+        assert_eq!(argument(""), [r#""C:\my photos\a, b.jpg""#]);
     }
 }

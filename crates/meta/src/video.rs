@@ -7,7 +7,7 @@ use std::io::{Read, Seek, SeekFrom};
 
 use crate::source::Source;
 
-/// Most header bytes read from one file.
+/// Most bytes read of the box or element that holds the tracks.
 const CAP: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -211,9 +211,12 @@ fn read_mp4(f: &mut Source) -> Option<Tech> {
 
 // ---- Matroska / WebM ---------------------------------------------------
 
-/// One EBML element at the start of `b`: (id, body, bytes used). A body
-/// that runs past the buffer is cut at its end.
-fn element(b: &[u8]) -> Option<(u32, &[u8], usize)> {
+/// Most bytes an EBML element's ID and size take.
+const ELEMENT_HEAD: usize = 12;
+
+/// The head of the EBML element at the start of `b`: (id, length of the head,
+/// size of the body). A live stream leaves the size unknown.
+fn element_head(b: &[u8]) -> Option<(u32, usize, Option<u64>)> {
     let first = *b.first()?;
     let id_len = first.leading_zeros() as usize + 1;
     if id_len > 4 {
@@ -230,11 +233,17 @@ fn element(b: &[u8]) -> Option<(u32, &[u8], usize)> {
     for x in &raw[1..] {
         size = (size << 8) | u64::from(*x);
     }
-    let start = id_len + size_len;
-    // All ones: "unknown size" (live streams); take what is there.
-    let unknown = size == (1u64 << (7 * size_len)) - 1;
-    let end =
-        if unknown { b.len() } else { start.saturating_add(usize::try_from(size).unwrap_or(usize::MAX)).min(b.len()) };
+    // All ones: unknown.
+    let known = size != (1u64 << (7 * size_len)) - 1;
+    Some((id, id_len + size_len, known.then_some(size)))
+}
+
+/// One EBML element at the start of `b`: (id, body, bytes used). A body
+/// that runs past the buffer, or of unknown size, is cut at its end.
+fn element(b: &[u8]) -> Option<(u32, &[u8], usize)> {
+    let (id, start, size) = element_head(b)?;
+    let size = size.and_then(|s| usize::try_from(s).ok()).unwrap_or(usize::MAX);
+    let end = start.saturating_add(size).min(b.len());
     Some((id, &b[start..end], end))
 }
 
@@ -278,16 +287,32 @@ fn mkv_codec(id: &str) -> String {
     )
 }
 
-/// Reads the tracks of the start of a Matroska/WebM file.
-pub fn parse_mkv(file: &[u8]) -> Tech {
+/// Finds and reads the `Tracks` element of a Matroska/WebM file, going from
+/// element to element.
+fn read_mkv(f: &mut Source) -> Option<Tech> {
     const SEGMENT: u32 = 0x1853_8067;
     const TRACKS: u32 = 0x1654_AE6B;
+    let mut at = 0u64;
+    // The tracks come before the picture data, after a few other elements.
+    for _ in 0..256 {
+        let (id, head, size) = element_head(&f.read_at(at, ELEMENT_HEAD)?)?;
+        at += head as u64;
+        match (id, size) {
+            // The rest of the file sits inside it.
+            (SEGMENT, _) => {}
+            (TRACKS, _) => {
+                let size = size.and_then(|s| usize::try_from(s).ok()).unwrap_or(usize::MAX);
+                return Some(parse_tracks(&f.read_at(at, size.min(CAP))?));
+            }
+            (_, size) => at = at.checked_add(size?)?,
+        }
+    }
+    None
+}
+
+/// Reads the body of a `Tracks` element.
+fn parse_tracks(tracks: &[u8]) -> Tech {
     let mut t = Tech::default();
-    let tracks = elements(file)
-        .into_iter()
-        .find(|(id, _)| *id == SEGMENT)
-        .and_then(|(_, seg)| elements(seg).into_iter().find(|(id, _)| *id == TRACKS));
-    let Some((_, tracks)) = tracks else { return t };
     for (_, entry) in elements(tracks).into_iter().filter(|(id, _)| *id == 0xAE) {
         let parts = elements(entry);
         let get = |id: u32| parts.iter().find(|(k, _)| *k == id).map(|(_, b)| *b);
@@ -321,8 +346,9 @@ pub fn parse_mkv(file: &[u8]) -> Tech {
 
 /// The technical data of a video file, by its container.
 pub fn read(src: &mut Source) -> Option<Tech> {
+    src.restart(crate::READ_CAP);
     if src.read_at(0, 4)? == [0x1A, 0x45, 0xDF, 0xA3] {
-        return Some(parse_mkv(&src.read_at(0, CAP)?));
+        return read_mkv(src);
     }
     read_mp4(src)
 }
@@ -348,6 +374,7 @@ pub fn resolution_label(width: u32, height: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::tests::source;
 
     fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
         let mut v = ((body.len() + 8) as u32).to_be_bytes().to_vec();
@@ -423,7 +450,7 @@ mod tests {
         let a = [el(&[0x83], &[2]), el(&[0x86], b"A_OPUS")].concat();
         let tracks = el(&[0x16, 0x54, 0xAE, 0x6B], &[el(&[0xAE], &v), el(&[0xAE], &a)].concat());
         let file = [el(&[0x1A, 0x45, 0xDF, 0xA3], &[]), el(&[0x18, 0x53, 0x80, 0x67], &tracks)].concat();
-        let t = parse_mkv(&file);
+        let t = read(&mut source(&file)).unwrap();
         assert_eq!(t.codec.as_deref(), Some("AV1"));
         assert_eq!(t.audio.as_deref(), Some("Opus"));
         assert_eq!(t.fps, Some(23.976));
@@ -435,8 +462,9 @@ mod tests {
     fn broken_input_is_harmless() {
         assert_eq!(parse_moov(&[0xFF; 64]), Tech::default());
         assert_eq!(parse_moov(&bx(b"trak", &[1, 2, 3])), Tech::default());
-        assert_eq!(parse_mkv(&[0x1A, 0x45, 0xDF, 0xA3, 0xFF, 0xFF]), Tech::default());
-        assert_eq!(parse_mkv(&[]), Tech::default());
+        assert_eq!(parse_tracks(&[0xAE, 0xFF, 0xFF]), Tech::default());
+        assert_eq!(read(&mut source(&[0x1A, 0x45, 0xDF, 0xA3, 0xFF, 0xFF])), None);
+        assert_eq!(read(&mut source(&[])), None);
     }
 
     #[test]

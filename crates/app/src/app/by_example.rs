@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 use edict_engine::metadata::MetaSource;
 use edict_engine::steps::{Batch, DATE_FORMATS, StepConfig};
+use edict_engine::text::nfc;
 use edict_engine::tokens::ItemTokens;
 use edict_engine::value::Value;
 
@@ -34,6 +35,9 @@ pub(super) struct Panel {
     wanted: String,
     /// The proposals on show; empty while a question is open.
     checked: Vec<Checked>,
+    /// The file whose name was just typed in the list, while it is offered as
+    /// the example.
+    offered: Option<PathBuf>,
 }
 
 impl Panel {
@@ -46,20 +50,20 @@ impl Panel {
 }
 
 /// A file of the list and the name wanted for it.
-struct Wanted {
+pub(super) struct Wanted {
     /// Its place in the question's files.
-    at: usize,
-    name: String,
+    pub(super) at: usize,
+    pub(super) name: String,
 }
 
 /// Which recipes give the example (and the second one) its name?
 pub(super) struct Question {
-    files: Vec<PathBuf>,
+    pub(super) files: Vec<PathBuf>,
     /// The place in the list of the first of `files`.
-    base: usize,
-    first: Wanted,
-    second: Option<Wanted>,
-    meta: Arc<dyn MetaSource>,
+    pub(super) base: usize,
+    pub(super) first: Wanted,
+    pub(super) second: Option<Wanted>,
+    pub(super) meta: Arc<dyn MetaSource>,
 }
 
 /// Another file under a proposal: its names and the new one's pieces, each
@@ -70,31 +74,33 @@ struct Sample {
     pieces: Vec<(String, i32)>,
 }
 
-struct Offer {
+pub(super) struct Offer {
     shape: Shape,
     notes: Vec<Note>,
     /// Files that get no name.
     failed: usize,
+    /// Files that get a name another file gets too.
+    pub(super) same: usize,
+    /// Words of the old name that are kept as typed (see [`Proposal`]).
+    missed: usize,
     /// The new names of the question's files.
-    names: Vec<Option<String>>,
+    pub(super) names: Vec<Option<String>>,
     samples: Vec<Sample>,
     checked: Checked,
 }
 
 impl Offer {
-    /// 0: every file gets a name; 1: some don't; 2: most don't.
-    fn bucket(&self) -> usize {
-        match self.failed {
-            0 => 0,
-            n if n * 2 < self.names.len() => 1,
-            _ => 2,
-        }
+    /// The better offer has the lower rank: names that clash are of no use,
+    /// a name for few files hardly any, and one that keeps words of the old
+    /// name as typed gives them to every file.
+    fn rank(&self) -> (bool, bool, usize, bool) {
+        (self.same > 0, self.failed * 2 >= self.names.len(), self.missed, self.failed > 0)
     }
 }
 
 pub(super) struct Answer {
     base: usize,
-    offers: Vec<Offer>,
+    pub(super) offers: Vec<Offer>,
 }
 
 /// Stem and extension, as the engine splits them.
@@ -103,7 +109,8 @@ fn split_path(p: &Path) -> (String, String) {
     (stem, ext.unwrap_or_default())
 }
 
-fn facts(path: &Path, index: usize, meta: &dyn MetaSource) -> Facts {
+fn facts(q: &Question, at: usize) -> Facts {
+    let (path, meta) = (&q.files[at], &*q.meta);
     let item = item_at(path);
     let fs = edict_engine::fs::RealFs;
     let tz = jiff::tz::TimeZone::system();
@@ -121,10 +128,15 @@ fn facts(path: &Path, index: usize, meta: &dyn MetaSource) -> Facts {
         .into_iter()
         .filter(|c| c.kind == "text" && !c.value.is_empty())
         .filter(|c| !matches!(c.name.as_str(), "name" | "stem" | "ext" | "kind") && !c.name.starts_with("orig."))
-        .map(|c| (c.name.to_string(), c.value.to_string()))
+        .map(|c| (c.name.to_string(), nfc(&c.value).into_owned()))
         .collect();
-    let (stem, ext) = split_path(path);
-    Facts { stem, ext, index, values, dates }
+    let composed = |p: &Path| {
+        let (stem, ext) = split_path(p);
+        (nfc(&stem).into_owned(), nfc(&ext).into_owned())
+    };
+    let (stem, ext) = composed(path);
+    let siblings = q.files.iter().enumerate().filter(|(i, _)| *i != at).map(|(_, p)| composed(p).0).collect();
+    Facts { stem, ext, index: q.base + at, siblings, values, dates }
 }
 
 /// The recipe of a proposal for a part of the list that starts at `base`:
@@ -166,6 +178,18 @@ fn sample(path: &Path, new: &str) -> Sample {
     Sample { old, new: new.to_owned(), pieces }
 }
 
+/// How many files get a name that another file of their folder gets too (in
+/// any case: many systems see no difference).
+fn same_names(files: &[PathBuf], names: &[Option<String>]) -> usize {
+    let mut counts: HashMap<(Option<&Path>, String), usize> = HashMap::new();
+    for (file, name) in files.iter().zip(names) {
+        if let Some(name) = name {
+            *counts.entry((file.parent(), name.to_lowercase())).or_default() += 1;
+        }
+    }
+    counts.into_values().filter(|n| *n > 1).sum()
+}
+
 /// The recipes that answer `q`, best first. `None` once `cancel` is set.
 pub(super) fn answer(q: &Question, cancel: &AtomicBool) -> Option<Answer> {
     let batch = Batch { meta: Some(q.meta.clone()), ..Default::default() };
@@ -179,8 +203,7 @@ pub(super) fn answer(q: &Question, cancel: &AtomicBool) -> Option<Answer> {
     let examples = || std::iter::once(&q.first).chain(&q.second);
     // Read from the first example; with a second one that none of these
     // explains, read from that one too.
-    let candidates: Vec<Proposal> =
-        examples().flat_map(|e| example::propose(&facts(&q.files[e.at], q.base + e.at, &*q.meta), &e.name)).collect();
+    let candidates: Vec<Proposal> = examples().flat_map(|e| example::propose(&facts(q, e.at), &nfc(&e.name))).collect();
     let mut offers: Vec<Offer> = Vec::new();
     let mut runs = 0;
     for proposal in candidates {
@@ -189,7 +212,8 @@ pub(super) fn answer(q: &Question, cancel: &AtomicBool) -> Option<Answer> {
         // readings that don't fit fall out there.
         let mut fits = true;
         for e in examples() {
-            fits = fits && run(&proposal, e.at, e.at + 1)?[0].as_ref() == Some(&e.name);
+            let name = run(&proposal, e.at, e.at + 1)?.swap_remove(0);
+            fits = fits && name.is_some_and(|name| nfc(&name) == nfc(&e.name));
         }
         if !fits {
             continue;
@@ -202,6 +226,8 @@ pub(super) fn answer(q: &Question, cancel: &AtomicBool) -> Option<Answer> {
                 shape: proposal.shape,
                 notes: proposal.notes,
                 failed: names.iter().filter(|n| n.is_none()).count(),
+                same: same_names(&q.files, &names),
+                missed: proposal.missed,
                 samples: (q.files.iter().zip(&names).enumerate())
                     .filter(|(i, _)| *i != q.first.at)
                     .filter_map(|(_, (path, new))| Some(sample(path, new.as_ref()?)))
@@ -215,8 +241,8 @@ pub(super) fn answer(q: &Question, cancel: &AtomicBool) -> Option<Answer> {
             break;
         }
     }
-    // What names every file comes first; the order is otherwise kept.
-    offers.sort_by_key(Offer::bucket);
+    // Of equal rank, the likelier reading stays first.
+    offers.sort_by_key(Offer::rank);
     offers.truncate(SHOWN);
     Some(Answer { base: q.base, offers })
 }
@@ -238,6 +264,33 @@ impl Ctx {
         Some((preview.plan.rows[at].source.clone(), at))
     }
 
+    /// A name was typed by hand in the list: asks whether the others should be
+    /// named like it. Beside steps it is an exception, not an example.
+    pub(super) fn offer_as_example(&self, path: PathBuf, name: &str) {
+        let Some(ui) = self.ui() else { return };
+        let files = self.model.latest().map_or(0, |p| p.plan.rows.len());
+        if files < 2 || name.is_empty() || name == file_name(&path) || !self.st.borrow().recipe.steps.is_empty() {
+            return;
+        }
+        self.st.borrow_mut().example.offered = Some(path);
+        self.toast_with(ui.global::<Strings>().invoke_follow_example(), ToastAction::FollowExample);
+    }
+
+    /// Opens the panel with the name typed in the list as the example.
+    pub(super) fn follow_example(&self) {
+        let Some(ui) = self.ui() else { return };
+        ui.set_toast(SharedString::new());
+        let Some(path) = self.st.borrow_mut().example.offered.take() else { return };
+        let name = self.st.borrow().typed_names().get(&path).cloned();
+        let (Some(name), Some(row)) = (name, self.model.row_of(&path)) else { return };
+        self.press_row(row, false, false);
+        self.example_reset();
+        let panel = ui.global::<Example>();
+        panel.set_wanted(name.as_str().into());
+        panel.set_open(true);
+        self.example_changed(&name);
+    }
+
     /// Opens the panel's state for the current example file.
     pub(super) fn example_reset(&self) {
         let Some(ui) = self.ui() else { return };
@@ -245,7 +298,9 @@ impl Ctx {
         let file = self.example_file();
         let second = file.as_ref().and_then(|(_, i, preview)| Self::second_file(preview, *i));
         let second = second.map(|(p, _)| file_name(&p)).unwrap_or_default();
-        panel.set_original(file.map(|(p, _, _)| file_name(&p)).unwrap_or_default().into());
+        let original = SharedString::from(file.map(|(p, _, _)| file_name(&p)).unwrap_or_default());
+        panel.set_original(original.clone());
+        panel.set_wanted(original);
         panel.set_second_original(second.as_str().into());
         panel.set_second_wanted(second.into());
         panel.set_second_edited(false);
@@ -265,7 +320,7 @@ impl Ctx {
         // A name that differs from the present one; the extension may be left out.
         let example = |path: &Path, index: usize, typed: &str| {
             let name = example::full_name(typed, &split_path(path).1);
-            (!name.is_empty() && name != file_name(path)).then(|| Wanted { at: index - base, name })
+            (!name.is_empty() && nfc(&name) != nfc(&file_name(path))).then(|| Wanted { at: index - base, name })
         };
         let first = example(&path, index, &self.st.borrow().example.wanted)?;
         // The name the user corrected for the second file, if they did.
@@ -313,7 +368,7 @@ impl Ctx {
     }
 
     /// Shows the answer to the last question.
-    fn example_show(&self, answer: Answer) {
+    pub(super) fn example_show(&self, answer: Answer) {
         let Some(ui) = self.ui() else { return };
         let panel = ui.global::<Example>();
         let strings = ui.global::<Strings>();
@@ -336,6 +391,7 @@ impl Ctx {
     /// Makes a proposal the recipe (its steps replace the present ones).
     pub(super) fn example_use(&self, i: usize) {
         let Some(ui) = self.ui() else { return };
+        let example = self.example_file().map(|(path, ..)| path);
         {
             let mut st = self.st.borrow_mut();
             let Some((steps, counters)) = st.example.checked.get(i).cloned() else { return };
@@ -344,23 +400,26 @@ impl Ctx {
                 st.recipe.counters = counters;
             }
             st.selected_step = 0;
+            // The steps give the example its name now.
+            if let Some(path) = example {
+                st.set_name(path, None);
+            }
             st.example.restart();
         }
         ui.global::<Example>().set_open(false);
-        self.recipe_changed();
-        self.toast_edit(ui.global::<Strings>().invoke_example_applied());
+        self.edited(Change::Recipe);
+        self.toast_with(ui.global::<Strings>().invoke_example_applied(), ToastAction::UndoEdit);
     }
 }
 
 fn card(strings: &Strings<'_>, o: &Offer) -> crate::ExampleProposal {
     // What each number of the typed name stands for; the steps themselves
     // show once the proposal is used.
-    let mut lines: Vec<SharedString> = (o.notes.iter())
-        .map(|n| strings.invoke_example_note(n.kind.into(), n.text.as_str().into(), n.start as i32))
-        .collect();
-    if o.failed > 0 {
-        lines.push(strings.invoke_example_unfit(o.failed as i32, o.names.len() as i32));
-    }
+    let lines =
+        (o.notes.iter()).map(|n| strings.invoke_example_note(n.kind.into(), n.text.as_str().into(), n.start as i32));
+    let of = o.names.len() as i32;
+    let same = (o.same > 0).then(|| strings.invoke_example_same(o.same as i32, of));
+    let unfit = (o.failed > 0).then(|| strings.invoke_example_unfit(o.failed as i32, of));
     let samples = o.samples.iter().map(|s| {
         let parts = s.pieces.iter().map(|(text, kind)| DiffPart { text: text.into(), kind: *kind });
         crate::ExampleSample { original: s.old.as_str().into(), target: s.new.as_str().into(), parts: list(parts) }
@@ -373,7 +432,7 @@ fn card(strings: &Strings<'_>, o: &Offer) -> crate::ExampleProposal {
         }
         .into(),
         lines: list(lines),
-        unfit: o.failed > 0,
+        warnings: list(same.into_iter().chain(unfit)),
         samples: list(samples),
     }
 }

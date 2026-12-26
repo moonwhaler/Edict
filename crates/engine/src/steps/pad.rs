@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::fields::{Field, FieldKind, unset};
-use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, yes};
+use super::{CheckCtx, EvalCtx, Fault, FieldIssue, Label, NameParts, Step, yes};
 
 fn two() -> usize {
     2
@@ -86,17 +86,13 @@ impl PadNumbers {
 }
 
 impl Step for PadNumbers {
-    fn apply(&self, _ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+    fn apply(&self, _ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
         parts.stem = self.pad(&parts.stem);
         Ok(())
     }
 
     fn check(&self, _ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
-        if (1..=12).contains(&self.digits) {
-            Vec::new()
-        } else {
-            vec![FieldIssue { field: "digits".into(), message: "use 1 to 12 digits".into() }]
-        }
+        if (1..=12).contains(&self.digits) { Vec::new() } else { vec![FieldIssue::new("digits", Fault::Digits)] }
     }
 
     fn summary(&self, _label: Label<'_>) -> String {

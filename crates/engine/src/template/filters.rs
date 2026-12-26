@@ -4,6 +4,7 @@
 use jiff::tz::TimeZone;
 
 use super::{Arg, Lookup};
+use crate::fault::Fault;
 use crate::text;
 use crate::value::Value;
 
@@ -32,7 +33,7 @@ pub const FILTERS: &[FilterInfo] = &[
         optional: 0,
         signature: "lower",
         doc: "Lower case.",
-        example: "{title|lower}",
+        example: "{audio.title|lower}",
     },
     FilterInfo {
         name: "upper",
@@ -47,8 +48,8 @@ pub const FILTERS: &[FilterInfo] = &[
         args: &[],
         optional: 0,
         signature: "title",
-        doc: "Capitalise every word, lower-case the rest.",
-        example: "{album|title}",
+        doc: "Capitalise every word, lower-case the rest. Episode codes, Roman numerals and words such as \"DNA\" or \"iPhone\" stay.",
+        example: "{audio.album|title}",
     },
     FilterInfo {
         name: "sentence",
@@ -64,7 +65,7 @@ pub const FILTERS: &[FilterInfo] = &[
         optional: 0,
         signature: "trim",
         doc: "Remove spaces at both ends.",
-        example: "{artist|trim}",
+        example: "{audio.artist|trim}",
     },
     FilterInfo {
         name: "collapse",
@@ -96,7 +97,7 @@ pub const FILTERS: &[FilterInfo] = &[
         optional: 0,
         signature: "default(text)",
         doc: "Use `text` when the value is empty. (A missing value needs `??` instead.)",
-        example: "{album|default('Unknown')}",
+        example: "{audio.album|default('Unknown')}",
     },
     FilterInfo {
         name: "first",
@@ -104,7 +105,7 @@ pub const FILTERS: &[FilterInfo] = &[
         optional: 0,
         signature: "first(n)",
         doc: "The first n characters.",
-        example: "{artist|first(1)}",
+        example: "{audio.artist|first(1)}",
     },
     FilterInfo {
         name: "last",
@@ -120,7 +121,7 @@ pub const FILTERS: &[FilterInfo] = &[
         optional: 1,
         signature: "lpad(width, char=' ')",
         doc: "Pad on the left to a minimum width.",
-        example: "{disc|lpad(2, '0')}",
+        example: "{audio.disc|lpad(2, '0')}",
     },
     FilterInfo {
         name: "rpad",
@@ -136,7 +137,7 @@ pub const FILTERS: &[FilterInfo] = &[
         optional: 0,
         signature: "num",
         doc: "The leading whole number of a text (\"03/12\" becomes 3).",
-        example: "{track|num:02}",
+        example: "{audio.comment|num:02}",
     },
     FilterInfo {
         name: "roman",
@@ -160,7 +161,7 @@ pub const FILTERS: &[FilterInfo] = &[
         optional: 0,
         signature: "ascii",
         doc: "Transliterate to plain ASCII: \"Ä\" becomes \"A\", \"ß\" \"ss\", \"北京\" \"Bei Jing\".",
-        example: "{artist|ascii}",
+        example: "{audio.artist|ascii}",
     },
     FilterInfo {
         name: "lookup",
@@ -193,19 +194,19 @@ pub fn find(name: &str) -> Option<&'static FilterInfo> {
 }
 
 /// Existence, argument count and argument types.
-pub fn check(name: &str, args: &[Arg]) -> Result<(), String> {
+pub fn check(name: &str, args: &[Arg]) -> Result<(), Fault> {
     let Some(info) = find(name) else {
-        return Err(format!("unknown filter \"{name}\""));
+        return Err(Fault::UnknownFilter(name.to_owned()));
     };
     let max = info.args.len();
     let min = max - info.optional;
     if args.len() < min || args.len() > max {
-        return Err(format!("{} expects {}", info.name, info.signature));
+        return Err(Fault::FilterArguments { name: info.name, signature: info.signature });
     }
     for (a, k) in args.iter().zip(info.args) {
         let ok = matches!((a, k), (Arg::Str(_), Text) | (Arg::Int(_), Int));
         if !ok {
-            return Err(format!("{} expects {}", info.name, info.signature));
+            return Err(Fault::FilterArguments { name: info.name, signature: info.signature });
         }
     }
     Ok(())
@@ -237,8 +238,15 @@ fn pad(s: &str, width: i64, fill: &str, left: bool) -> String {
     if left { format!("{padding}{s}") } else { format!("{s}{padding}") }
 }
 
+fn replace(s: &str, find: &str, with: &str) -> String {
+    if find.is_empty() {
+        return s.to_owned();
+    }
+    text::edit_composed(s, |s| s.replace(&*text::nfc(find), with))
+}
+
 /// Applies a filter. Arguments were validated by [`check`].
-pub fn apply(name: &str, v: Value, args: &[Arg], lookup: &dyn Lookup) -> Result<Value, String> {
+pub fn apply(name: &str, v: Value, args: &[Arg], lookup: &dyn Lookup) -> Result<Value, Fault> {
     let s = || v.to_string();
     Ok(match name {
         "lower" => Value::Str(s().to_lowercase()),
@@ -247,14 +255,8 @@ pub fn apply(name: &str, v: Value, args: &[Arg], lookup: &dyn Lookup) -> Result<
         "sentence" => Value::Str(text::sentence_case(&s())),
         "trim" => Value::Str(s().trim().to_owned()),
         "collapse" => Value::Str(text::collapse_whitespace(&s())),
-        "replace" => {
-            let find = text_arg(args, 0, "");
-            if find.is_empty() { Value::Str(s()) } else { Value::Str(s().replace(&find, &text_arg(args, 1, ""))) }
-        }
-        "remove" => {
-            let find = text_arg(args, 0, "");
-            if find.is_empty() { Value::Str(s()) } else { Value::Str(s().replace(&find, "")) }
-        }
+        "replace" => Value::Str(replace(&s(), &text_arg(args, 0, ""), &text_arg(args, 1, ""))),
+        "remove" => Value::Str(replace(&s(), &text_arg(args, 0, ""), "")),
         "default" => {
             if s().is_empty() {
                 Value::Str(text_arg(args, 0, ""))
@@ -276,28 +278,28 @@ pub fn apply(name: &str, v: Value, args: &[Arg], lookup: &dyn Lookup) -> Result<
                 let text = s();
                 let t = text.trim_start();
                 let digits: String = t.chars().take_while(char::is_ascii_digit).collect();
-                digits.parse::<i64>().map(Value::Int).map_err(|_| format!("\"{text}\" does not start with a number"))?
+                digits.parse::<i64>().map(Value::Int).map_err(|_| Fault::NoLeadingNumber(text))?
             }
         },
-        "roman" => Value::Str(text::roman(v.as_int().ok_or_else(|| format!("\"{v}\" is not a number"))?)),
-        "alpha" => Value::Str(text::alpha(v.as_int().ok_or_else(|| format!("\"{v}\" is not a number"))?)),
-        "ascii" => Value::Str(deunicode::deunicode_with_tofu(&s(), "_")),
+        "roman" => Value::Str(text::roman(v.as_int().ok_or_else(|| Fault::NotANumber(v.to_string()))?)),
+        "alpha" => Value::Str(text::alpha(v.as_int().ok_or_else(|| Fault::NotANumber(v.to_string()))?)),
+        "ascii" => Value::Str(text::ascii(&s(), "_")),
         "lookup" => {
             let table = text_arg(args, 0, "");
-            let t = lookup.table(&table).ok_or_else(|| format!("no lookup table \"{table}\""))?;
-            t.get(&s()).map_or(Value::Missing, |found| Value::Str(found.to_owned()))
+            let t = lookup.table(&table).ok_or_else(|| Fault::UnknownTable(table.clone()))?;
+            t.get(&text::nfc(&s())).map_or(Value::Missing, |found| Value::Str(found.to_owned()))
         }
         "format" => match &v {
             Value::DateTime(z) => Value::Str(
                 jiff::fmt::strtime::format(text_arg(args, 0, "").as_bytes(), z)
-                    .map_err(|e| format!("invalid date format: {e}"))?,
+                    .map_err(|e| Fault::DateFormat(e.to_string()))?,
             ),
-            other => return Err(format!("\"{other}\" is not a date")),
+            other => return Err(Fault::NotADate(other.to_string())),
         },
         "utc" => match v {
             Value::DateTime(z) => Value::DateTime(z.with_time_zone(TimeZone::UTC)),
-            other => return Err(format!("\"{other}\" is not a date")),
+            other => return Err(Fault::NotADate(other.to_string())),
         },
-        other => return Err(format!("unknown filter \"{other}\"")),
+        other => return Err(Fault::UnknownFilter(other.to_owned())),
     })
 }

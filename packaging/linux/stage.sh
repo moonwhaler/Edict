@@ -14,6 +14,4 @@ for png in crates/app/assets/icons/edict-*.png; do
     install -Dm644 "$png" "$dest/share/icons/hicolor/${size}x${size}/apps/edict.png"
 done
 install -Dm644 README.md CHANGELOG.md docs/*.md -t "$dest/share/doc/edict"
-install -Dm644 LICENSE "$dest/share/licenses/edict/LICENSE"
-install -Dm644 crates/app/ui/fonts/OFL.txt "$dest/share/licenses/edict/IBM-Plex-OFL.txt"
-install -Dm644 crates/app/ui/icons/LICENSE.txt "$dest/share/licenses/edict/Lucide-ISC.txt"
+tools/licences.sh "$dest/share/licenses/edict" "$(uname -m)-unknown-linux-gnu"

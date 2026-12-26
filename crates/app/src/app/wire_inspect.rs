@@ -2,6 +2,16 @@
 
 use super::*;
 
+impl Ctx {
+    /// The preview stops at another step, or at none. The recipe is the same,
+    /// so this is no undo step.
+    fn stop_changed(&self) {
+        self.changed(false);
+        self.refresh_workbench();
+        self.show_counts();
+    }
+}
+
 pub(super) fn wire_inspect(ui: &AppWindow, ctx: &Ctx) {
     let recipe = ui.global::<CurrentRecipe>();
     let inspect = ui.global::<Inspect>();
@@ -113,15 +123,11 @@ pub(super) fn wire_inspect(ui: &AppWindow, ctx: &Ctx) {
             let n = st.recipe.steps.len();
             st.wb.clamp_stop(n);
         }
-        c.changed(false);
-        c.refresh_workbench();
-        c.show_counts();
+        c.stop_changed();
     });
     on!(ctx, inspect.on_clear_stop, |c| {
         c.st.borrow_mut().wb.stop_at = None;
-        c.changed(false);
-        c.refresh_workbench();
-        c.show_counts();
+        c.stop_changed();
     });
     on!(ctx, inspect.on_text_edited, |c, text| {
         c.st.borrow_mut().pending_text = Some(text.to_string());

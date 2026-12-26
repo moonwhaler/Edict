@@ -1,10 +1,11 @@
 use std::ffi::OsString;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 
 use super::{FileId, Fs, Identity};
+use crate::fault::Refusal;
 use crate::model::ItemKind;
 
 /// The real filesystem.
@@ -116,6 +117,16 @@ impl Fs for RealFs {
     fn available_space(&self, path: &Path) -> io::Result<u64> {
         available_space(path)
     }
+
+    #[cfg(target_os = "linux")]
+    fn renumbers_files(&self, dir: &Path) -> bool {
+        // FAT, exFAT and FUSE. The type of the number differs between systems.
+        rustix::fs::statfs(dir).is_ok_and(|s| matches!(s.f_type, 0x4d44 | 0x2011_bab0 | 0x6573_5546))
+    }
+
+    fn link_target(&self, path: &Path) -> Option<PathBuf> {
+        std::fs::read_link(path).ok()
+    }
 }
 
 fn copy_into_new(from: &Path, to: &Path, cancel: &AtomicBool) -> io::Result<()> {
@@ -128,7 +139,7 @@ fn copy_into_new(from: &Path, to: &Path, cancel: &AtomicBool) -> io::Result<()> 
     }
     // Opening a pipe would wait for its other end.
     if !meta.is_file() {
-        return Err(io::Error::new(io::ErrorKind::Unsupported, "only files and links can be copied"));
+        return Err(Refusal::NotCopyable.into());
     }
     let src = std::fs::File::open(from)?;
     let mut new = std::fs::OpenOptions::new();
@@ -136,12 +147,22 @@ fn copy_into_new(from: &Path, to: &Path, cancel: &AtomicBool) -> io::Result<()> 
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
     let dst = new.write(true).create_new(true).open(to)?;
-    let copied = copy_stream(&src, &dst, cancel).and_then(|()| copy_attributes(from, to, &src, &dst, &meta));
+    let copied = copy_content(&src, &dst, cancel).and_then(|()| copy_attributes(from, to, &src, &dst, &meta));
     if copied.is_err() {
         drop(dst);
         let _ = std::fs::remove_file(to);
     }
     copied
+}
+
+/// Where the filesystem can (btrfs, XFS), the copy shares the blocks of the
+/// original until one of them changes.
+fn copy_content(src: &std::fs::File, dst: &std::fs::File, cancel: &AtomicBool) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    if !cancel.load(Ordering::Relaxed) && rustix::fs::ioctl_ficlone(dst, src).is_ok() {
+        return Ok(());
+    }
+    copy_stream(src, dst, cancel)
 }
 
 fn copy_stream(mut src: &std::fs::File, mut dst: &std::fs::File, cancel: &AtomicBool) -> io::Result<()> {

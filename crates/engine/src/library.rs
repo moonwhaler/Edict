@@ -4,12 +4,13 @@
 use std::path::{Path, PathBuf};
 
 use crate::files;
-use crate::recipe::{self, Loaded, Recipe};
+use crate::recipe::{self, Loaded, Recipe, RecipeError};
 use crate::steps::StepConfig;
 
 /// Built-in recipes. Read-only: the app offers "Duplicate to edit".
 const STARTERS: &[(&str, &str)] = &[
     ("number", include_str!("../starters/number.toml")),
+    ("new-name", include_str!("../starters/new-name.toml")),
     ("spaces", include_str!("../starters/spaces.toml")),
     ("title-case", include_str!("../starters/title-case.toml")),
     ("date-prefix", include_str!("../starters/date-prefix.toml")),
@@ -29,14 +30,14 @@ pub struct Entry {
     /// `None` for built-in recipes.
     pub path: Option<PathBuf>,
     pub text: String,
-    pub loaded: Result<Loaded, String>,
+    pub loaded: Result<Loaded, RecipeError>,
 }
 
 impl Entry {
     pub fn name(&self) -> String {
         match &self.loaded {
-            Ok(l) => l.recipe.name.clone(),
-            Err(_) => self
+            Ok(l) if !l.recipe.name.is_empty() => l.recipe.name.clone(),
+            _ => self
                 .path
                 .as_ref()
                 .and_then(|p| p.file_stem())
@@ -47,7 +48,7 @@ impl Entry {
 
 fn entry(id: String, path: Option<PathBuf>, text: String) -> Entry {
     let base = path.as_deref().and_then(Path::parent);
-    let loaded = recipe::parse_with_base(&text, base).map_err(|e| e.to_string());
+    let loaded = recipe::parse_with_base(&text, base);
     Entry { id, path, text, loaded }
 }
 
@@ -55,26 +56,27 @@ pub fn starters() -> Vec<Entry> {
     STARTERS.iter().map(|(name, text)| entry(format!("starter:{name}"), None, (*text).to_owned())).collect()
 }
 
+/// The recipe file at `path`, as it is now.
+pub fn read(path: PathBuf) -> Entry {
+    let id = path.display().to_string();
+    match files::read_text(&path) {
+        Ok(text) => entry(id, Some(path), text),
+        Err(e) => Entry { id, path: Some(path), text: String::new(), loaded: Err(RecipeError::File((&e).into())) },
+    }
+}
+
 /// Every `*.toml` in `dir`, sorted by name. A missing folder is an empty library.
 pub fn list(dir: &Path) -> std::io::Result<Vec<Entry>> {
-    let read = match std::fs::read_dir(dir) {
+    let files = match std::fs::read_dir(dir) {
         Ok(r) => r,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e),
     };
     let mut out = Vec::new();
-    for e in read.filter_map(Result::ok) {
+    for e in files.filter_map(Result::ok) {
         let p = e.path();
         if p.extension().is_some_and(|x| x == "toml") {
-            match files::read_text(&p) {
-                Ok(text) => out.push(entry(p.display().to_string(), Some(p), text)),
-                Err(err) => out.push(Entry {
-                    id: p.display().to_string(),
-                    path: Some(p),
-                    text: String::new(),
-                    loaded: Err(err.to_string()),
-                }),
-            }
+            out.push(read(p));
         }
     }
     out.sort_by(|a, b| crate::natural::compare(&a.name(), &b.name()));
@@ -101,9 +103,9 @@ pub fn new_path(dir: &Path, name: &str) -> PathBuf {
 
 /// Writes a recipe. With `original` (the file's text when it was loaded),
 /// comments and unknown keys are kept.
-pub fn save(path: &Path, recipe: &Recipe, original: Option<&str>) -> Result<(), String> {
-    let text = recipe::save(original.unwrap_or(""), recipe).map_err(|e| e.to_string())?;
-    files::write_atomic(path, &text).map_err(|e| e.to_string())
+pub fn save(path: &Path, recipe: &Recipe, original: Option<&str>) -> Result<(), RecipeError> {
+    let text = recipe::save(original.unwrap_or(""), recipe)?;
+    files::write_atomic(path, &text).map_err(|e| RecipeError::File((&e).into()))
 }
 
 /// A saved, reusable step.
@@ -130,7 +132,7 @@ pub fn presets(dir: &Path) -> std::io::Result<Vec<Preset>> {
     Ok(out)
 }
 
-pub fn save_preset(dir: &Path, name: &str, step: &StepConfig) -> Result<PathBuf, String> {
+pub fn save_preset(dir: &Path, name: &str, step: &StepConfig) -> Result<PathBuf, RecipeError> {
     let recipe = Recipe { tags: vec!["preset".into()], steps: vec![step.clone()], ..Recipe::new(name) };
     let path = new_path(dir, name);
     save(&path, &recipe, None)?;

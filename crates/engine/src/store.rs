@@ -6,7 +6,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::branding::{APP_NAME, DATA_DIR_ENV};
-use crate::journal::{Info, Journal, RunKind};
+use crate::fault::Refusal;
+use crate::fs::Identity;
+use crate::journal::{Copied, EndStatus, Info, Journal, RunKind, changes_a_file, has_copies};
 use crate::plan::Op;
 use crate::recover::{UndoError, undo_ops};
 
@@ -48,21 +50,25 @@ impl Store {
         let file = OpenOptions::new().create(true).truncate(false).write(true).open(self.root.join("lock"))?;
         match file.try_lock() {
             Ok(()) => Ok(StoreLock { _file: file }),
-            Err(std::fs::TryLockError::WouldBlock) => {
-                Err(io::Error::new(io::ErrorKind::WouldBlock, "another rename run is in progress"))
-            }
+            Err(std::fs::TryLockError::WouldBlock) => Err(Refusal::RunInProgress.into()),
             Err(std::fs::TryLockError::Error(e)) => Err(e),
         }
     }
 
     /// A new run id that sorts chronologically (UTC, nanoseconds).
     pub fn new_run_id(&self) -> String {
-        loop {
-            let now = jiff::Timestamp::now();
-            let id = format!("{}-{:09}", now.strftime("%Y%m%dT%H%M%S"), now.subsec_nanosecond().unsigned_abs());
-            if !self.journal_path(&id).exists() {
-                return id;
+        let id =
+            |t: jiff::Timestamp| format!("{}-{:09}", t.strftime("%Y%m%dT%H%M%S"), t.subsec_nanosecond().unsigned_abs());
+        let newest = self.readable_runs().ok().and_then(|runs| runs.into_iter().next_back());
+        let new = id(jiff::Timestamp::now());
+        match newest {
+            // The clock was set back: an undo must still come after its run.
+            Some(run) if run.header.run_id >= new => {
+                let after =
+                    run.header.run_id.rsplit_once('-').and_then(|(time, n)| Some((time, n.parse::<u64>().ok()? + 1)));
+                after.map_or(new, |(time, n)| format!("{time}-{n:09}"))
             }
+            _ => new,
         }
     }
 
@@ -162,37 +168,28 @@ impl Store {
         Ok(removed)
     }
 
-    /// Runs whose changes are currently undone. An undo that was itself
-    /// undone (a redo) does not count.
+    /// Which runs are undone, wholly or in part. A redone run is not.
     pub fn undone(&self) -> io::Result<Undone> {
-        let mut undos: HashMap<String, Vec<Info>> = HashMap::new();
-        for r in self.readable_runs()? {
-            if r.header.kind == RunKind::Undo
-                && r.in_effect()
-                && let Some(of) = r.header.undo_of.clone()
-            {
-                undos.entry(of).or_default().push(r);
-            }
-        }
-        fn is_undone(id: &str, undos: &HashMap<String, Vec<Info>>, depth: usize) -> bool {
-            depth < 64 && standing(id, undos, depth).any(|u| u.reached_the_end())
-        }
-        /// The undo runs of `id` that are still in effect.
-        fn standing<'a>(
-            id: &str,
-            undos: &'a HashMap<String, Vec<Info>>,
-            depth: usize,
-        ) -> impl Iterator<Item = &'a Info> {
-            let runs = undos.get(id).map_or(&[][..], Vec::as_slice);
-            runs.iter().filter(move |u| !is_undone(&u.header.run_id, undos, depth + 1))
-        }
         let mut out = Undone::default();
-        for id in undos.keys() {
-            let partial: Vec<String> = standing(id, &undos, 0).map(|u| u.header.run_id.clone()).collect();
-            if is_undone(id, &undos, 0) {
-                out.fully.insert(id.clone());
-            } else if !partial.is_empty() {
-                out.partly.insert(id.clone(), partial);
+        for chain in chains(self.readable_runs()?) {
+            let whole = chain[1..].iter().all(|(r, _)| r.end == Some(EndStatus::Complete));
+            if let (true, Some((last, depth))) = (whole, chain.last()) {
+                // Each undo took back all there was: only the last one counts.
+                let gone = |(i, r): &(usize, &(Info, usize))| match i {
+                    0 => depth % 2 == 1,
+                    _ => r.0.header.run_id != last.header.run_id,
+                };
+                out.fully.extend(chain.iter().enumerate().filter(gone).map(|(_, (r, _))| r.header.run_id.clone()));
+                continue;
+            }
+            let chain = Chain::read(chain)?;
+            for (i, (journal, _)) in chain.journals.iter().enumerate() {
+                let (left, id) = (chain.left(i).len(), journal.header.run_id.clone());
+                if left == 0 {
+                    out.fully.insert(id);
+                } else if left < journal.applied().len() {
+                    out.partly.insert(id, left);
+                }
             }
         }
         Ok(out)
@@ -208,46 +205,196 @@ impl Store {
             .find(|id| !undone.fully.contains(id)))
     }
 
-    /// The ops that undo a run. After an undo that was stopped, the ones it
-    /// left over.
+    /// The ops that take back what is still in effect of a run: all of it, or
+    /// what earlier undos skipped or did not get to.
     pub fn undo_ops(&self, run_id: &str) -> Result<Vec<Op>, UndoError> {
-        let undone = self.undone()?;
-        if undone.fully.contains(run_id) {
+        let mut journal = self.find(run_id)?;
+        if journal.end.is_none() {
+            return Err(UndoError::Incomplete(run_id.to_owned()));
+        }
+        let runs = self.readable_runs()?;
+        let is_it = |(r, _): &(Info, usize)| r.header.run_id == run_id;
+        let Some(chain) = chains(runs.clone()).into_iter().find(|c| c.iter().any(is_it)) else {
+            return Err(UndoError::NothingToUndo(run_id.to_owned()));
+        };
+        let at = chain.iter().position(is_it).unwrap_or(0);
+        let chain = Chain::read(chain)?;
+        let left = chain.left(at);
+        if left.is_empty() {
             return Err(UndoError::AlreadyUndone(run_id.to_owned()));
         }
-        let mut journal = self.find(run_id)?;
-        self.follow_redone(&mut journal)?;
-        let mut ops = undo_ops(&journal)?;
-        for id in undone.partly.get(run_id).into_iter().flatten() {
-            let undo = self.find(id)?;
-            let applied: HashSet<(&Path, Option<&Path>)> =
-                undo.applied().into_iter().map(|i| undo.ops[i].ends()).collect();
-            ops.retain(|op| !applied.contains(&op.ends()));
+        let later = runs.into_iter().filter(|r| r.header.run_id.as_str() > run_id);
+        let successors = Successors::read(later)?;
+        for (&i, copied) in &mut journal.results {
+            if matches!(journal.ops[i], Op::Copy { .. }) {
+                successors.follow_unedited(&mut copied.created);
+            } else {
+                successors.follow(&mut copied.created);
+            }
+        }
+        let mut ops = undo_ops(&journal, &left);
+        for op in &mut ops {
+            if let Op::Rename { id, .. } | Op::Copy { id, .. } | Op::Uncopy { id, .. } = op {
+                successors.follow(id);
+            }
         }
         Ok(ops)
     }
+}
 
-    /// A redo makes copies and moves to another drive again, as new files:
-    /// puts those into the results of the run that made them first.
-    fn follow_redone(&self, journal: &mut Journal) -> io::Result<()> {
-        let copies: HashMap<_, usize> = journal.results.keys().map(|&i| (journal.ops[i].ends(), i)).collect();
-        let mut family = HashSet::from([journal.header.run_id.clone()]);
-        // Oldest first, so an undo run comes after the run it undoes.
-        for r in self.readable_runs()? {
-            if !r.header.undo_of.as_ref().is_some_and(|of| family.contains(of)) {
+/// The runs in effect, each with its undo runs, their undos (redos) and so on,
+/// oldest first. The number is how many steps an undo is away from the run:
+/// an odd one takes changes back, an even one makes them again.
+fn chains(runs: Vec<Info>) -> Vec<Vec<(Info, usize)>> {
+    let mut chains: Vec<Vec<(Info, usize)>> = Vec::new();
+    let mut place: HashMap<String, (usize, usize)> = HashMap::new();
+    for run in runs.into_iter().filter(Info::in_effect) {
+        // An undo is younger than what it undoes. One whose run is no longer
+        // known starts a chain of its own.
+        let (chain, depth) = match run.header.undo_of.as_ref().and_then(|of| place.get(of)) {
+            Some(&(chain, depth)) => (chain, depth + 1),
+            None => {
+                chains.push(Vec::new());
+                (chains.len() - 1, 0)
+            }
+        };
+        place.insert(run.header.run_id.clone(), (chain, depth));
+        chains[chain].push((run, depth));
+    }
+    chains
+}
+
+/// A run and all its undos and redos, with what they did.
+struct Chain {
+    journals: Vec<(Journal, usize)>,
+    /// The journal that made or took back each change last.
+    latest: HashMap<Change, usize>,
+}
+
+/// What an op does, whether it is done or undone: the two paths, in a fixed
+/// order. It is unique within a run.
+type Change = (PathBuf, Option<PathBuf>);
+
+fn change(op: &Op) -> Change {
+    match op.ends() {
+        (a, Some(b)) => (a.min(b).to_path_buf(), Some(a.max(b).to_path_buf())),
+        (a, None) => (a.to_path_buf(), None),
+    }
+}
+
+impl Chain {
+    fn read(chain: Vec<(Info, usize)>) -> io::Result<Self> {
+        let journals: Vec<(Journal, usize)> =
+            chain.into_iter().map(|(r, depth)| Ok((Journal::read(&r.path)?, depth))).collect::<io::Result<_>>()?;
+        let mut latest = HashMap::new();
+        for (at, (journal, _)) in journals.iter().enumerate() {
+            latest.extend(journal.applied().into_iter().map(|i| (change(&journal.ops[i]), at)));
+        }
+        Ok(Self { journals, latest })
+    }
+
+    /// The ops of a journal whose effect stands. Redos bring back the effect of
+    /// the run itself; an undo or redo stands until another one replaces it.
+    fn left(&self, at: usize) -> Vec<usize> {
+        let journal = &self.journals[at].0;
+        let stands = |by: usize| if at == 0 { self.journals[by].1.is_multiple_of(2) } else { by == at };
+        let mut left = journal.applied();
+        left.retain(|&i| self.latest.get(&change(&journal.ops[i])).is_some_and(|&by| stands(by)));
+        // A folder that can't be removed, because it holds something else now,
+        // doesn't keep a run from being undone.
+        if left.len() < journal.applied().len() && !left.iter().any(|&i| changes_a_file(&journal.ops[i])) {
+            left.clear();
+        }
+        left
+    }
+}
+
+/// What became of files that later runs replaced with a copy of themselves: a
+/// move to another drive, its undo and the redo of a copy all make a new file.
+#[derive(Default)]
+struct Successors {
+    /// Each file as it was replaced and the new one, oldest first.
+    steps: Vec<(Identity, Identity)>,
+    /// The steps by the inode number of the replaced file.
+    by_number: HashMap<u64, Vec<usize>>,
+}
+
+impl Successors {
+    fn read(runs: impl Iterator<Item = Info>) -> io::Result<Self> {
+        let mut out = Self::default();
+        // Copies that an undo deleted.
+        let mut deleted: HashMap<PathBuf, Identity> = HashMap::new();
+        for run in runs {
+            if !has_copies(&run.path)? {
                 continue;
             }
-            let later = Journal::read(&r.path)?;
-            for i in later.applied() {
-                if let Some(made) = later.results.get(&i)
-                    && let Some(&first) = copies.get(&later.ops[i].ends())
-                {
-                    journal.results.insert(first, made.clone());
+            let journal = Journal::read(&run.path)?;
+            for i in journal.applied() {
+                let made = journal.results.get(&i);
+                match (&journal.ops[i], made) {
+                    (Op::Transfer { id, .. }, Some(made)) => out.add_move(id, made),
+                    (Op::Copy { to, .. }, Some(made)) => {
+                        if let Some(copy) = deleted.remove(to) {
+                            out.add(copy, made.created.clone());
+                        }
+                    }
+                    (Op::Uncopy { to, created, .. }, _) => {
+                        deleted.insert(to.clone(), created.clone());
+                    }
+                    _ => {}
                 }
             }
-            family.insert(r.header.run_id);
+            for (i, back) in &journal.restored {
+                match (&journal.ops[*i], journal.results.get(i)) {
+                    (Op::Transfer { id, .. }, Some(made)) => {
+                        out.add_move(id, made);
+                        // Size and time of what was there when it was taken back.
+                        out.add(Identity { id: made.created.id, ..back.clone() }, back.clone());
+                    }
+                    (Op::Uncopy { created, .. }, _) => out.add(created.clone(), back.clone()),
+                    _ => {}
+                }
+            }
         }
-        Ok(())
+        Ok(out)
+    }
+
+    fn add_move(&mut self, id: &Identity, made: &Copied) {
+        self.add(made.source.as_ref().unwrap_or(id).clone(), made.created.clone());
+    }
+
+    fn add(&mut self, before: Identity, after: Identity) {
+        if let Some(id) = before.id {
+            self.by_number.entry(id.ino).or_default().push(self.steps.len());
+            self.steps.push((before, after));
+        }
+    }
+
+    /// Goes from `file` to its latest successor.
+    fn follow(&self, file: &mut Identity) {
+        self.follow_while(file, |_, _| true);
+    }
+
+    /// [`Self::follow`] for a copy that is to be deleted. It ends where the copy
+    /// had been edited: its successor is no longer the copy that a run made.
+    fn follow_unedited(&self, file: &mut Identity) {
+        self.follow_while(file, Identity::alike);
+    }
+
+    fn follow_while(&self, file: &mut Identity, goes_on: impl Fn(&Identity, &Identity) -> bool) {
+        let mut from = 0;
+        while let Some(at) = self.next(file, from).filter(|&at| goes_on(&self.steps[at].0, file)) {
+            *file = self.steps[at].1.clone();
+            from = at + 1;
+        }
+    }
+
+    /// The first step from `from` on that replaced `file`, whose drive may have
+    /// got another device number since.
+    fn next(&self, file: &Identity, from: usize) -> Option<usize> {
+        let steps = self.by_number.get(&file.id?.ino)?;
+        let is_it = |before: &Identity| before.same_file(file) || before.same_across_mounts(file);
+        steps[steps.partition_point(|&at| at < from)..].iter().copied().find(|&at| is_it(&self.steps[at].0))
     }
 }
 
@@ -255,6 +402,6 @@ impl Store {
 #[derive(Debug, Default)]
 pub struct Undone {
     pub fully: HashSet<String>,
-    /// Runs whose undo was stopped, with the undo runs that count.
-    pub partly: HashMap<String, Vec<String>>,
+    /// Runs undone in part, with the number of ops still in effect.
+    pub partly: HashMap<String, usize>,
 }

@@ -45,9 +45,9 @@ pad = 3
 | `description` | no | Longer text. |
 | `tags` | no | List of strings for the library. |
 | `filter` | no | Which files the recipe applies to (below). |
-| `order` | no | `by = ["name"]`: sort keys (any token, `-` prefix for descending). Decides counter numbering. |
+| `order` | no | `by = ["name"]`: sort keys (any token, `-` prefix for descending). Decides counter numbering. Text sorts with accents next to their base letter (Dora, École, Emil) and numbers by value. |
 | `param` | no | Values asked for when the recipe runs (`[[param]]`: `id`, `prompt`, `type` = `"text"`/`"number"`, `default`), used as `{$id}`. |
-| `counter` | no | Counters (`[[counter]]`: `name`, `start`, `step`, `pad` (number or `"auto"`), `style` (`decimal`, `alpha`, `alpha_upper`, `roman`, `roman_upper`), `reset_on` (`"batch"`, `"folder"` or a template)). Used as `{n}` / `{n.name}`. |
+| `counter` | no | Counters (`[[counter]]`: `name`, `start`, `step`, `pad` (number or `"auto"`), `style` (`decimal`, `alpha`, `alpha_upper`, `roman`, `roman_upper`), `reset_on` (`"batch"`, `"folder"`, or a template with a value, such as `{parent}`)). Used as `{n}` / `{n.name}`. |
 | `lookup` | no | Lookup tables (below). |
 | `companions` | no | Companion groups (below). |
 | `output` | no | Rename in place, move or copy (below). |
@@ -61,15 +61,17 @@ pad = 3
 | `include`, `exclude` | Glob patterns on the file name, e.g. `"IMG_*"`. |
 | `kind` | `"files"` (default), `"dirs"` or `"both"`. |
 | `recursive`, `max_depth`, `hidden` | Defaults for scanning folders. |
-| `when` | A condition each file must meet, e.g. `"exif.date >= '2024-01-01'"`. A file whose condition needs a value it doesn't have counts as not matching. Counters and `{part.NAME}` can't be used here. |
+| `when` | A condition each file must meet, e.g. `"exif.date >= '2024-01-01'"`. A file whose condition needs a value it doesn't have counts as not matching. Counters and `{part.NAME}` can't be used here; `orig.episode` is the episode number in the original name (`not exists(orig.episode)`). |
 
 With companion groups, a group stays when any of its files that is not a
 sidecar passes the name filter; `when` is checked on the group's primary.
 
 ## Steps
 
-Every step has `type`, and optionally `enabled` (default `true`) and
-`group`: the name of the block of steps this one belongs to in the editor (neighbouring steps with the same name form a group; it does not change what the steps do).
+Every step has `type`, and optionally `enabled` (default `true`;
+a mistake in a step that is turned off is only a warning) and `group`: the name
+of the block of steps this one belongs to in the editor (neighbouring steps with
+the same name form a group; it does not change what the steps do).
 `when`: a condition; the step only runs for files where it holds
 (`when = "ext in ['jpg', 'jpeg']"`). Most steps take `scope`: `"stem"`
 (default; the name without extension), `"ext"`, `"name"` (both, split again
@@ -79,22 +81,22 @@ afterwards) or `"path"` (folders below the root plus the stem, joined with
 | Type | Keys |
 |---|---|
 | `template` | `pattern`: a template, e.g. `"{n:02} {stem}"`. |
-| `replace` | `find`, `replace`, `regex` (default `false`; `$1` refers to groups), `case_sensitive` (default `true`), `occurrence` (only the n-th; negative counts from the end). |
-| `case` | `mode`: `"title"`, `"sentence"`, `"lower"`, `"upper"`. |
+| `replace` | `find`, `replace`, `regex` (default `false`; `$1` and `$name` refer to groups, `$1_` is group 1 and an underscore, `$$` a dollar sign), `case_sensitive` (default `true`), `occurrence` (only the n-th; negative counts from the end). |
+| `case` | `mode`: `"title"`, `"sentence"`, `"lower"`, `"upper"`; `keep_capitals` (default `false`): with `title` and `sentence`, letters already in capitals stay (`NASA`). Title case always keeps episode codes, Roman numerals and short capitals (`DNA`). |
 | `insert` | `text` (a template), `position` (`"start"`/`"end"`) or `index` (character position, negative from the end). |
 | `remove` | `first`, `last` (characters), `from` + `count`, `bracketed` (remove `(...)` and `[...]`), `classes` (`["digits", "letters", "whitespace", "punctuation", "non_ascii"]`), `trim`, `trim_chars`, `collapse_spaces`. |
-| `extension` | `set` (new extension; `""` removes it), `case` (`"lower"`/`"upper"`), `map` (`{ jpeg = "jpg" }`). |
+| `extension` | `set` (new extension; `""` removes it), `case` (`"lower"`/`"upper"`), `map` (`{ jpeg = "jpg" }`, with or without dots). |
 | `sanitize` | `target` (`"portable"` default, or `"current_os"`), `replacement` (default `"_"`), `ascii` (transliterate to plain ASCII first: "Ä" becomes "A"). |
-| `clean` | `square`, `curly` (default `true`), `round` (default `false`): remove bracketed segments; `separators` (default `"_"`): characters that become spaces; then whitespace is collapsed and separators trimmed at both ends. |
+| `clean` | `square`, `curly` (default `true`), `round` (default `false`): remove bracketed segments; `separators` (default `"_"`): characters that become spaces, except a dot between short numbers (`v1.2.3`) or inside a date; then whitespace is collapsed and separators trimmed at both ends. |
 | `clear` | No settings. Empties the name and keeps the extension and folders, so the following steps build a new name (`clear`, then insert `photo {n:03}`). If nothing is added afterwards, the row reports an empty name. |
 | `number` | Adds a running number. `start` (1), `increment` (1), `digits` (`"auto"`: as many as the largest number needs; or a width, 0 = none), `style` (`decimal`, `alpha`, `alpha_upper`, `roman`, `roman_upper`), `position` (`start`, `end`, `replace`; default `start`), `separator` (`" "`), `reset` (`"batch"`, `"folder"`, or a template like for counters). Numbers follow `[order]`; companions take none. With `when`, only matching files are counted and numbered, so the sequence has no gaps. `when` and a `reset` template see the original name, whatever earlier steps did to it; counters and `{part.NAME}` can't be used in them. |
 | `date` | Adds a date. `source` (`taken`: photo/video/song date; `modified`; `created`), `fallback` (true: the modified time when the date is missing), `format` (strftime, default `%Y-%m-%d`; `/` in a format becomes `_`), `position` (default `start`), `separator` (`" "`). |
 | `info` | Adds a value from the file. `field`: `artist`, `albumartist`, `title`, `album`, `track` (2 digits), `disc`, `year`, `genre`, `composer`, `camera_make`, `camera_model`, `lens`, `iso`, `resolution`, `parent`, `original_name`. `position` (default `end`), `separator` (`" - "`), `if_missing` (`problem`, `skip`: leave the name, `text`: use `missing_text`). |
 | `folders` | Moves files into folders, replacing the folders below the root (or the destination). `by`: `year`, `year_month`, `year_slash_month`, `day`, `year_slash_day` (default), `artist_album`, `albumartist_album`, `extension`, `camera`, `first_letter`. `source` and `fallback` as for `date`. `missing_folder`: folder name for missing values (empty: the row shows a problem). |
-| `extract` | Takes a piece out of the name and keeps it for later steps as `{part.NAME}`. `what`: `episode` (`part.season`, `part.episode`), `date` (`part.date`, `part.year`, `part.month`, `part.day`), `first_number` / `last_number` (`part.number`), `brackets`, `before`, `after` (`part.text`; `separator` for the last two), `pattern` (a regular expression in `pattern`; each named group `(?<name>…)` becomes `part.name`). `remove` (false) also cuts the piece out of the name. |
+| `extract` | Takes a piece out of the name and keeps it for later steps as `{part.NAME}`. `what`: `episode` (`part.season`, `part.episode`, `part.last_episode` for a file with several, `part.show`, `part.title`; the show and the season come from the folders when the name lacks them; reads `S01E02`, `1x02`, `S2 - 08`, `S2024E01`, `S01E06-E07` and `Show - 02`), `date` (`part.date`, `part.year`, `part.month`, `part.day`; reads `2024-07-15`, `20240715`, `15.07.2024` and the like, but not `07-08-2024`, where day and month are unclear), `first_number` / `last_number` (`part.number`), `brackets`, `before`, `after` (`part.text`; `separator` for the last two), `pattern` (a regular expression in `pattern`; each named group `(?<name>…)` becomes `part.name`). `remove` (false) also cuts the piece out of the name. Only the steps after it can use its parts. |
 | `pad_numbers` | Zero-pads numbers already in the name: `Track 1` → `Track 01`. `digits` (2), `which` (`all`, `first`, `last`). |
 | `swap` | Swaps the text around `separator` (`" - "`): `Artist - Title` → `Title - Artist`. `at` (`first`, `last`). Names without the separator are unchanged. |
-| `shorten` | Cuts the name (not the extension) to `max` characters (64), at a word boundary when `at_word` (true), ending in "…" when `ellipsis` (false). |
+| `shorten` | Cuts the name (not the extension) to `max` characters (64), at a word boundary when `at_word` (true; spaces, `-`, `_` and `.` end a word), ending in "…" when `ellipsis` (false). |
 | `set` | Replaces the name (not the extension) with `text`; values like `{n}` work here too. |
 
 ## Lookup tables
@@ -119,11 +121,14 @@ recipe). `file` must be a regular file.
 [companions]
 enabled = true                                  # default when the table is present
 sidecars = ["xmp", "aae", "thm", "srt", "sub", "lrc", "cue"]
-primary = ["cr3", "cr2", "nef", "arw", "raf", "orf", "rw2", "dng", "heic", "jpg", "png", "mov", "mp4"]
+primary = ["cr3", "cr2", "nef", "arw", "raf", "orf", "rw2", "dng", "pef", "srw", "iiq", "heic", "heif", "jpg", "jpeg",
+           "png", "tif", "tiff", "mov", "mp4"]
 ```
 
 Files in the same folder with the same name apart from the extension
 (`IMG_1.CR3`, `IMG_1.JPG`, `IMG_1.xmp`, also `IMG_1.CR3.xmp`) form a group.
+Subtitles with a language belong to their film and keep it: `Film.en.srt` and
+`Film.pt-BR.forced.srt` follow `Film.mov`.
 Siblings on disk join even when only one of them was added. The primary is the
 member whose extension comes first in `primary`; only the primary runs the
 steps and takes a counter number, the others take its new folder and name
@@ -143,21 +148,25 @@ verify = true          # compare the content of every copy before finishing it
 With `to`, targets are built below that folder instead of each file's own
 folder (so a `scope = "path"` template creates the structure there). Without
 `to`, `move` behaves like `rename` and `copy` creates the copies next to the
-originals. Copies keep the modification time and permissions; extended
-attributes, ACLs and alternate data streams are not copied. Moves to another
-drive copy the file, make it durable, and only then delete the original.
+originals. Copies keep the modification time, the permissions, extended
+attributes (tags and, on Linux, access control lists) and, on Windows,
+alternate data streams. Within a btrfs or XFS drive a copy shares the blocks of
+its original and takes no extra space. What the target drive can't store is left out. Moves to
+another drive copy the file, make it durable, and only then delete the original.
 Folders can only be renamed in place; so can named pipes, sockets and devices,
 which are never opened. The command line can override this
 table with `--copy-to DIR` or `--move-to DIR`.
 
 Undo removes copies only while they are exactly as they were created and their
 original exists; a copy that was edited afterwards, or whose original is gone,
-is kept and reported.
+is kept and reported. Files replaced since the run are renamed back only with
+`edict undo RUN --replaced`.
 
 ## Names, extensions and folders
 
 - The extension is the last dot segment; `tar.gz`, `tar.bz2`, `tar.xz`,
-  `tar.zst`, `tar.lz`, `tar.lzma` count as one. `.bashrc` has no extension.
+  `tar.zst`, `tar.lz`, `tar.lzma` count as one. `.bashrc` has no extension, and
+  text with a space is none (`Dr. Smith Notes`).
   Folders never have an extension.
 - `/` is the only path separator in every recipe, on every system.
 - Targets can never leave the folder an item belongs to (or the `to` folder).
@@ -171,6 +180,9 @@ A recipe that this version cannot fully understand still loads, but
 - unknown step types (`step[2].type: unknown step type "teleport"`)
 - invalid templates or conditions, unknown tokens, parameters, counters or
   lookup tables
+- a `{part.NAME}` that no earlier step provides
+- a `reset` or `reset_on` text that is the same for every file (`"Folder"`)
+- a replacement with a group the pattern doesn't have (`$3`)
 - text that is not a date compared with a date token
   (`modified >= '1.7.2024'`; dates are written `2024-07-01`)
 - a `schema` newer than supported

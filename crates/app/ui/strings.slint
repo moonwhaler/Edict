@@ -1,7 +1,16 @@
+// The commands of the palette.
+export enum Command {
+    add-files, add-folder, by-example, clear-files, rename, undo, redo, problems, details, history, settings,
+    mode-rename, mode-inspect, new-recipe, save-recipe, save-recipe-as
+}
+
 // Every user-visible text that does not live in a component goes through
 // here, so the app has a single translation catalogue. Rust calls these
 // functions for its own messages.
 export global Strings {
+    // The modifier of the shortcuts, as this system's keyboards call it.
+    out property <string> ctrl: Platform.os == OperatingSystemType.macos ? "Cmd" : @tr("Ctrl");
+
     pure public function problem(kind: int, arg: string) -> string {
         if kind == 1 { return @tr("name is not valid Unicode"); }
         if kind == 2 { return @tr("name is empty"); }
@@ -12,13 +21,13 @@ export global Strings {
         if kind == 7 { return @tr("path is too long ({})", arg); }
         if kind == 8 { return @tr("would leave its folder"); }
         if kind == 9 { return @tr("folders can only be renamed in place"); }
-        if kind == 10 { return @tr("same new name as {} other item(s)", arg); }
+        if kind == 10 { return @tr("same new name as {n} other item" | "same new name as {n} other items" % round(arg.to-float())); }
         if kind == 11 { return @tr("an item with this name already exists"); }
         if kind == 12 { return @tr("a parent of the new path is a file"); }
         if kind == 13 { return @tr("new path is on another drive"); }
         if kind == 14 { return @tr("no longer exists"); }
         if kind == 15 { return arg; }
-        if kind == 16 { return @tr("no value for “{}”", arg); }
+        if kind == 16 { return @tr("no value for “{}”", value-label(arg)); }
         if kind == 18 { return @tr("another file of this group has a problem"); }
         if kind == 19 { return @tr("folders can't be copied"); }
         if kind == 20 { return @tr("the copy would replace the original"); }
@@ -55,7 +64,7 @@ export global Strings {
         if kind == "info" { return @tr("Add a tag or detail: artist, album, camera, folder…"); }
         if kind == "folders" { return @tr("Move files into folders by date, artist, type…"); }
         if kind == "pad_numbers" { return @tr("Give numbers in names leading zeros so they sort right"); }
-        if kind == "extract" { return @tr("Find a piece of the name (episode, date, number, text) and keep it as a value. Later steps use it as {{part.season}}, {{part.episode}}, {{part.date}}, {{part.number}} or {{part.text}}; “Insert value” is not needed, type it into a Custom name or Insert step."); }
+        if kind == "extract" { return @tr("Find a piece of the name (episode, date, number, text) and keep it for a later step. There, in “Insert” or “Custom name”, type {{part.season}}, {{part.episode}}, {{part.date}}, {{part.number}} or {{part.text}} where it belongs."); }
         if kind == "swap" { return @tr("Swap the text around a separator"); }
         if kind == "shorten" { return @tr("Cut long names to a maximum length (the extension stays)"); }
         if kind == "set" { return @tr("Replace the name with your own text"); }
@@ -71,8 +80,9 @@ export global Strings {
     }
 
     // A before → after example for the steps library.
+    pure public function follow-example() -> string { return @tr("Name the others like this?"); }
     pure public function workbench-hint() -> string {
-        return @tr("New: “Inspect” (top bar) follows one example file through the recipe, step by step.");
+        return @tr("Double-click a file to see what each step does to its name.");
     }
 
     pure public function step-example(kind: string) -> string {
@@ -104,7 +114,7 @@ export global Strings {
         if cause == "unsafe" { return @tr("Character or name other systems don't allow"); }
         if cause == "long" { return @tr("Name is too long"); }
         if cause == "path" { return @tr("Path is too long"); }
-        if cause == "missing" { return @tr("No value for “{}”", arg); }
+        if cause == "missing" { return @tr("No value for “{}”", value-label(arg)); }
         if cause == "empty" { return @tr("New name would be empty"); }
         if cause == "folder" { return @tr("Folders can't be moved or copied this way"); }
         if cause == "space" { return @tr("Not enough space on the target drive"); }
@@ -119,8 +129,8 @@ export global Strings {
         if cause == "group" { return @tr("They are renamed together with that file once its problem is solved."); }
         return "";
     }
-    // Problems with a setting, as reported by the engine (see messages.rs).
-    pure public function issue(code: string, a: string, b: string, c: string) -> string {
+    // What went wrong, by its code (see messages.rs).
+    pure public function issue(code: string, a: string, b: string) -> string {
         if code == "swap_text" { return @tr("Enter the text to swap around."); }
         if code == "min_length" { return @tr("The length must be at least 1."); }
         if code == "bad_char" { return @tr("Contains a character that is not allowed in names."); }
@@ -128,30 +138,112 @@ export global Strings {
         if code == "digits" { return @tr("Use 1 to 12 digits."); }
         if code == "increment" { return @tr("The increment can't be 0."); }
         if code == "date_braces" { return @tr("A date format can't contain {{ or }}."); }
-        if code == "date_code" { return @tr("A date format needs at least one %-code, for example %Y-%m-%d."); }
+        if code == "date_plain" { return @tr("A date format needs at least one %-code, for example %Y-%m-%d."); }
+        if code == "bad_date_format" { return @tr("Not a valid date format: {}", a); }
         if code == "folder_chars" { return @tr("A folder name can't contain / or \\."); }
+        if code == "slash_outside_path" { return @tr("“/” makes folders. Set “Applies to” to “Folders and name” to use it."); }
         if code == "separator" { return @tr("Enter the text that separates the parts."); }
+        if code == "bad_regex" { return @tr("Not a valid pattern: {}", a); }
         if code == "named_group" { return @tr("Name what to keep, like (?<title>.+)."); }
+        if code == "unknown_group" { return @tr("The search pattern has no group “{}”. Write $$ for a dollar sign.", a); }
+        if code == "constant_reset" { return @tr("“{}” is the same for every file, so the count would never start again. Use a value like {{parent}}.", a); }
+        if code == "identifier" { return @tr("Use only letters, digits and _, and no digit at the start."); }
+        if code == "twice" { return @tr("“{}” is there twice.", a); }
+        if code == "counter_twice" { return @tr("There are two counters without a name."); }
+        if code == "whole_number" { return @tr("Enter a whole number."); }
+        if code == "not_zero" { return @tr("Any number but 0."); }
+        if code == "pad_range" { return @tr("Enter a number from 0 to 64."); }
+        if code == "at_least" { return @tr("Must be at least {}.", a); }
+        if code == "at_most" { return @tr("Must be at most {}.", a); }
+        if code == "not_one_of" { return @tr("“{}” is not one of: {}.", a, b); }
+        if code == "write_pairs" { return @tr("“{}” is incomplete. Write it as: from = to", a); }
+        if code == "not_accepted" { return @tr("This value can't be used here."); }
+        if code == "table_name" { return @tr("The lookup table needs a name."); }
+        if code == "unsaved_recipe" { return @tr("Save the recipe first: the table is looked for next to it."); }
+        if code == "no_file" { return @tr("There is no file “{}”.", a); }
+        if code == "unreadable_file" { return @tr("“{}” can't be read: {}", a, b); }
+        if code == "not_utf8" { return @tr("“{}” is not saved as UTF-8 text.", a); }
+        if code == "one_column" { return @tr("Line {} of “{}” needs two columns.", b, a); }
+        if code == "unknown_sort" { return @tr("Files can't be sorted by “{}”.", a); }
+        if code == "bad_glob" { return @tr("“{}” is not a valid name pattern: {}", a, b); }
+        if code == "value_in_destination" { return @tr("The folder is the same for all files, so it can't contain values of a file."); }
+        if code == "newer_format" { return @tr("This recipe was made with a newer version of Edict."); }
+        if code == "unknown_setting" { return @tr("This setting is not known to this version."); }
         if code == "unknown_step" { return @tr("This step type is not known to this version."); }
-        if code == "nothing_to_undo" { return @tr("There is nothing to undo."); }
+
+        if code == "unknown_token" && b != "" { return @tr("Unknown value “{}”. Did you mean “{}”?", a, b); }
+        if code == "unknown_token" { return @tr("Unknown value “{}”.", a); }
+        if code == "unknown_parameter" { return @tr("Unknown parameter “{}”.", a); }
+        if code == "unknown_counter" { return @tr("Unknown counter “{}”.", a); }
+        if code == "unknown_table" { return @tr("Unknown lookup table “{}”.", a); }
+        if code == "unknown_field" { return @tr("Unknown value “{}”.", a); }
+        if code == "unknown_filter" { return @tr("There is no filter “{}”.", a); }
+        if code == "filter_arguments" { return @tr("Write it like this: {}", a); }
+        if code == "no_counters" { return @tr("Counters can't be used here."); }
+        if code == "no_parts" { return @tr("Parts taken from the name can't be used here."); }
+        if code == "unclosed" { return @tr("A {{ has no matching }}. For the sign itself, type {{{{."); }
+        if code == "unmatched" { return @tr("A }} has no matching {{. For the sign itself, type }}}}."); }
+        if code == "nested" { return @tr("A {{ can't be inside another one."); }
+        if code == "open_text" { return @tr("A text has no closing quote."); }
+        if code == "empty_value" { return @tr("There is no value between {{ and }}."); }
+        if code == "empty_condition" { return @tr("The condition is empty."); }
+        if code == "unexpected" { return @tr("Something doesn't belong here."); }
+        if code == "incomplete" { return @tr("Something is missing here."); }
+        if code == "use_equals" { return @tr("Use == to compare."); }
+        if code == "use_not" { return @tr("Use != for “is not”."); }
+        if code == "number_too_large" { return @tr("The number is too large."); }
+        if code == "unknown_format" { return @tr("Unknown format “{}”.", a); }
+        if code == "counter_name" { return @tr("Write a counter with a name like {{n.photos}}."); }
+        if code == "bad_argument" { return @tr("Only texts in quotes and numbers can be used in brackets."); }
+        if code == "in_needs_list" { return @tr("“in” needs a list, like ext in ['jpg', 'png']."); }
+        if code == "not_comparable" { return @tr("These values can't be compared."); }
+
+        if code == "no_value" { return @tr("No value for “{}”.", value-label(a)); }
+        if code == "cannot_pad" { return @tr("“{}” can't get leading zeros.", a); }
+        if code == "not_a_number" { return @tr("“{}” is not a number.", a); }
+        if code == "no_leading_number" { return @tr("“{}” doesn't start with a number.", a); }
+        if code == "not_a_date" { return @tr("“{}” is not a date.", a); }
+        if code == "unreadable_date" { return @tr("“{}” is not a date. Write it like 2024-07-31.", a); }
+        if code == "auto_without_counter" { return @tr("“auto” only works with counters."); }
+        if code == "no_number" { return @tr("This file has no number."); }
+
         if code == "file_changed" { return @tr("The file has changed since."); }
+        if code == "file_replaced" { return @tr("The file was replaced after the rename, for example by a program that saved it."); }
+        if code == "other_drive" { return @tr("The new place is on another drive."); }
+        if code == "copy_incomplete" { return @tr("The copy was incomplete and has been removed."); }
+        if code == "copy_differs" { return @tr("The copy differed from the original and has been removed."); }
         if code == "copy_changed" { return @tr("The copy was changed since it was made. It was kept."); }
         if code == "original_gone" { return @tr("The original is gone. The copy was kept."); }
         if code == "move_copy_changed" { return @tr("The copy changed before the move was finished. The original was kept."); }
         if code == "move_original_changed" { return @tr("The original changed while it was being moved. Both files were kept."); }
-        if code == "unknown_setting" { return @tr("This setting is not known to this version."); }
-        if code == "unknown_token" && c != "" { return @tr("Unknown value “{}” (at position {}). Did you mean “{}”?", a, b, c); }
-        if code == "unknown_token" { return @tr("Unknown value “{}” (at position {}).", a, b); }
-        if code == "unknown_parameter" { return @tr("Unknown parameter “{}” (at position {}).", a, b); }
-        if code == "unknown_counter" { return @tr("Unknown counter “{}” (at position {}).", a, b); }
-        if code == "unknown_table" { return @tr("Unknown lookup table “{}”.", a); }
-        if code == "unknown_field" { return @tr("Unknown value “{}”.", a); }
-        if code == "bad_regex" { return @tr("Not a valid pattern: {}", a); }
-        if code == "bad_date_format" { return @tr("Not a valid date format: {}", a); }
-        if code == "no_value" { return @tr("No value for “{}”.", a); }
-        if code == "unreadable_date" { return @tr("“{}” is not a date. Write it like 2024-07-31.", a); }
-        if code == "no_counters" { return @tr("Counters can't be used here."); }
-        if code == "no_parts" { return @tr("Parts taken from the name can't be used here."); }
+        if code == "not_copyable" { return @tr("Only files and links can be copied."); }
+        if code == "not_a_file" { return @tr("This is not a file."); }
+        if code == "run_in_progress" { return @tr("Another rename is still running."); }
+        if code == "gone" { return @tr("It is no longer there."); }
+        if code == "not_allowed" { return @tr("Permission denied."); }
+        if code == "name_taken" { return @tr("The name is already taken."); }
+        if code == "drive_full" { return @tr("The drive is full."); }
+        if code == "read_only" { return @tr("The drive is read-only."); }
+        if code == "in_use" { return @tr("Another program is using it."); }
+        if code == "interrupted_first" { return @tr("Finish the interrupted rename or roll it back first."); }
+        if code == "not_interrupted" { return @tr("There is no interrupted rename."); }
+        if code == "nothing_to_undo" { return @tr("There is nothing to undo."); }
+        if code == "already_undone" { return @tr("This rename is already undone."); }
+        if code == "as_reported" { return a; }
+        return "";
+    }
+    // at: where in the typed text the problem is.
+    pure public function issue-at(at: int, text: string) -> string { return @tr("At character {}: {}", at, text); }
+    // Which part of the recipe a problem is in. n and kind: of a step.
+    pure public function place(part: string, n: int, kind: string) -> string {
+        if part == "step" && kind == "template" { return @tr("Step {}, Custom name", n); }
+        if part == "step" { return @tr("Step {}, {}", n, step-title(kind)); }
+        if part == "filter" { return @tr("Files"); }
+        if part == "order" { return @tr("Order"); }
+        if part == "counter" { return @tr("Numbers"); }
+        if part == "param" { return @tr("Parameters"); }
+        if part == "lookup" { return @tr("Lookup table"); }
+        if part == "output" { return @tr("Destination folder"); }
         return "";
     }
     pure public function applies-to(n: int, total: int) -> string {
@@ -189,6 +281,7 @@ export global Strings {
     }
     // The goals gallery: one card per built-in starter.
     pure public function goal-title(id: string) -> string {
+        if id == "new-name" { return @tr("New name + number"); }
         if id == "photos-by-day" { return @tr("Sort photos into day folders"); }
         if id == "music" { return @tr("Organise music by its tags"); }
         if id == "series" { return @tr("Name series episodes (S01E01)"); }
@@ -203,10 +296,11 @@ export global Strings {
         return id;
     }
     pure public function goal-example(id: string) -> string {
+        if id == "new-name" { return "IMG_0042.jpg → Rome 001.jpg"; }
         if id == "photos-by-day" { return "IMG_0042.jpg → 2024/2024-07-15/"; }
         if id == "music" { return "track.flac → Artist/Album/03 Title"; }
-        if id == "series" { return "→ Show name - S01E01.mkv"; }
-        if id == "anime" { return "→ Show name (0001) - S01E001"; }
+        if id == "series" { return "Show.S01E04.mkv → Show - S01E04"; }
+        if id == "anime" { return "05.mkv → Show (0005) - S01E005"; }
         if id == "date-prefix" { return "trip.jpg → 2024-07-15 trip.jpg"; }
         if id == "number" { return "trip.jpg → 1 - trip.jpg"; }
         if id == "clean-up" { return "my_file [HD].txt → my file.txt"; }
@@ -222,49 +316,47 @@ export global Strings {
         if shape == "fixed" { return @tr("The same, with the number kept as typed"); }
         return shape;
     }
-    // What a number typed in the example stands for.
+    // What a number or a date typed in the example stands for.
     pure public function example-note(kind: string, text: string, start: int) -> string {
         if kind == "name" { return @tr("{}: the number in the current name", text); }
+        if kind == "date" { return @tr("{}: the date in the current name", text); }
+        if kind == "time" { return @tr("{}: the time in the current name", text); }
         if kind == "count" { return @tr("{}: counts up, starting at {}", text, start); }
         return @tr("{}: the same for every file", text);
     }
     pure public function example-unfit(n: int, of: int) -> string {
         return @tr("{} of {} files are built differently and get no name this way", n, of);
     }
+    pure public function example-same(n: int, of: int) -> string {
+        return @tr("{} of {} files would get the same name as another file", n, of);
+    }
     pure public function example-applied() -> string { return @tr("Recipe built from your example"); }
     // The command palette.
-    pure public function palette-action(id: string) -> string {
-        if id == "add_files" { return @tr("Add files…"); }
-        if id == "by_example" { return @tr("Rename by example…"); }
-        if id == "add_folder" { return @tr("Add folder…"); }
-        if id == "clear_files" { return @tr("Clear the file list"); }
-        if id == "rename" { return @tr("Rename the files now"); }
-        if id == "undo" { return @tr("Undo"); }
-        if id == "redo" { return @tr("Redo"); }
-        if id == "problems" { return @tr("Show problems and fixes"); }
-        if id == "details" { return @tr("Show file details"); }
-        if id == "history" { return @tr("Open the history"); }
-        if id == "settings" { return @tr("Open settings"); }
-        if id == "mode_rename" { return @tr("Switch to Rename (all files)"); }
-        if id == "mode_inspect" { return @tr("Switch to Inspect (one file, step by step)"); }
-        if id == "new_recipe" { return @tr("New recipe"); }
-        if id == "save_recipe" { return @tr("Save the recipe"); }
-        if id == "save_recipe_as" { return @tr("Save the recipe as…"); }
-        return id;
+    pure public function palette-action(command: Command) -> string {
+        if command == Command.add-files { return @tr("Add files…"); }
+        if command == Command.by-example { return @tr("Rename by example…"); }
+        if command == Command.add-folder { return @tr("Add folder…"); }
+        if command == Command.clear-files { return @tr("Clear the file list"); }
+        if command == Command.rename { return @tr("Rename the files now"); }
+        if command == Command.undo { return @tr("Undo"); }
+        if command == Command.redo { return @tr("Redo"); }
+        if command == Command.problems { return @tr("Show problems and fixes"); }
+        if command == Command.details { return @tr("Show file details"); }
+        if command == Command.history { return @tr("Open the history"); }
+        if command == Command.settings { return @tr("Open settings"); }
+        if command == Command.mode-rename { return @tr("Switch to Rename (all files)"); }
+        if command == Command.mode-inspect { return @tr("Switch to Inspect (one file, step by step)"); }
+        if command == Command.new-recipe { return @tr("New recipe"); }
+        if command == Command.save-recipe { return @tr("Save the recipe"); }
+        if command == Command.save-recipe-as { return @tr("Save the recipe as…"); }
+        return "";
     }
     pure public function palette-add-step(title: string) -> string { return @tr("Add step: {}", title); }
     pure public function palette-goal(title: string) -> string { return @tr("Start with: {}", title); }
     pure public function palette-recipe(name: string) -> string { return @tr("Open recipe: {}", name); }
-    pure public function palette-group(group: string) -> string {
-        if group == "action" { return @tr("Command"); }
-        if group == "step" { return @tr("Step"); }
-        if group == "goal" { return @tr("Goal"); }
-        if group == "recipe" { return @tr("Recipe"); }
-        return group;
-    }
     pure public function hint-label(id: string, n: int) -> string {
         if id == "copy_marks" { return @tr("{} copies: remove “Copy of”, “(1)”", n); }
-        if id == "underscores" { return @tr("{} with underscores: use spaces", n); }
+        if id == "underscores" { return @tr("{} with _ or . instead of spaces: use spaces", n); }
         if id == "case" { return @tr("{} all upper or lower case: Capitalise Words", n); }
         if id == "extensions" { return @tr("{} untidy extensions: tidy them", n); }
         if id == "camera_names" { return @tr("{} camera names: name by date taken", n); }
@@ -329,8 +421,8 @@ export global Strings {
         if key == "output.mode" && value == "rename" { return @tr("Rename the files where they are"); }
         if key == "output.mode" && value == "move" { return @tr("Move the files to a folder"); }
         if key == "output.mode" && value == "copy" { return @tr("Copy the files to a folder"); }
-        if key == "run.policy" && value == "fail" { return @tr("stop"); }
-        if key == "run.policy" && value == "skip" { return @tr("skip those files"); }
+        if key == "run.policy" && value == "fail" { return @tr("show a problem"); }
+        if key == "run.policy" && value == "skip" { return @tr("keep the old name"); }
         if key == "run.policy" && value == "suffix" { return @tr("add (2), (3), …"); }
         if key == "position" && value == "start" { return @tr("before the name"); }
         if key == "position" && value == "end" { return @tr("after the name"); }
@@ -342,7 +434,7 @@ export global Strings {
         if key == "separator" && value == "." { return @tr("a dot (.)"); }
         if key == "separator" && value == ", " { return @tr("a comma (, )"); }
         if key == "separator" && value == "" { return @tr("nothing"); }
-        if key == "digits" && value == "auto" { return @tr("short as possible"); }
+        if key == "digits" && value == "auto" { return @tr("same length for all (01, 02, …)"); }
         if key == "digits" && value == "0" { return @tr("without leading zeros"); }
         if key == "source" && value == "taken" { return @tr("the date taken (photos, videos, songs)"); }
         if key == "source" && value == "modified" { return @tr("the date the file was modified"); }
@@ -376,12 +468,30 @@ export global Strings {
         return choice-label-for(key, value);
     }
     pure public function step-icon(kind: string) -> image {
-        if kind == "number" || kind == "date" || kind == "pad_numbers" { return @image-url("icons/step-numbers.svg"); }
-        if kind == "info" { return @image-url("icons/step-media.svg"); }
-        if kind == "folders" { return @image-url("icons/step-folders.svg"); }
-        if kind == "clean" || kind == "sanitize" || kind == "extension" || kind == "clear" { return @image-url("icons/step-cleanup.svg"); }
-        if kind == "template" { return @image-url("icons/step-advanced.svg"); }
-        return @image-url("icons/step-text.svg");
+        if kind == "template" { return @image-url("icons/braces.svg"); }
+        if kind == "number" { return @image-url("icons/list-ordered.svg"); }
+        if kind == "date" { return @image-url("icons/calendar.svg"); }
+        if kind == "info" { return @image-url("icons/tag.svg"); }
+        if kind == "folders" { return @image-url("icons/folder.svg"); }
+        if kind == "pad_numbers" { return @image-url("icons/hash.svg"); }
+        if kind == "extract" { return @image-url("icons/scan-text.svg"); }
+        if kind == "swap" { return @image-url("icons/arrow-left-right.svg"); }
+        if kind == "shorten" { return @image-url("icons/scissors.svg"); }
+        if kind == "set" { return @image-url("icons/pencil-line.svg"); }
+        if kind == "replace" { return @image-url("icons/replace.svg"); }
+        if kind == "case" { return @image-url("icons/case-sensitive.svg"); }
+        if kind == "insert" { return @image-url("icons/text-cursor-input.svg"); }
+        if kind == "remove" { return @image-url("icons/delete.svg"); }
+        if kind == "extension" { return @image-url("icons/file-type.svg"); }
+        if kind == "sanitize" { return @image-url("icons/shield-check.svg"); }
+        if kind == "clean" { return @image-url("icons/sparkles.svg"); }
+        if kind == "clear" { return @image-url("icons/eraser.svg"); }
+        return @image-url("icons/settings.svg");
+    }
+    pure public function goal-icon(id: string, kind: string) -> image {
+        if id == "music" { return @image-url("icons/music.svg"); }
+        if id == "series" || id == "anime" { return @image-url("icons/tv.svg"); }
+        return step-icon(kind);
     }
     pure public function group-title(group: string) -> string {
         if group == "text" { return @tr("TEXT"); }
@@ -405,6 +515,18 @@ export global Strings {
         return group;
     }
 
+    // A value a file lacks: a token, a part taken out of the name, or what
+    // “Add file info” calls it.
+    pure public function value-label(name: string) -> string {
+        if name == "part.season" { return @tr("Season in the name"); }
+        if name == "part.episode" { return @tr("Episode in the name"); }
+        if name == "part.date" { return @tr("Date in the name"); }
+        if name == "part.number" { return @tr("Number in the name"); }
+        if name == "part.text" { return @tr("Text in the name"); }
+        if token-label(name) != name { return token-label(name); }
+        return choice-label-for("field", name);
+    }
+
     pure public function token-label(name: string) -> string {
         if name == "name" { return @tr("Whole name"); }
         if name == "stem" { return @tr("Name without extension"); }
@@ -412,6 +534,7 @@ export global Strings {
         if name == "orig.name" { return @tr("Original name"); }
         if name == "orig.stem" { return @tr("Original name without extension"); }
         if name == "orig.ext" { return @tr("Original extension"); }
+        if name == "orig.episode" { return @tr("Episode number in the original name"); }
         if name == "parent" { return @tr("Folder"); }
         if name == "parent2" { return @tr("Folder above"); }
         if name == "size" { return @tr("Size in bytes"); }
@@ -641,6 +764,7 @@ export global Strings {
         if key == "case_sensitive" { return @tr("Match case"); }
         if key == "occurrence" { return @tr("Only match number (empty = all, -1 = last)"); }
         if key == "mode" { return @tr("Case"); }
+        if key == "keep_capitals" { return @tr("Keep words such as DNA or iPhone"); }
         if key == "text" { return @tr("Text"); }
         if key == "position" { return @tr("Where"); }
         if key == "index" { return @tr("At character (overrides Where; negative counts from the end)"); }
@@ -703,8 +827,8 @@ export global Strings {
         if value == "keep" { return @tr("Keep as is"); }
         if value == "portable" { return @tr("Windows, macOS and Linux"); }
         if value == "current_os" { return @tr("This computer only"); }
-        if value == "fail" { return @tr("Stop on conflicts"); }
-        if value == "skip" { return @tr("Skip conflicting items"); }
+        if value == "fail" { return @tr("Show a problem"); }
+        if value == "skip" { return @tr("Keep the old name"); }
         if value == "suffix" { return @tr("Add (2), (3), …"); }
         if value == "system" { return @tr("Follow the system"); }
         if value == "batch" { return @tr("Across all items"); }
@@ -721,21 +845,21 @@ export global Strings {
         return value;
     }
 
-    pure public function summary(changes: int, problems: int, unchanged: int) -> string {
-        return @tr("{} to rename · {} with problems · {} unchanged", changes, problems, unchanged);
-    }
-
+    // left-out: files with a problem, which stay as they are
     // action: 0 rename, 1 move, 2 copy
-    pure public function rename-button(n: int, action: int) -> string {
+    pure public function rename-button(n: int, left-out: int, action: int) -> string {
         if action == 2 {
             if n == 0 { return @tr("Copy"); }
+            if left-out > 0 { return @tr("Copy {}, leave out {}", n, left-out); }
             return @tr("Copy {n} item" | "Copy {n} items" % n);
         }
         if action == 1 {
             if n == 0 { return @tr("Move"); }
+            if left-out > 0 { return @tr("Move {}, leave out {}", n, left-out); }
             return @tr("Move {n} item" | "Move {n} items" % n);
         }
         if n == 0 { return @tr("Rename"); }
+        if left-out > 0 { return @tr("Rename {}, leave out {}", n, left-out); }
         return @tr("Rename {n} item" | "Rename {n} items" % n);
     }
 
@@ -783,23 +907,74 @@ export global Strings {
         return @tr("{n} path could not be read" | "{n} paths could not be read" % n);
     }
 
+    pure public function broken-links(n: int) -> string {
+        return @tr("{n} link will stop working in its new folder" | "{n} links will stop working in their new folder" % n);
+    }
+
     pure public function restored-missing(n: int) -> string {
         return @tr("{n} saved item no longer exists" | "{n} saved items no longer exist" % n);
     }
 
     pure public function partial(done: int, skipped: int) -> string {
-        return @tr("{} changes applied, {} skipped", done, skipped);
+        return @tr("Applied: {}, skipped: {}", done, skipped);
     }
 
     pure public function recovery-text(applied: int, total: int) -> string {
         return @tr("{} of {} changes had been applied when it stopped.", applied, total);
     }
+    pure public function recovery-nothing-found(folder: string) -> string {
+        return @tr("None of the files can be found. They were in “{}”. If that is on another drive, connect it and try again.", folder);
+    }
+    pure public function recovery-not-found(n: int, folder: string) -> string {
+        return @tr("{n} file can't be found, so it is not clear whether it was renamed. It was in “{}”." | "{n} files can't be found, so it is not clear whether they were renamed. They were in “{}”." % n, folder);
+    }
+    pure public function recovery-alike(n: int) -> string {
+        return @tr("{n} file looks the same as another one, so it is not clear whether it was renamed." | "{n} files look the same, so it is not clear which of them were renamed." % n);
+    }
     pure public function and-more(n: int) -> string {
         return @tr("and {n} more item" | "and {n} more items" % n);
     }
-    pure public function damaged-file(path: string) -> string {
-        return @tr("A saved file is damaged. It was kept as {}; the app uses what it could read of it.", path);
+    // paths: where the files were put, separated by commas.
+    pure public function damaged-files(n: int, paths: string) -> string {
+        if n == 1 { return @tr("A saved file is damaged. It was kept as {}; the app uses what it could read of it.", paths); }
+        return @tr("Saved files are damaged. They were kept as {}; the app uses what it could read of them.", paths);
     }
+    // How a run ended, by its code.
+    pure public function run-status(code: string) -> string {
+        if code == "interrupted" { return @tr("interrupted"); }
+        if code == "complete" { return @tr("complete"); }
+        if code == "partial" { return @tr("partly done"); }
+        if code == "rolled-back" { return @tr("rolled back"); }
+        if code == "abandoned" { return @tr("not started"); }
+        return code;
+    }
+    pure public function history-failed(error: string) -> string { return @tr("The history can't be read: {}", error); }
+    pure public function history-unreadable(n: int) -> string {
+        return @tr("{n} entry can't be read" | "{n} entries can't be read" % n);
+    }
+    pure public function no-more-edits() -> string { return @tr("No more edits to undo."); }
+    // action: 0 rename, 1 move, 2 copy
+    pure public function finished(n: int, action: int) -> string {
+        if action == 2 { return @tr("{n} file copied" | "{n} files copied" % n); }
+        if action == 1 { return @tr("{n} file moved" | "{n} files moved" % n); }
+        return @tr("{n} file renamed" | "{n} files renamed" % n);
+    }
+    // The button that arms the next run after a finished one.
+    pure public function again-button(action: int) -> string {
+        if action == 2 { return @tr("Copy again"); }
+        if action == 1 { return @tr("Move again"); }
+        return @tr("Rename again");
+    }
+    pure public function paste-empty() -> string { return @tr("There is no file or folder in the clipboard."); }
+    pure public function paste-missing(n: int) -> string {
+        return @tr("{n} pasted path does not exist" | "{n} pasted paths do not exist" % n);
+    }
+    pure public function folder-gone(path: string) -> string { return @tr("Could not find “{}”. Is its drive connected?", path); }
+    pure public function second-window() -> string { return @tr("Edict is already open. The files in this window are not remembered for the next start."); }
+    pure public function list-replaced() -> string { return @tr("The files you opened replaced the last list."); }
+    pure public function recipe-unreadable(name: string, why: string) -> string { return @tr("Could not open “{}”: {}", name, why); }
+    pure public function not-saved(name: string, why: string) -> string { return @tr("Could not save “{}”: {}", name, why); }
+    pure public function changed-outside(file: string) -> string { return @tr("Another program changed “{}” since it was opened here. Replace the file with this recipe?", file); }
     pure public function save-failed(error: string) -> string {
         return @tr("Settings and session can't be saved: {}", error);
     }
@@ -816,13 +991,4 @@ export global Strings {
     pure public function untitled() -> string { return @tr("Untitled recipe"); }
     pure public function op-failed(what: string, why: string) -> string { return @tr("Could not rename {}: {}", what, why); }
     pure public function changed-since-preview() -> string { return @tr("The file changed on disk since the preview."); }
-}
-
-// Helpers implemented in Rust (Slint has no substring search).
-export global Util {
-    // Every word of `query` appears in `text` (case-insensitive).
-    pure callback matches(string, string) -> bool;
-    // The next entry of a dropdown whose label matches the query, from the
-    // entry `from` (not included) down (1) or up (-1); -1 for none.
-    pure callback next-match([string], [string], string, string, int, int) -> int;
 }

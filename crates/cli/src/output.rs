@@ -1,5 +1,6 @@
 //! Human and JSON output.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -7,7 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use edict_engine::exec::Summary;
 use edict_engine::journal::{EndStatus, Info, RunKind};
-use edict_engine::plan::{Op, Plan, RowStatus};
+use edict_engine::plan::{Action, Op, Plan, RowStatus};
 use edict_engine::store::Undone;
 use serde::Serialize;
 
@@ -17,22 +18,49 @@ fn cwd() -> Option<PathBuf> {
     std::env::current_dir().ok()
 }
 
-/// A path relative to the working directory when it lies below it.
-fn show(path: &Path) -> String {
-    match cwd().and_then(|c| path.strip_prefix(&c).ok().map(Path::to_path_buf)) {
-        Some(rel) if !rel.as_os_str().is_empty() => rel.display().to_string(),
-        _ => path.display().to_string(),
+/// `text` on one line and without anything a terminal acts on: line breaks,
+/// escape codes and the marks that reverse the direction of writing are
+/// spelled out. File names can hold them all.
+pub fn plain(text: &str) -> Cow<'_, str> {
+    let acts = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    if !text.contains(acts) {
+        return text.into();
     }
+    text.chars()
+        .fold(String::new(), |mut out, c| {
+            if acts(c) {
+                out.extend(c.escape_default());
+            } else {
+                out.push(c);
+            }
+            out
+        })
+        .into()
+}
+
+/// A path relative to the working directory when it lies below it.
+pub fn show(path: &Path) -> String {
+    let below = cwd().and_then(|c| path.strip_prefix(&c).ok().map(Path::to_path_buf));
+    let shown = below.filter(|rel| !rel.as_os_str().is_empty()).unwrap_or_else(|| path.to_path_buf());
+    plain(&shown.to_string_lossy()).into_owned()
 }
 
 /// The target as seen from the source: just the new name when it stays in
 /// the same folder, otherwise its path.
 fn show_target(source: &Path, target: &Path) -> String {
     if source.parent() == target.parent() {
-        target.file_name().map_or_else(|| show(target), |n| n.to_string_lossy().into_owned())
+        target.file_name().map_or_else(|| show(target), |n| plain(&n.to_string_lossy()).into_owned())
     } else {
         show(target)
     }
+}
+
+/// "1 operation", "2 operations".
+pub fn operations(n: usize) -> String {
+    format!("{n} operation{}", if n == 1 { "" } else { "s" })
 }
 
 pub fn describe(op: &Op) -> String {
@@ -46,7 +74,16 @@ pub fn describe(op: &Op) -> String {
     }
 }
 
-pub fn plan_table(plan: &Plan, adjusted: &[usize], all: bool) {
+/// What a run does to the files, and what it has done to them.
+pub fn verb(action: Action) -> (&'static str, &'static str) {
+    match action {
+        Action::Rename => ("rename", "renamed"),
+        Action::MoveTo => ("move", "moved"),
+        Action::Copy => ("copy", "copied"),
+    }
+}
+
+pub fn plan_table(plan: &Plan, adjusted: &[usize], all: bool, action: Action) {
     let adjusted: HashSet<usize> = adjusted.iter().copied().collect();
     let shown: Vec<usize> = (0..plan.rows.len())
         .filter(|&i| all || plan.rows[i].status != RowStatus::Unchanged || adjusted.contains(&i))
@@ -67,14 +104,15 @@ pub fn plan_table(plan: &Plan, adjusted: &[usize], all: bool) {
             RowStatus::Unchanged => format!("= {src:<width$}    unchanged"),
             RowStatus::Problems { problems } => {
                 let msg: Vec<String> = problems.iter().map(ToString::to_string).collect();
-                format!("✗ {src:<width$}    {}", msg.join("; "))
+                format!("✗ {src:<width$}    {}", plain(&msg.join("; ")))
             }
         };
         let _ = writeln!(out, "{line}");
     }
     let unchanged = plan.rows.iter().filter(|r| r.status == RowStatus::Unchanged).count();
+    let (what, _) = verb(action);
     err!(
-        "{} to rename, {} with problems, {} unchanged{}",
+        "{} to {what}, {} with problems, {} unchanged{}",
         plan.change_count(),
         plan.problem_count(),
         unchanged,
@@ -134,7 +172,7 @@ pub fn run_json(
             operations: plan.ops.len(),
         },
         unreadable: unreadable.iter().map(|(path, error)| UnreadableJson { path: path.clone(), error }).collect(),
-        result: outcome.map(|Outcome { summary, errors }| ResultJson {
+        result: outcome.map(|Outcome { summary, errors, .. }| ResultJson {
             run_id: &summary.run_id,
             status: summary.status,
             applied: summary.done,
@@ -194,7 +232,7 @@ pub fn summary(s: &Summary, kind: RunKind) {
         extra.push(format!("{} reverted", s.reverted));
     }
     let extra = if extra.is_empty() { String::new() } else { format!(", {}", extra.join(", ")) };
-    err!("run {run_id}: {what} ({} operations applied{extra})", s.done);
+    err!("run {run_id}: {what} ({} applied{extra})", operations(s.done));
     if s.done > 0 && s.status != EndStatus::RolledBack {
         let verb = if kind == RunKind::Undo { "redo" } else { "undo" };
         err!("{verb} with: edict undo {run_id}");

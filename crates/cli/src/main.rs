@@ -20,6 +20,7 @@ macro_rules! err {
 }
 
 mod output;
+mod tokens;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -27,8 +28,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{Context, Result};
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use anyhow::{Context, Result, bail};
+use clap::error::ErrorKind;
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use edict_engine::exec::{self, Executor, Stop};
 use edict_engine::fs::RealFs;
 use edict_engine::journal::{EndStatus, RunKind};
@@ -39,10 +41,8 @@ use edict_engine::recipe::Recipe;
 use edict_engine::scan::{KindFilter, ScanOptions, canonicalize, scan};
 use edict_engine::steps::Batch;
 use edict_engine::store::Store;
-use edict_engine::tokens::TOKENS;
-use edict_engine::value::Value;
-use edict_engine::{Item, ItemKind};
 use edict_engine::{branding, docs, recipe, recover};
+use output::{plain, show};
 
 /// Exit codes. Documented in `--help`.
 mod code {
@@ -85,14 +85,18 @@ enum Cmd {
         /// Run id from `history`, or "last" (the latest run that is not undone).
         /// Giving the id of an undo run redoes the original run.
         run: String,
+        /// Also give the old name back to files that were replaced since the
+        /// rename, as many editors do when they save
+        #[arg(long)]
+        replaced: bool,
     },
     /// Check a recipe file without running it
     Recipe {
         #[command(subcommand)]
         cmd: RecipeCmd,
     },
-    /// Show every token and its value for one file
-    Tokens { file: PathBuf },
+    /// Show the values a template can use for one file
+    Tokens(tokens::TokensArgs),
     /// Print the template reference (tokens, filters)
     Docs {
         /// Markdown output (the only format)
@@ -100,11 +104,18 @@ enum Cmd {
         markdown: bool,
     },
     /// Finish or revert a run that was interrupted (crash, power loss)
+    #[command(group(clap::ArgGroup::new("how").required(true)))]
     Recover {
-        #[arg(long, conflicts_with = "rollback", required_unless_present = "rollback")]
+        /// Finish the run: rename the files that are still left
+        #[arg(long, group = "how")]
         resume: bool,
-        #[arg(long)]
+        /// Give every file its old name back
+        #[arg(long, group = "how")]
         rollback: bool,
+        /// Go on without the files that can't be found. Without this option,
+        /// nothing happens while it is unclear whether they were renamed
+        #[arg(long)]
+        without_missing: bool,
     },
 }
 
@@ -127,12 +138,18 @@ struct RunArgs {
     /// Include entries of subfolders
     #[arg(short, long)]
     recursive: bool,
-    /// Depth limit for --recursive (1 = direct children)
-    #[arg(long, requires = "recursive")]
+    /// Leave out entries of subfolders, even if the recipe includes them
+    #[arg(long, conflicts_with_all = ["recursive", "max_depth"])]
+    no_recursive: bool,
+    /// How deep to go into subfolders (1 = direct children)
+    #[arg(long)]
     max_depth: Option<usize>,
     /// Include hidden entries
     #[arg(long)]
     hidden: bool,
+    /// Leave out hidden entries, even if the recipe includes them
+    #[arg(long, conflicts_with = "hidden")]
+    no_hidden: bool,
     /// Which entries of folders to rename [default: the recipe's filter, else files]
     #[arg(long, value_enum)]
     kind: Option<Kind>,
@@ -145,7 +162,7 @@ struct RunArgs {
     /// Actually rename (without it nothing is touched)
     #[arg(long)]
     apply: bool,
-    /// What to do with conflicting rows
+    /// What to do with files that have a problem, such as a name that is taken
     #[arg(long, value_enum, default_value_t = OnConflict::Fail)]
     on_conflict: OnConflict,
     /// What to do when an operation fails during --apply
@@ -176,11 +193,11 @@ enum Kind {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum OnConflict {
-    /// Refuse to run while any row has a problem
+    /// Rename nothing while any file has a problem
     Fail,
-    /// Leave conflicting rows untouched
+    /// Leave those files as they are and rename the others
     Skip,
-    /// Append " (2)", " (3)", ... to conflicting names
+    /// Append " (2)", " (3)", ... to names that are taken
     Suffix,
 }
 
@@ -205,7 +222,9 @@ fn main() -> ExitCode {
     match real_main(cli) {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
-            err!("error: {e:#}");
+            // An excerpt of a recipe takes several lines.
+            let lines: Vec<_> = format!("{e:#}").lines().map(|l| plain(l).into_owned()).collect();
+            err!("error: {}", lines.join("\n"));
             ExitCode::from(code::ERROR)
         }
     }
@@ -216,10 +235,10 @@ fn real_main(cli: Cli) -> Result<u8> {
     match cli.cmd {
         Cmd::Run(args) => run(data_dir, &args),
         Cmd::History { format } => history(&open_store(data_dir)?, format),
-        Cmd::Undo { run } => undo(&open_store(data_dir)?, &run),
-        Cmd::Recover { resume, .. } => recover_cmd(&open_store(data_dir)?, resume),
+        Cmd::Undo { run, replaced } => undo(&open_store(data_dir)?, &run, replaced),
+        Cmd::Recover { resume, without_missing, .. } => recover_cmd(&open_store(data_dir)?, resume, without_missing),
         Cmd::Recipe { cmd: RecipeCmd::Validate { file } } => validate(&file),
-        Cmd::Tokens { file } => tokens_cmd(&file),
+        Cmd::Tokens(args) => tokens::run(&args),
         Cmd::Docs { .. } => {
             let _ = write!(std::io::stdout(), "{}", docs::reference_markdown());
             Ok(0)
@@ -241,11 +260,13 @@ fn parse_param(s: &str) -> Result<(String, String), String> {
 }
 
 fn load_recipe(path: &Path) -> Result<recipe::Loaded> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
-    let loaded = recipe::parse_with_base(&text, path.parent()).with_context(|| format!("in {}", path.display()))?;
+    let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", show(path)))?;
+    // The error's own text includes its cause.
+    let loaded =
+        recipe::parse_with_base(&text, path.parent()).map_err(|e| anyhow::anyhow!("in {}: {e}", show(path)))?;
     for issue in &loaded.issues {
         let level = if issue.blocks_run { "error" } else { "warning" };
-        err!("{level}: {}: {}: {}", path.display(), issue.path, issue.message);
+        err!("{level}: {}: {}", show(path), plain(&issue.to_string()));
     }
     Ok(loaded)
 }
@@ -253,42 +274,11 @@ fn load_recipe(path: &Path) -> Result<recipe::Loaded> {
 fn validate(path: &Path) -> Result<u8> {
     let loaded = load_recipe(path)?;
     if loaded.runnable() {
-        err!("{}: ok ({} steps)", path.display(), loaded.recipe.steps.len());
+        err!("{}: ok ({} steps)", show(path), loaded.recipe.steps.len());
         Ok(0)
     } else {
         Ok(code::RECIPE_NOT_RUNNABLE)
     }
-}
-
-fn tokens_cmd(path: &Path) -> Result<u8> {
-    let abs = std::path::absolute(path)?;
-    let meta = std::fs::symlink_metadata(&abs).with_context(|| format!("cannot read {}", path.display()))?;
-    let kind = if meta.is_dir() { ItemKind::Dir } else { ItemKind::File };
-    let root = abs.parent().map(Path::to_path_buf).unwrap_or_else(|| abs.clone());
-    let item = Item::new(abs, root, kind);
-    let fs: Arc<RealFs> = Arc::new(RealFs);
-    let batch = Batch { meta: Some(Arc::new(edict_meta::MetaCache::new(fs.clone()))), fs, ..Default::default() };
-    let tokens = batch.tokens(&item);
-    let tz = jiff::tz::TimeZone::system();
-    let width = TOKENS.iter().map(|t| t.name.len()).max().unwrap_or(0);
-    let mut family = None;
-    for t in TOKENS {
-        if family != Some(t.family.title()) {
-            family = Some(t.family.title());
-            out!("{}{}", if t.name == TOKENS[0].name { "" } else { "\n" }, t.family.title());
-        }
-        let v = tokens.resolve(t.name, None, &tz);
-        let shown = match &v {
-            Value::Missing => "(missing)".to_owned(),
-            Value::DateTime(z) => z.strftime("%Y-%m-%d %H:%M:%S %Z").to_string(),
-            other => other.to_string(),
-        };
-        out!("{:<width$}  {shown}", t.name);
-    }
-    if let Some(problem) = tokens.read_problem() {
-        anyhow::bail!("cannot read {}: {problem}", path.display());
-    }
-    Ok(0)
 }
 
 /// Set by Ctrl-C: the work stops at the next safe point.
@@ -315,7 +305,7 @@ fn refuse_if_incomplete(store: &Store) -> Result<Option<u8>> {
     for j in &incomplete {
         err!("run {} was interrupted and needs recovery", j.header.run_id);
     }
-    err!("use `edict recover --resume` or `edict recover --rollback` first");
+    err!("finish it with `edict recover --resume` or take it back with `edict recover --rollback` first");
     Ok(Some(code::INCOMPLETE_RUN))
 }
 
@@ -329,10 +319,15 @@ fn run(data_dir: Option<PathBuf>, args: &RunArgs) -> Result<u8> {
     let params = r.param_values(&given)?;
 
     let filter = &r.filter;
+    let recursive = !args.no_recursive && (args.recursive || filter.recursive.unwrap_or(false));
+    if args.max_depth.is_some() && !recursive {
+        let why = "--max-depth is for subfolders: add --recursive";
+        Cli::command().error(ErrorKind::MissingRequiredArgument, why).exit();
+    }
     let opts = ScanOptions {
-        recursive: args.recursive || filter.recursive.unwrap_or(false),
+        recursive,
         max_depth: args.max_depth.or(filter.max_depth),
-        include_hidden: args.hidden || filter.hidden.unwrap_or(false),
+        include_hidden: !args.no_hidden && (args.hidden || filter.hidden.unwrap_or(false)),
         kind: match args.kind {
             Some(Kind::Files) => KindFilter::Files,
             Some(Kind::Dirs) => KindFilter::Dirs,
@@ -343,7 +338,7 @@ fn run(data_dir: Option<PathBuf>, args: &RunArgs) -> Result<u8> {
     };
     let scanned = scan(&args.paths, &opts);
     for (p, e) in &scanned.errors {
-        err!("warning: {}: {e}", p.display());
+        err!("warning: {}: {}", show(p), plain(e));
     }
     if scanned.hidden_skipped > 0 {
         err!("note: {} hidden entries skipped (use --hidden to include them)", scanned.hidden_skipped);
@@ -356,6 +351,8 @@ fn run(data_dir: Option<PathBuf>, args: &RunArgs) -> Result<u8> {
     };
     let mut output = r.output_target(&params, override_).map_err(anyhow::Error::msg)?;
     output.verify |= args.verify;
+    let action = output.action;
+    let (what, done) = output::verb(action);
     let fs: Arc<RealFs> = Arc::new(RealFs);
     let batch = Batch {
         params,
@@ -405,27 +402,35 @@ fn run(data_dir: Option<PathBuf>, args: &RunArgs) -> Result<u8> {
     let (plan, adjusted) = build_with_policy(&RealFs, &evaluation.candidates, policy);
 
     if args.format == Format::Table {
-        output::plan_table(&plan, &adjusted, args.all);
+        output::plan_table(&plan, &adjusted, args.all, action);
+    }
+    for i in edict_engine::links::broken_links(&RealFs, &plan) {
+        err!("warning: the link {} will not find its target from the new folder", plan.rows[i].source.display());
     }
     let unreadable = &scanned.errors;
     let blocked = if unreadable.iter().any(|(p, _)| is_given(p, &args.paths)) {
         Some((code::ERROR, "a given path can't be read"))
     } else if !plan.is_clean() {
-        Some((code::PLAN_PROBLEMS, "fix the problems above or use --on-conflict skip|suffix"))
+        Some((
+            code::PLAN_PROBLEMS,
+            "fix the problems above, or add --on-conflict skip to leave those files as they are",
+        ))
     } else {
         None
     };
     let (code, outcome) = match blocked {
         Some((code, why)) => {
             if args.apply {
-                err!("nothing was renamed: {why}");
+                err!("nothing was {done}: {why}");
+            } else {
+                err!("this can't run: {why}");
             }
             (code, None)
         }
         None if args.apply => apply(data_dir, r, &plan, args.on_error)?,
         None => {
             if plan.change_count() > 0 && args.format == Format::Table {
-                err!("dry run: nothing was renamed (add --apply to rename)");
+                err!("dry run: nothing was {done} (add --apply to {what})");
             }
             (0, None)
         }
@@ -445,7 +450,7 @@ fn is_given(path: &Path, given: &[PathBuf]) -> bool {
 /// Renames. Gives the exit code, and the outcome unless nothing was started.
 fn apply(data_dir: Option<PathBuf>, recipe: &Recipe, plan: &Plan, on_error: OnError) -> Result<(u8, Option<Outcome>)> {
     if plan.ops.is_empty() {
-        err!("nothing to rename");
+        err!("nothing to do");
         return Ok((0, None));
     }
     let store = open_store(data_dir)?;
@@ -468,6 +473,8 @@ fn apply(data_dir: Option<PathBuf>, recipe: &Recipe, plan: &Plan, on_error: OnEr
 struct Outcome {
     summary: exec::Summary,
     errors: Vec<String>,
+    /// An undo left files alone because they were replaced since the rename.
+    replaced: bool,
 }
 
 impl Outcome {
@@ -475,7 +482,7 @@ impl Outcome {
     fn finish(ex: &mut Executor<'_>, errors: Vec<String>, kind: RunKind) -> Result<Self> {
         let summary = ex.finish().context("cannot finish the run journal")?;
         output::summary(&summary, kind);
-        Ok(Self { summary, errors })
+        Ok(Self { summary, errors, replaced: false })
     }
 
     fn code(&self) -> u8 {
@@ -491,13 +498,15 @@ impl Outcome {
 fn execute(ex: &mut Executor<'_>, on_error: OnError, kind: RunKind) -> Result<Outcome> {
     let mut progress = output::Progress::new(ex.ops().len());
     let mut errors = Vec::new();
+    let mut replaced = false;
     loop {
         match ex.run(&CANCEL, &mut |done, total| progress.tick(done, total)) {
             Stop::Finished => break,
             Stop::Failed { index, error } => {
                 let failed = format!("{}: {error}", output::describe(&ex.ops()[index]));
-                err!("failed: {failed}");
+                err!("failed: {}", plain(&failed));
                 errors.push(failed);
+                replaced |= exec::is_replaced(&error);
                 if on_error == OnError::Skip {
                     let issues = ex.skip(&error.to_string());
                     warn_issues(&issues, &mut errors);
@@ -514,7 +523,8 @@ fn execute(ex: &mut Executor<'_>, on_error: OnError, kind: RunKind) -> Result<Ou
         break;
     }
     progress.finish();
-    Outcome::finish(ex, errors, kind)
+    let outcome = Outcome::finish(ex, errors, kind)?;
+    Ok(Outcome { replaced, ..outcome })
 }
 
 fn rollback(ex: &mut Executor<'_>, errors: &mut Vec<String>) {
@@ -525,7 +535,7 @@ fn rollback(ex: &mut Executor<'_>, errors: &mut Vec<String>) {
 fn warn_issues(issues: &[exec::Issue], errors: &mut Vec<String>) {
     for issue in issues {
         let message = format!("could not revert {}: {}", output::describe(&issue.op), issue.error);
-        err!("warning: {message}");
+        err!("warning: {}", plain(&message));
         errors.push(message);
     }
 }
@@ -548,13 +558,16 @@ fn history(store: &Store, format: Format) -> Result<u8> {
 
 fn pick_run(store: &Store, which: &str) -> Result<String> {
     if which != "last" {
-        store.find(which).with_context(|| format!("no run with id {which}"))?;
-        return Ok(which.to_owned());
+        return match store.find(which) {
+            Ok(_) => Ok(which.to_owned()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => bail!("no run with id {which} (see edict history)"),
+            Err(e) => Err(e).with_context(|| format!("cannot read run {which}")),
+        };
     }
     store.last_undoable()?.context("there is no run to undo")
 }
 
-fn undo(store: &Store, which: &str) -> Result<u8> {
+fn undo(store: &Store, which: &str, replaced: bool) -> Result<u8> {
     let _lock = store.lock()?;
     if let Some(code) = refuse_if_incomplete(store)? {
         return Ok(code);
@@ -562,15 +575,26 @@ fn undo(store: &Store, which: &str) -> Result<u8> {
     catch_ctrl_c()?;
     RENAMING.store(true, Ordering::SeqCst);
     let id = pick_run(store, which)?;
-    let ops = store.undo_ops(&id)?;
-    err!("undoing run {id} ({} operations)", ops.len());
-    let header = exec::header(store, RunKind::Undo, Some(id), None, &ops);
+    let mut ops = store.undo_ops(&id)?;
+    if replaced {
+        recover::accept_replaced(&RealFs, &mut ops)?;
+    }
+    err!("undoing run {id} ({})", output::operations(ops.len()));
+    let header = exec::header(store, RunKind::Undo, Some(id.clone()), None, &ops);
     let mut ex = Executor::begin(&RealFs, store, header, ops).context("cannot write the undo journal")?;
     // Files changed since the run are skipped and reported, never forced.
-    Ok(execute(&mut ex, OnError::Skip, RunKind::Undo)?.code())
+    let outcome = execute(&mut ex, OnError::Skip, RunKind::Undo)?;
+    if outcome.summary.status != EndStatus::Complete {
+        err!("try the rest again with: edict undo {which}");
+        if outcome.replaced {
+            err!("to give replaced files their old names too: edict undo {which} --replaced");
+        }
+        err!("to undo an earlier run instead: edict undo RUN (see edict history)");
+    }
+    Ok(outcome.code())
 }
 
-fn recover_cmd(store: &Store, resume: bool) -> Result<u8> {
+fn recover_cmd(store: &Store, resume: bool, without_missing: bool) -> Result<u8> {
     let _lock = store.lock()?;
     let incomplete = store.incomplete()?;
     if incomplete.is_empty() {
@@ -587,18 +611,38 @@ fn recover_cmd(store: &Store, resume: bool) -> Result<u8> {
             worst = worst.max(code::INCOMPLETE_RUN);
             continue;
         }
-        let status = recover::analyse(&RealFs, &journal)?;
-        let done = status.iter().filter(|s| **s == exec::OpStatus::Done).count();
-        err!("run {id}: {done} of {} operations had been applied", status.len());
-        let mut ex = Executor::resume(&RealFs, &journal, status)?;
+        let mut found = recover::analyse(&RealFs, &journal)?;
+        if let Some(obstacle) = &found.obstacle {
+            err!("run {id}: {obstacle}");
+            if !without_missing {
+                err!("nothing was changed; connect the drive or bring the files back and try again,");
+                err!(
+                    "or go on without them: edict recover --{} --without-missing",
+                    if resume { "resume" } else { "rollback" }
+                );
+                worst = worst.max(code::INCOMPLETE_RUN);
+                continue;
+            }
+        }
+        if without_missing {
+            found = found.leave_out();
+        }
+        let left_out = found.status.iter().filter(|s| **s == exec::OpStatus::Skipped).count() > journal.skipped.len();
+        err!("run {id}: {} of {} operations had been applied", found.done(), found.status.len());
+        for (files, what) in [(&found.missing, "not found"), (&found.moved_back, "moved back by hand")] {
+            for file in files {
+                err!("{what}: {}", output::describe(&journal.ops[file[0]]));
+            }
+        }
+        let mut ex = Executor::resume(&RealFs, &journal, found)?;
         // A rollback that was interrupted can only be finished.
         let code = if resume && !journal.rolled_back {
-            execute(&mut ex, OnError::Stop, journal.header.kind)?.code()
+            execute(&mut ex, OnError::Skip, journal.header.kind)?.code()
         } else {
             let mut errors = Vec::new();
             rollback(&mut ex, &mut errors);
             let outcome = Outcome::finish(&mut ex, errors, journal.header.kind)?;
-            if outcome.summary.status == EndStatus::RolledBack { 0 } else { code::PARTIAL }
+            if outcome.summary.status == EndStatus::RolledBack && !left_out { 0 } else { code::PARTIAL }
         };
         worst = worst.max(code);
     }

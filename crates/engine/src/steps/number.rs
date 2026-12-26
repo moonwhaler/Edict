@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::fields::{Field, FieldKind, unset};
 use super::guided::{Place, SEPARATORS, place_start, space};
-use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, check_reset, choice_value, yes};
+use super::{CheckCtx, EvalCtx, Fault, FieldIssue, Label, NameParts, Step, check_reset, choice_value, yes};
 use crate::counter::{CounterDef, Pad, Style};
 use crate::value::Value;
 
@@ -82,9 +82,8 @@ impl Number {
 }
 
 impl Step for Number {
-    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
-        let c =
-            ctx.counters.step(ctx.step, ctx.index).ok_or_else(|| StepError::Other("no number for this file".into()))?;
+    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
+        let c = ctx.counters.step(ctx.step, ctx.index).ok_or(Fault::NoNumber)?;
         let text = match (c.value.as_int(), c.width) {
             (Some(i), Some(w)) => format!("{i:0w$}"),
             _ => c.value.to_string(),
@@ -96,7 +95,7 @@ impl Step for Number {
     fn check(&self, ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
         let mut out = check_reset("reset", &self.reset, ctx);
         if self.increment == 0 {
-            out.push(FieldIssue { field: "increment".into(), message: "the increment can't be 0".into() });
+            out.push(FieldIssue::new("increment", Fault::IncrementZero));
         }
         out
     }

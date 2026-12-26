@@ -1,0 +1,130 @@
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+import { Files } from "files.slint";
+import { Problems } from "problems.slint";
+import { Inspect } from "inspect.slint";
+import { CurrentRecipe } from "recipe.slint";
+import { Button, Icon, Pressable } from "components.slint";
+
+// What the line beside the button is about, from what keeps a rename from
+// starting to what it does.
+enum BarState { finished, broken, stopped, no-files, reading, no-steps, all-problems, no-change, left-out, ready }
+
+// The bar at the bottom: the Rename button, and beside it one line that says
+// why it is off, what it leaves out, or that it is done.
+export component RenameBar inherits Rectangle {
+    // 0 Rename, 1 Inspect
+    in property <int> mode;
+    in property <bool> can-rename;
+    // 0 rename, 1 move, 2 copy
+    in property <int> action;
+    // How many files the run that has just ended was about, 0 without one.
+    in property <int> finished-count;
+    callback rename();
+    callback rename-again();
+    callback undo-last-run();
+
+    property <string> broken: Inspect.text-error != "" ? Inspect.text-error : CurrentRecipe.issues.length > 0 ? CurrentRecipe.issues[0] : "";
+    out property <BarState> state: root.broken != "" ? BarState.broken
+        : root.mode == 1 && Inspect.stop-at >= 0 ? BarState.stopped
+        : root.finished-count > 0 ? BarState.finished
+        : !Files.has-items ? BarState.no-files
+        : Files.busy && Files.count-all == 0 ? BarState.reading
+        : Files.count-runs > 0 ? (Files.count-left-out > 0 ? BarState.left-out : BarState.ready)
+        : Files.count-problems > 0 ? BarState.all-problems
+        : CurrentRecipe.steps.length == 0 ? BarState.no-steps
+        : BarState.no-change;
+    property <bool> done: root.state == BarState.finished;
+    property <bool> alarmed: root.state == BarState.left-out || root.state == BarState.all-problems;
+    property <string> line: root.state == BarState.finished ? Strings.finished(root.finished-count, root.action)
+        : root.state == BarState.broken ? root.broken
+        : root.state == BarState.stopped ? @tr("Clear “stop here” to rename")
+        : root.state == BarState.no-files ? @tr("Add files to begin.")
+        : root.state == BarState.reading ? @tr("Reading the files…")
+        : root.state == BarState.no-steps ? @tr("Add a step to give the files new names.")
+        : root.state == BarState.all-problems ? @tr("Fix the problems first, then you can rename.")
+        : root.state == BarState.no-change ? @tr("All names stay as they are.")
+        : root.state == BarState.left-out ? @tr("{n} file has a problem and is left out." | "{n} files have a problem and are left out." % Files.count-left-out)
+        : @tr("You can undo this afterwards.");
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    if root.done: Rectangle { background: Theme.ok-soft; }
+    HorizontalLayout {
+        padding-left: Theme.s4;
+        padding-right: Theme.s4;
+        spacing: Theme.s2;
+        if root.mode == 1 && Files.count-problems > 0: VerticalLayout {
+            alignment: center;
+            padding-right: Theme.s2;
+            Button { text: @tr("Next problem"); compact: true; clicked => { Inspect.next-problem(); } }
+        }
+        if root.done: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: Theme.ok;
+                Icon { source: @image-url("icons/check.svg"); size: 14px; tint: Theme.surface; }
+            }
+        }
+        if root.alarmed: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: Theme.danger;
+                Text { text: "!"; color: Theme.surface; font-size: 12px; font-weight: 700; accessible-role: none; }
+            }
+        }
+        // Up to two lines: a translation can be long and the window small.
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Rectangle {
+                height: 40px;
+                message := Text {
+                    x: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.line;
+                    color: root.state == BarState.broken ? Theme.danger : root.done || root.alarmed ? Theme.text : Theme.text-muted;
+                    font-size: root.done ? Theme.fs-md : Theme.fs;
+                    font-weight: root.done ? 600 : 400;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    accessible-live-region: root.done ? polite : off;
+                }
+                // With problems, a click opens the panel with their fixes.
+                if root.alarmed && root.mode == 0: Pressable {
+                    x: -Theme.s1;
+                    width: min(parent.width, message.preferred-width) + 2 * Theme.s1;
+                    label: @tr("Problems");
+                    border-radius: Theme.r-sm;
+                    clicked => { Problems.open = true; Problems.opened(); }
+                }
+            }
+        }
+        if root.done: VerticalLayout {
+            alignment: center;
+            Button { text: @tr("Undo"); icon: @image-url("icons/undo-2.svg"); clicked => { root.undo-last-run(); } }
+        }
+        if root.done: VerticalLayout {
+            alignment: center;
+            Button { text: Strings.again-button(root.action); clicked => { root.rename-again(); } }
+        }
+        if !root.done: VerticalLayout {
+            alignment: center;
+            Button {
+                text: Strings.rename-button(Files.count-runs, Files.count-left-out, root.action);
+                variant: 1;
+                enabled: root.can-rename;
+                clicked => { root.rename(); }
+            }
+        }
+    }
+}

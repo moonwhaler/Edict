@@ -12,6 +12,8 @@ mod apart;
 mod background;
 mod by_example;
 mod counts;
+mod dialogs;
+mod edits;
 mod globals;
 mod groups;
 mod install;
@@ -19,6 +21,8 @@ mod language;
 mod palette;
 mod previews;
 mod recipes;
+mod refused;
+mod rows;
 mod runs;
 mod saving;
 mod selection;
@@ -42,7 +46,7 @@ use std::time::Duration;
 
 use edict_engine::journal::{EndStatus, RunKind};
 use edict_engine::library::{self, Entry, Preset};
-use edict_engine::recipe::{self, Recipe};
+use edict_engine::recipe::{self, Recipe, RecipeError};
 use edict_engine::scan::resolve_inputs;
 use edict_engine::store::Store;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -56,9 +60,10 @@ use crate::worker::{Caches, Job, Preview, Progress, TraceResult, Worker};
 use crate::{
     AppWindow, Conditions, CurrentRecipe, Details, DiffPart, Example, Fields, Files, FixOffer, GoalCard, Goals, Groups,
     HistoryRow, Inspect, Library, LibraryItem, Names, OptionsForm, Palette, Problems, Selection, Strings, Theme,
-    TokenSearch, Util,
+    ToastAction, TokenSearch, Util,
 };
 use background::{Latest, on_ui};
+use edits::Change;
 use globals::matches_words;
 pub use install::install;
 use recipes::Pending;
@@ -80,6 +85,8 @@ struct State {
     settings: Settings,
     /// The "starters that fit these files" strip was closed.
     goals_dismissed: bool,
+    /// The strip of patterns spotted in the names was closed.
+    hints_dismissed: bool,
     /// The date format typed in the selected step, until a preset is picked.
     typed_format: Option<String>,
     library: Vec<Entry>,
@@ -91,15 +98,27 @@ struct State {
     likes: Vec<crate::cond_edit::Row>,
     prompt: Option<Prompt>,
     pending: Option<Pending>,
+    /// A file dialog of the system is open.
+    dialog_open: bool,
+    /// Files dropped a moment ago: they arrive one by one.
+    dropped: Vec<PathBuf>,
     options_open: bool,
     run: Option<runner::Handle>,
     /// No run may start: the store is being checked for an interrupted run, or
     /// one waits for the user to finish it or roll it back.
     recovery: bool,
-    /// The run made last in this session, until it is undone.
-    last_run: Option<String>,
+    /// The run made last in this session, until all of it is undone.
+    last_run: Option<runs::LastRun>,
+    /// The run being undone.
+    undoing: Option<String>,
+    /// A rename has just been made: the next one waits for an edit or for
+    /// "Rename again".
+    finished: bool,
     /// The list is the saved one: files on it may be gone.
     restored: bool,
+    /// The lock of the window that keeps the session (see
+    /// [`persist::lock_workspace`]); `Ok(None)` when another window does.
+    session_lock: std::io::Result<Option<std::fs::File>>,
     save_failure_shown: bool,
     close_after_run: bool,
     /// The focused file through every step (the step editor's result line).
@@ -111,7 +130,9 @@ struct State {
     /// that is no valid recipe stays here, and blocks renaming, until it is
     /// corrected or the recipe changes another way.
     pending_text: Option<String>,
-    /// A recipe change comes from the text view: don't rewrite its text.
+    /// Settings as typed that the recipe can't take, until they are corrected.
+    refused: refused::Refused,
+    /// The recipe shown comes from the text view: don't rewrite its text.
     from_text: bool,
     /// Undo and redo for edits.
     history: undo::History,
@@ -132,6 +153,19 @@ struct State {
     example: by_example::Panel,
     /// The groups the Problems panel shows: their files and their fixes.
     problem_groups: Vec<(Vec<PathBuf>, Vec<crate::fixes::Fix>)>,
+}
+
+impl State {
+    /// Whether this window's session is the one the next start brings back.
+    fn keeps_session(&self) -> bool {
+        !matches!(self.session_lock, Ok(None))
+    }
+
+    /// Something typed is not part of the recipe, so the preview does not show
+    /// what the user is looking at.
+    fn has_unusable_text(&self) -> bool {
+        self.pending_text.is_some() || !self.refused.is_empty()
+    }
 }
 
 impl Deref for State {
@@ -169,7 +203,9 @@ struct Ctx {
     debounce: Rc<Timer>,
     save_timer: Rc<Timer>,
     toast_timer: Rc<Timer>,
+    rename_timer: Rc<Timer>,
     text_timer: Rc<Timer>,
+    drop_timer: Rc<Timer>,
 }
 
 impl Ctx {
@@ -184,11 +220,26 @@ impl Ctx {
         ui.global::<Files>().set_recent(list(recent));
     }
 
-    fn toast(&self, text: SharedString, undo: bool) {
+    fn toast(&self, text: SharedString) {
+        self.toast_with(text, ToastAction::None);
+    }
+
+    /// A toast with a button.
+    fn toast_with(&self, text: SharedString, action: ToastAction) {
         let Some(ui) = self.ui() else { return };
         ui.set_toast(text);
-        ui.set_toast_undo(undo);
-        ui.set_toast_edit(false);
+        ui.set_toast_action(action);
+        self.time_toast();
+    }
+
+    /// Takes the toast away after a while, unless the pointer or the focus is
+    /// on it. Starts over when it is let go.
+    fn time_toast(&self) {
+        let Some(ui) = self.ui() else { return };
+        if ui.get_toast_held() {
+            self.toast_timer.stop();
+            return;
+        }
         let w = self.ui.clone();
         self.toast_timer.start(TimerMode::SingleShot, Duration::from_secs(8), move || {
             if let Some(ui) = w.upgrade() {
@@ -197,12 +248,14 @@ impl Ctx {
         });
     }
 
-    /// A toast after an edit, offering to take it back.
-    fn toast_edit(&self, text: SharedString) {
-        self.toast(text, false);
-        if let Some(ui) = self.ui() {
-            ui.set_toast_edit(true);
-        }
+    /// Takes a dropped file or folder. Those of one drop are added together.
+    fn drop_path(&self, path: PathBuf) {
+        self.st.borrow_mut().dropped.push(path);
+        let c = self.clone();
+        self.drop_timer.start(TimerMode::SingleShot, Duration::from_millis(30), move || {
+            let paths = std::mem::take(&mut c.st.borrow_mut().dropped);
+            c.add_paths(paths);
+        });
     }
 
     /// Adds files and folders, as they were dropped, picked or pasted.
@@ -220,27 +273,53 @@ impl Ctx {
         }
         self.save_settings();
         self.show_recent();
-        self.checkpoint();
-        self.changed(true);
-        self.show_counts();
-    }
-
-    /// The checks (clashes, other systems' rules) were changed.
-    fn checks_changed(&self) {
-        self.checkpoint();
-        self.save_settings();
-        self.refresh_recipe();
-        self.changed(false);
+        self.edited(Change::Listing);
     }
 }
 
 #[cfg(test)]
+mod after_run_tests;
+#[cfg(test)]
+mod bar_tests;
+#[cfg(test)]
+mod edit_tests;
+#[cfg(test)]
+mod example_names_tests;
+#[cfg(test)]
+mod example_tests;
+#[cfg(test)]
+mod hint_tests;
+#[cfg(test)]
 mod keyboard;
+#[cfg(test)]
+mod list_tests;
+#[cfg(test)]
+mod look_tests;
+#[cfg(test)]
+mod metadata_tests;
+#[cfg(test)]
+mod name_tests;
+#[cfg(test)]
+mod preview_tests;
+#[cfg(test)]
+mod recipe_tests;
+#[cfg(test)]
+mod recovery_tests;
+#[cfg(test)]
+mod rows_tests;
 #[cfg(test)]
 mod run_tests;
 #[cfg(test)]
+mod session_tests;
+#[cfg(test)]
 mod shots;
+#[cfg(test)]
+mod suggestion_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod text_tests;
+#[cfg(test)]
+mod window_tests;
+#[cfg(test)]
+mod wording_tests;

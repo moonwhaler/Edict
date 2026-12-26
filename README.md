@@ -17,13 +17,13 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
-    <img src="docs/screenshots/overview.png" width="900" alt="Edict: a list of holiday photos with their new names beside them, and the three-step recipe that makes them">
+    <img src="docs/screenshots/overview.png" width="900" alt="Edict: holiday photos with their new names beside them, what changes marked in both, and the three-step recipe: clean up, add the date taken, add the city">
   </picture>
 </p>
 
 A batch rename utility for files and folders, with a desktop app and a
 command line: templates, numbering, live preview, saved recipes, and
-undo for every run. Music and photo libraries are first-class: values from
+undo for every run. A recipe can also be made from one example name. Music and photo libraries are first-class: values from
 audio tags, photo data (EXIF, IPTC, XMP, offline place names), video and
 document properties, content hashes, companion groups (RAW + JPG + XMP stay
 together), conditions, lookup tables, and moving or copying into a folder
@@ -34,21 +34,22 @@ the [changelog](CHANGELOG.md).
 
 | Inspect: one file, step by step | Problems, grouped by cause, with fixes |
 |---|---|
-| <img src="docs/screenshots/inspect.png" alt="Inspect mode: one photo traced through each step, with what every step changes"> | <img src="docs/screenshots/problems.png" alt="The Problems panel: two photos would get the same name, with three fixes offered"> |
+| <img src="docs/screenshots/inspect.png" alt="Inspect mode: one photo traced through each step, with what every step changes"> | <img src="docs/screenshots/problems.png" alt="The Problems panel: two photos would get the same name and one has no date taken, each with fixes and how many files they solve"> |
 
 ## Install
 
 | System | Package |
 |---|---|
-| Linux (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 and later) | `edict-VERSION-linux-x86_64.tar.gz`: unpack, run `./install.sh` (installs to `~/.local`; `sudo ./install.sh /usr/local` for all users) |
-| Arch Linux | `packaging/arch/PKGBUILD`: `makepkg -si` in that folder |
+| Linux (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 and later) | `edict-VERSION-linux-x86_64.tar.gz`: unpack, run `./install.sh` (installs to `~/.local`; `sudo ./install.sh /usr/local` for all users). `./install.sh --uninstall [PREFIX]` removes it; recipes, settings and the history stay |
+| Arch Linux | `packaging/arch/PKGBUILD`: `makepkg -si` in that folder (needs cargo-about) |
 | Windows 10 and 11 | `edict-VERSION-windows-x86_64.zip`: unpack anywhere and start `edict-app.exe` (unsigned, so SmartScreen asks once) |
 | macOS 10.15 or newer (Apple Silicon and Intel) | `Edict-VERSION-macos-universal.dmg`: open it and drag Edict to Applications. Without a Developer ID signature macOS blocks the first start: open System Settings → Privacy & Security and click "Open Anyway" (or run `xattr -dr com.apple.quarantine /Applications/Edict.app`). The command-line tool is at `/Applications/Edict.app/Contents/MacOS/edict` |
 
 Packages are on the [releases page](https://github.com/moonwhaler/Edict/releases).
 
 Linux needs fontconfig, freetype, xkbcommon and wayland (or the X11
-libraries), which desktop systems have.
+libraries), which desktop systems have. On Wayland, files can't be dropped into
+the window: use the buttons, or paste their paths.
 
 ## Layout
 
@@ -59,8 +60,8 @@ libraries), which desktop systems have.
 | `crates/cli` | `edict` command-line tool |
 | `crates/app` | `edict-app` desktop app (Slint) |
 | `docs/` | user guide, recipe format and the generated template reference |
-| `packaging/` | Linux build container, install script, Arch PKGBUILD |
-| `tools/` | icon rendering, translation check, `package.sh` and `package-macos.sh` for the release packages |
+| `packaging/` | Linux build container, install script, Arch PKGBUILD, Windows resources, template for the licence notices |
+| `tools/` | `check.sh` (all checks), icon rendering, translation check, `licences.sh` (notices of the linked crates), `package.sh` and `package-macos.sh` for the release packages |
 
 ## Building
 
@@ -74,15 +75,21 @@ cargo run -p edict-cli -- --help
 cargo run -p edict-app
 ```
 
-The release packages come from `tools/package.sh` (see its header for what
-each needs: podman for Linux, appimagetool, rustup's Windows target and
-mingw-w64-gcc for Windows). They land in `dist/` with a `SHA256SUMS` file.
+`tools/check.sh` runs every check: version, formatting, clippy, the tests (also
+moves between two drives), licences and advisories, the translation template,
+shell scripts and the desktop entry. It names the checks it skips because a tool
+is missing.
+
+The release packages come from `tools/package.sh`, which starts with these
+checks (see its header for what each package needs: podman for Linux,
+appimagetool, rustup's Windows target and mingw-w64-gcc for Windows). All need
+cargo-about (`cargo install cargo-about`) for the licence notices. They land in `dist/` with a `SHA256SUMS` file.
 The macOS disk image is built on a Mac with `tools/package-macos.sh`
-(rustup and the Xcode command line tools; its header explains signing and
+(rustup, the Xcode command line tools and cargo-about; its header explains signing and
 notarization).
 
-The README screenshots come from `crates/app/src/app/shots.rs`
-(`EDICT_SHOTS=folder cargo test -p edict-app readme_shots -- --ignored`).
+`EDICT_SHOTS=folder cargo test -p edict-app readme_shots -- --ignored` renders
+the main views as pictures, without a display.
 
 ## Safety model
 
@@ -90,7 +97,8 @@ Nothing is renamed without an explicit apply. Every run is written to a
 journal before anything changes; renames never replace existing files;
 an interrupted run is detected at the next start and can be finished or
 rolled back; every finished run can be undone (`edict undo` or the
-History panel). File contents are never modified: copies are new files
+History panel). Files that are missing or were replaced since are named, not
+guessed at. File contents are never modified: copies are new files
 (written under a temporary name, then renamed into place), a move to another
 drive deletes the original only after the copy is durable, and undo deletes
 a copy only while it is exactly as it was created and its original exists.
@@ -98,7 +106,7 @@ a copy only while it is exactly as it was created and its original exists.
 ## Linux: window and launcher icon
 
 On Wayland the compositor takes a window's icon from a desktop entry, not
-from the window. A package installs one; for a binary you built or
+from the window. The packages with an installer add one; for a binary you built or
 unpacked yourself, run this once (and again if you move the binary):
 
 ```

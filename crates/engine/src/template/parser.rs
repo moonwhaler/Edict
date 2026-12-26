@@ -3,17 +3,18 @@ use std::ops::Range;
 use super::cond::{CmpOp, CondExpr, Operand};
 use super::lexer::{Lexed, Tok, lex, lex_mode};
 use super::{Arg, Expr, FilterCall, Format, Part, Pipeline, Primary, Slice, Template, TemplateError};
+use crate::fault::{Expected, Fault, Syntax};
 
 /// Parses a condition (`ext in ['jpg', 'png'] and not exists(exif.date)`).
 pub fn parse_condition(source: &str) -> Result<CondExpr, TemplateError> {
     let toks = lex_mode(source, 0, true)?;
     if toks.is_empty() {
-        return Err(TemplateError::new("empty condition", 0..source.len()));
+        return Err(TemplateError::new(Syntax::EmptyCondition, 0..source.len()));
     }
     let mut p = Parser { toks, pos: 0, end: source.len() };
     let c = p.cond_or()?;
     if let Some(t) = p.peek() {
-        return Err(TemplateError::new("unexpected text (expected and, or, or the end)", t.span.clone()));
+        return Err(TemplateError::new(Syntax::UnexpectedInCondition, t.span.clone()));
     }
     Ok(c)
 }
@@ -33,7 +34,7 @@ pub fn parse(source: &str) -> Result<Template, TemplateError> {
                 lit.push('}');
                 i += 2;
             }
-            b'}' => return Err(TemplateError::new("unmatched } (write }} for a literal })", i..i + 1)),
+            b'}' => return Err(TemplateError::new(Syntax::Unmatched, i..i + 1)),
             b'{' => {
                 let end = find_close(source, i)?;
                 if !lit.is_empty() {
@@ -73,13 +74,13 @@ fn find_close(source: &str, open: usize) -> Result<usize, TemplateError> {
             }
             None => match ch {
                 '\'' | '"' => quote = Some(ch),
-                '{' => return Err(TemplateError::new("{ inside an expression", i..i + 1)),
+                '{' => return Err(TemplateError::new(Syntax::Nested, i..i + 1)),
                 '}' => return Ok(i),
                 _ => {}
             },
         }
     }
-    Err(TemplateError::new("unclosed { (write {{ for a literal {)", open..source.len()))
+    Err(TemplateError::new(Syntax::Unclosed, open..source.len()))
 }
 
 /// Byte index of the format `:` (outside quotes), if any.
@@ -120,7 +121,7 @@ fn parse_expr(source: &str, open: usize, close: usize) -> Result<Expr, TemplateE
     };
     let toks = lex(expr_src, body_start)?;
     if toks.is_empty() {
-        return Err(TemplateError::new("empty expression", open..close + 1));
+        return Err(TemplateError::new(Syntax::Empty, open..close + 1));
     }
     let mut p = Parser { toks, pos: 0, end: body_start + expr_src.len() };
     let mut alts = vec![p.pipeline()?];
@@ -128,7 +129,7 @@ fn parse_expr(source: &str, open: usize, close: usize) -> Result<Expr, TemplateE
         alts.push(p.pipeline()?);
     }
     if let Some(t) = p.peek() {
-        return Err(TemplateError::new("unexpected text", t.span.clone()));
+        return Err(TemplateError::new(Syntax::Unexpected, t.span.clone()));
     }
     Ok(Expr { alts, format, span: open..close + 1 })
 }
@@ -136,12 +137,12 @@ fn parse_expr(source: &str, open: usize, close: usize) -> Result<Expr, TemplateE
 fn parse_format(spec: &str, span: Range<usize>) -> Result<Format, TemplateError> {
     let s = spec.trim();
     if s.is_empty() {
-        return Err(TemplateError::new("empty format after :", span));
+        return Err(TemplateError::new(Syntax::EmptyFormat, span));
     }
     if s.bytes().all(|b| b.is_ascii_digit()) {
-        let w: usize = s.parse().map_err(|_| TemplateError::new("width too large", span.clone()))?;
+        let w: usize = s.parse().map_err(|_| TemplateError::new(Syntax::WidthTooLarge, span.clone()))?;
         if w > 64 {
-            return Err(TemplateError::new("width too large (max 64)", span));
+            return Err(TemplateError::new(Syntax::WidthTooLarge, span));
         }
         return Ok(Format::Width(w));
     }
@@ -151,10 +152,7 @@ fn parse_format(spec: &str, span: Range<usize>) -> Result<Format, TemplateError>
     if s.contains('%') {
         return Ok(Format::Date(s.to_owned()));
     }
-    Err(TemplateError::new(
-        format!("unknown format \"{s}\" (use digits like 02, auto, or a date format like %Y-%m-%d)"),
-        span,
-    ))
+    Err(TemplateError::new(Syntax::UnknownFormat(s.to_owned()), span))
 }
 
 struct Parser {
@@ -181,53 +179,53 @@ impl Parser {
         self.peek().map_or(self.end..self.end, |l| l.span.clone())
     }
 
-    fn next(&mut self, what: &str) -> Result<Lexed, TemplateError> {
-        let l = self.peek().cloned().ok_or_else(|| TemplateError::new(format!("expected {what}"), self.here()))?;
+    fn next(&mut self, what: Expected) -> Result<Lexed, TemplateError> {
+        let l = self.peek().cloned().ok_or_else(|| TemplateError::new(what, self.here()))?;
         self.pos += 1;
         Ok(l)
     }
 
-    fn ident(&mut self, what: &str) -> Result<(String, Range<usize>), TemplateError> {
+    fn ident(&mut self, what: Expected) -> Result<(String, Range<usize>), TemplateError> {
         let l = self.next(what)?;
         match l.tok {
             Tok::Ident(s) => Ok((s, l.span)),
-            _ => Err(TemplateError::new(format!("expected {what}"), l.span)),
+            _ => Err(TemplateError::new(what, l.span)),
         }
     }
 
     fn pipeline(&mut self) -> Result<Pipeline, TemplateError> {
         let start = self.here().start;
-        let first = self.next("a token, $parameter, text or number")?;
+        let first = self.next(Expected::Value)?;
         let primary = match first.tok {
             Tok::Ident(name) => {
                 let mut path = vec![name];
                 while self.eat(&Tok::Dot) {
-                    path.push(self.ident("a name after .")?.0);
+                    path.push(self.ident(Expected::Name)?.0);
                 }
                 if path[0] == "n" {
                     match path.len() {
                         1 => Primary::Counter(None),
                         2 => Primary::Counter(path.pop()),
-                        _ => return Err(TemplateError::new("counters are written {n} or {n.name}", first.span)),
+                        _ => return Err(TemplateError::new(Syntax::CounterName, first.span)),
                     }
                 } else {
                     Primary::Token(path.join("."))
                 }
             }
-            Tok::Dollar => Primary::Param(self.ident("a parameter name after $")?.0),
+            Tok::Dollar => Primary::Param(self.ident(Expected::Parameter)?.0),
             Tok::Str(s) => Primary::Str(s),
             Tok::Int(i) => Primary::Int(i),
             Tok::Float(f) => Primary::Float(f),
-            _ => return Err(TemplateError::new("expected a token, $parameter, text or number", first.span)),
+            _ => return Err(TemplateError::new(Expected::Value, first.span)),
         };
         let slice = if self.eat(&Tok::LBracket) {
             let start_i = self.opt_int();
             if !self.eat(&Tok::DotDot) {
-                return Err(TemplateError::new("expected .. in slice, e.g. [0..8]", self.here()));
+                return Err(TemplateError::new(Expected::SliceRange, self.here()));
             }
             let end_i = self.opt_int();
             if !self.eat(&Tok::RBracket) {
-                return Err(TemplateError::new("expected ] to close the slice", self.here()));
+                return Err(TemplateError::new(Expected::SliceEnd, self.here()));
             }
             Some(Slice { start: start_i, end: end_i })
         } else {
@@ -235,25 +233,25 @@ impl Parser {
         };
         let mut filters = Vec::new();
         while self.eat(&Tok::Pipe) {
-            let (name, span) = self.ident("a filter name after |")?;
+            let (name, span) = self.ident(Expected::Filter)?;
             let mut args = Vec::new();
             let mut end = span.end;
             if self.eat(&Tok::LParen) {
                 if !self.eat(&Tok::RParen) {
                     loop {
-                        let a = self.next("an argument")?;
+                        let a = self.next(Expected::Argument)?;
                         args.push(match a.tok {
                             Tok::Str(s) => Arg::Str(s),
                             Tok::Int(i) => Arg::Int(i),
                             Tok::Float(f) => Arg::Float(f),
-                            _ => return Err(TemplateError::new("arguments are 'text' or numbers", a.span)),
+                            _ => return Err(TemplateError::new(Syntax::Argument, a.span)),
                         });
                         if self.eat(&Tok::Comma) {
                             continue;
                         }
-                        let close = self.next(")")?;
+                        let close = self.next(Expected::ArgumentsEnd)?;
                         if close.tok != Tok::RParen {
-                            return Err(TemplateError::new("expected , or )", close.span));
+                            return Err(TemplateError::new(Expected::NextArgument, close.span));
                         }
                         end = close.span.end;
                         break;
@@ -309,12 +307,12 @@ impl Parser {
         let Some(op) = op else {
             return Ok(match lhs {
                 Operand::Group(c) => *c,
-                Operand::List(_) => return Err(TemplateError::new("a list needs \"in\" before it", start)),
+                Operand::List(_) => return Err(TemplateError::new(Syntax::ListWithoutIn, start)),
                 other => CondExpr::Truthy(other),
             });
         };
         if matches!(lhs, Operand::Group(_) | Operand::List(_)) {
-            return Err(TemplateError::new("only values can be compared", start));
+            return Err(TemplateError::new(Syntax::NotComparable, start));
         }
         self.pos += 1;
         let rhs_span = self.here();
@@ -322,10 +320,10 @@ impl Parser {
         match (&rhs, op) {
             (Operand::List(_), CmpOp::In) => {}
             (_, CmpOp::In) => {
-                return Err(TemplateError::new("in expects a list, e.g. ext in ['jpg', 'png']", rhs_span));
+                return Err(TemplateError::new(Syntax::InWithoutList, rhs_span));
             }
             (Operand::List(_) | Operand::Group(_), _) => {
-                return Err(TemplateError::new("only values can be compared", rhs_span));
+                return Err(TemplateError::new(Syntax::NotComparable, rhs_span));
             }
             _ => {}
         }
@@ -335,10 +333,10 @@ impl Parser {
             && let [Pipeline { primary: Primary::Str(s), slice: None, filters, .. }] = e.alts.as_slice()
             && filters.is_empty()
         {
-            regex =
-                Some(regex::Regex::new(s).map_err(|err| {
-                    TemplateError::new(format!("invalid regular expression: {err}"), rhs_span.clone())
-                })?);
+            regex = Some(
+                regex::Regex::new(&crate::text::nfc(s))
+                    .map_err(|err| TemplateError::new(Fault::regex(&err), rhs_span.clone()))?,
+            );
         }
         Ok(CondExpr::Cmp { lhs, op, rhs, regex })
     }
@@ -349,7 +347,7 @@ impl Parser {
                 self.pos += 1;
                 let c = self.cond_or()?;
                 if !self.eat(&Tok::RParen) {
-                    return Err(TemplateError::new("expected ) to close (", self.here()));
+                    return Err(TemplateError::new(Expected::GroupEnd, self.here()));
                 }
                 Ok(Operand::Group(Box::new(c)))
             }
@@ -367,7 +365,7 @@ impl Parser {
                     if self.eat(&Tok::RBracket) {
                         return Ok(Operand::List(items));
                     }
-                    return Err(TemplateError::new("expected , or ] in the list", self.here()));
+                    return Err(TemplateError::new(Expected::NextInList, self.here()));
                 }
             }
             Some(Tok::Ident(s))
@@ -375,19 +373,19 @@ impl Parser {
             {
                 let start = self.here().start;
                 self.pos += 2;
-                let (first, _) = self.ident("a token name")?;
+                let (first, _) = self.ident(Expected::Token)?;
                 let mut path = vec![first];
                 while self.eat(&Tok::Dot) {
-                    path.push(self.ident("a name after .")?.0);
+                    path.push(self.ident(Expected::Name)?.0);
                 }
                 let close = self.here();
                 if !self.eat(&Tok::RParen) {
-                    return Err(TemplateError::new("expected ) after the token name", close));
+                    return Err(TemplateError::new(Expected::ExistsEnd, close));
                 }
                 Ok(Operand::Exists(path.join("."), start..close.end))
             }
             Some(Tok::Ident(s)) if matches!(s.as_str(), "and" | "or" | "in") => {
-                Err(TemplateError::new(format!("expected a value before \"{s}\""), self.here()))
+                Err(TemplateError::new(Syntax::ValueBefore(s.clone()), self.here()))
             }
             _ => Ok(Operand::Expr(self.expr_alts()?)),
         }

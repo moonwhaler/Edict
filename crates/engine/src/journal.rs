@@ -83,6 +83,10 @@ enum Line {
     },
     Revert {
         i: usize,
+        /// The file that taking back a move to another drive or a deleted copy
+        /// made: a new one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restored: Option<Identity>,
     },
     Rollback,
     End {
@@ -103,6 +107,8 @@ pub struct Copied {
 pub struct Writer {
     out: BufWriter<File>,
     path: PathBuf,
+    /// Skipped ops are written but may not be on disk.
+    skips_unsynced: bool,
 }
 
 impl Writer {
@@ -110,7 +116,7 @@ impl Writer {
     /// file is left behind.
     pub fn create(path: &Path, header: &Header, ops: &[Op]) -> io::Result<Self> {
         let file = OpenOptions::new().write(true).create_new(true).open(path)?;
-        let mut w = Self { out: BufWriter::new(file), path: path.to_path_buf() };
+        let mut w = Self { out: BufWriter::new(file), path: path.to_path_buf(), skips_unsynced: false };
         if let Err(e) = w.write_ops(header, ops) {
             drop(w);
             let _ = std::fs::remove_file(path);
@@ -138,7 +144,7 @@ impl Writer {
         let mut file = OpenOptions::new().write(true).open(&journal.path)?;
         file.set_len(journal.valid_len)?;
         file.seek(SeekFrom::End(0))?;
-        Ok(Self { out: BufWriter::new(file), path: journal.path.clone() })
+        Ok(Self { out: BufWriter::new(file), path: journal.path.clone(), skips_unsynced: false })
     }
 
     pub fn path(&self) -> &Path {
@@ -152,6 +158,7 @@ impl Writer {
 
     fn sync(&mut self) -> io::Result<()> {
         self.out.flush()?;
+        self.skips_unsynced = false;
         self.out.get_ref().sync_data()
     }
 
@@ -170,13 +177,20 @@ impl Writer {
         self.sync()
     }
 
+    /// Not on disk before the next sync: a series of skipped ops needs only
+    /// one ([`Writer::sync_skips`]).
     pub fn skip(&mut self, i: usize, error: &str) -> io::Result<()> {
         self.line(&Line::Skip { i, error: error.to_owned() })?;
-        self.sync()
+        self.skips_unsynced = true;
+        self.out.flush()
     }
 
-    pub fn revert(&mut self, i: usize) -> io::Result<()> {
-        self.line(&Line::Revert { i })?;
+    pub fn sync_skips(&mut self) -> io::Result<()> {
+        if self.skips_unsynced { self.sync() } else { Ok(()) }
+    }
+
+    pub fn revert(&mut self, i: usize, restored: Option<Identity>) -> io::Result<()> {
+        self.line(&Line::Revert { i, restored })?;
         self.out.flush()
     }
 
@@ -210,6 +224,9 @@ pub struct Journal {
     pub done_upto: usize,
     pub skipped: BTreeSet<usize>,
     pub reverted: BTreeSet<usize>,
+    /// Reverted moves to another drive and deletions of copies, with the file
+    /// each brought back.
+    pub restored: BTreeMap<usize, Identity>,
     pub rolled_back: bool,
     pub end: Option<EndStatus>,
     /// Copies and transfers that began creating their temp file.
@@ -242,6 +259,7 @@ impl Journal {
             done_upto: 0,
             skipped: BTreeSet::new(),
             reverted: BTreeSet::new(),
+            restored: BTreeMap::new(),
             rolled_back: false,
             end: None,
             started: BTreeSet::new(),
@@ -275,8 +293,9 @@ impl Journal {
                 Line::Skip { i, .. } => {
                     j.skipped.insert(i);
                 }
-                Line::Revert { i } => {
+                Line::Revert { i, restored } => {
                     j.reverted.insert(i);
+                    j.restored.extend(restored.map(|file| (i, file)));
                 }
                 Line::Rollback => j.rolled_back = true,
                 Line::End { status } => j.end = Some(status),
@@ -302,9 +321,23 @@ impl Journal {
     }
 }
 
+/// Whether `op` renames, moves, copies or removes a file or folder that was
+/// there before.
+pub(crate) fn changes_a_file(op: &Op) -> bool {
+    !matches!(op, Op::Mkdir { .. } | Op::Rmdir { .. })
+}
+
 /// Files that `ops` rename, move, copy or remove.
 pub fn rename_count(ops: &[Op]) -> usize {
-    ops.iter().filter(|o| !matches!(o, Op::Mkdir { .. } | Op::Rmdir { .. })).count()
+    ops.iter().filter(|o| changes_a_file(o)).count()
+}
+
+/// Whether a journal has ops that make new files or delete copies, found
+/// without parsing it. Quotes inside names are escaped, so no name can look
+/// like a key.
+pub(crate) fn has_copies(path: &Path) -> io::Result<bool> {
+    let text = std::fs::read_to_string(path)?;
+    Ok(text.contains("\"temp\":") || text.contains("\"op\":\"uncopy\""))
 }
 
 /// How a run began and ended, read without its op list.
@@ -346,11 +379,6 @@ impl Info {
     /// Whether the run left changes behind.
     pub fn in_effect(&self) -> bool {
         self.done_upto > 0 && matches!(self.end, Some(EndStatus::Complete | EndStatus::Partial))
-    }
-
-    /// Whether the run got to its last op, skipped ones included.
-    pub fn reached_the_end(&self) -> bool {
-        self.done_upto >= self.header.op_count
     }
 
     /// Files renamed, moved, copied or removed by the run.

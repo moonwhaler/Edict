@@ -1,5 +1,6 @@
 //! Place names for GPS positions, offline: the nearest city with more than
-//! 15,000 people, from a bundled GeoNames list (CC BY 4.0).
+//! 15,000 people, from a bundled GeoNames list (CC BY 4.0). The districts of
+//! a large city are in the list too, under the city's name.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -122,6 +123,29 @@ mod tests {
         assert_eq!((sydney.city, sydney.country), ("Sydney", "Australia"));
         // Close to the date line.
         assert_eq!(nearest(-16.43, 179.40).map(|p| p.country), Some("Fiji"));
+    }
+
+    #[test]
+    fn districts_carry_the_name_of_their_city() {
+        for (sight, lat, lon, city) in [
+            ("Eiffel Tower", 48.8584, 2.2945, "Paris"),
+            ("Sacré-Cœur", 48.8867, 2.3431, "Paris"),
+            ("Old Port", 43.2951, 5.3740, "Marseille"),
+            ("Big Ben", 51.5007, -0.1246, "London"),
+            ("Wembley Stadium", 51.5560, -0.2796, "London"),
+            ("Times Square", 40.7580, -73.9855, "New York City"),
+            ("Hagia Sophia", 41.0086, 28.9802, "Istanbul"),
+            ("Grand Palace", 13.7500, 100.4913, "Bangkok"),
+            ("Shibuya Crossing", 35.6595, 139.7005, "Tokyo"),
+            // Neighbours that are places of their own.
+            ("St Mark's Square", 45.4341, 12.3388, "Venice"),
+            ("Palace of Versailles", 48.8049, 2.1204, "Versailles"),
+            ("Windsor Castle", 51.4839, -0.6044, "Windsor"),
+        ] {
+            assert_eq!(nearest(lat, lon).unwrap().city, city, "{sight}");
+        }
+        let numbered = |c: &&City| c.country == "FR" && c.name.ends_with(|c: char| c.is_ascii_digit());
+        assert_eq!(PLACES.cities.iter().find(numbered).map(|c| c.name), None);
     }
 
     #[test]

@@ -5,6 +5,7 @@ use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
 
+use crate::fault::Refusal;
 use crate::fs::{Fs, RealFs};
 use crate::scan::canonicalize;
 
@@ -19,7 +20,7 @@ pub fn open_regular(path: &Path) -> io::Result<Option<File>> {
 
 /// Reads a text file. Anything but a regular file is an error.
 pub fn read_text(path: &Path) -> io::Result<String> {
-    let file = open_regular(path)?.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"))?;
+    let file = open_regular(path)?.ok_or(Refusal::NotAFile)?;
     io::read_to_string(file)
 }
 

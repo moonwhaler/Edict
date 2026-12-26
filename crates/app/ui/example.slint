@@ -1,13 +1,13 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
-import { Button, TextField, DiffLine, DiffPart } from "components.slint";
+import { Button, TextField, DiffLine, DiffPart, Icon, Pressable } from "components.slint";
 
 // Another file under a proposal: its name now, and the new one with what
 // changed marked.
 export struct ExampleSample { original: string, target: string, parts: [DiffPart] }
-// lines: how each number typed was read; unfit: the last line is a warning.
-export struct ExampleProposal { shape: string, lines: [string], unfit: bool, samples: [ExampleSample] }
+// lines: how each number and date typed was read; warnings: what is wrong with it.
+export struct ExampleProposal { shape: string, lines: [string], warnings: [string], samples: [ExampleSample] }
 // Rename by example: the user types the name they want for one file; Rust
 // answers with recipes that produce it, each shown with what it does to the
 // first few files.
@@ -15,6 +15,8 @@ export global Example {
     in-out property <bool> open;
     // The example file's current name; empty when no file is loaded.
     in property <string> original;
+    // The name wanted for it.
+    in-out property <string> wanted;
     in property <[ExampleProposal]> proposals;
     // Something was typed that differs from the current name.
     in property <bool> tried;
@@ -27,10 +29,35 @@ export global Example {
     callback second-changed();
     callback changed(string);
     callback use(int);
+    public function begin() {
+        root.changed("");
+        root.open = true;
+    }
+}
+
+// The way in: a card that says what an example is good for.
+export component ExampleEntry inherits Pressable {
+    label: @tr("Show Edict one example…");
+    height: content.preferred-height;
+    border-radius: Theme.r-md;
+    border-width: 1px;
+    border-color: root.has-hover ? Theme.accent : Theme.border;
+    background: root.has-hover ? Theme.accent-soft : Theme.surface;
+    clicked => { Example.begin(); }
+    content := HorizontalLayout {
+        padding: Theme.s3;
+        spacing: Theme.s3;
+        VerticalLayout { alignment: center; Icon { source: @image-url("icons/text-cursor-input.svg"); size: 20px; tint: root.has-hover ? Theme.accent : Theme.text-muted; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: root.label; color: Theme.text; font-size: Theme.fs; font-weight: 600; wrap: word-wrap; accessible-role: none; }
+            Text { text: @tr("Type the name you want for one file. Edict works out the steps for all of them."); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; accessible-role: none; }
+        }
+    }
 }
 
 export component ExamplePanel inherits Rectangle {
-    property <string> wanted: Example.original;
     background: #0006;
     TouchArea { clicked => { Example.open = false; } }
     Rectangle {
@@ -70,12 +97,17 @@ export component ExamplePanel inherits Rectangle {
                 Timer {
                     interval: 10ms;
                     running: true;
-                    triggered => { field.focus(); field.select-all(); self.running = false; }
+                    triggered => {
+                        field.focus();
+                        // Typing goes on at the end of a name typed in the list.
+                        if Example.wanted == Example.original { field.select-all(); } else { field.cursor-to-end(); }
+                        self.running = false;
+                    }
                 }
                 field := TextField {
                     height: 36px;
                     mono: true;
-                    text <=> root.wanted;
+                    text <=> Example.wanted;
                     accessible-label: @tr("The name you want");
                     edited(t) => { Example.changed(t); }
                     cancelled => { Example.open = false; return accept; }
@@ -136,9 +168,15 @@ export component ExamplePanel inherits Rectangle {
                                 Text { text: Strings.example-shape(p.shape); font-weight: 600; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
                                 Button { text: @tr("Use this"); variant: i == 0 ? 1 : 0; compact: true; clicked => { Example.use(i); } }
                             }
-                            for l[li] in p.lines: Text {
+                            for l in p.lines: Text {
                                 text: l;
-                                color: p.unfit && li == p.lines.length - 1 ? Theme.danger : Theme.text-muted;
+                                color: Theme.text-muted;
+                                font-size: Theme.fs-sm;
+                                wrap: word-wrap;
+                            }
+                            for w in p.warnings: Text {
+                                text: w;
+                                color: Theme.danger;
                                 font-size: Theme.fs-sm;
                                 wrap: word-wrap;
                             }

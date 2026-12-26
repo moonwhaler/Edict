@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use super::TemplateError;
+use crate::fault::Syntax;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tok {
@@ -74,9 +75,9 @@ pub fn lex_mode(src: &str, offset: usize, cond: bool) -> Result<Vec<Lexed>, Temp
                 (b'<', _) => Some((CmpOp::Lt, 1)),
                 (b'>', _) => Some((CmpOp::Gt, 1)),
                 (b'~', _) => Some((CmpOp::Match, 1)),
-                (b'=', _) => return Err(TemplateError::new("use == to compare", span(start, i + 1))),
+                (b'=', _) => return Err(TemplateError::new(Syntax::SingleEquals, span(start, i + 1))),
                 (b'!', _) => {
-                    return Err(TemplateError::new("use not or != (a single ! is not allowed)", span(start, i + 1)));
+                    return Err(TemplateError::new(Syntax::SingleExclamation, span(start, i + 1)));
                 }
                 _ => None,
             };
@@ -92,7 +93,7 @@ pub fn lex_mode(src: &str, offset: usize, cond: bool) -> Result<Vec<Lexed>, Temp
                 out.push(Lexed { tok: Tok::Coalesce, span: span(start, i) });
                 continue;
             }
-            return Err(TemplateError::new("expected ?? (fallback)", span(start, i + 1)));
+            return Err(TemplateError::new(Syntax::SingleQuestionMark, span(start, i + 1)));
         }
         if c == b'.' {
             if bytes.get(i + 1) == Some(&b'.') {
@@ -110,7 +111,7 @@ pub fn lex_mode(src: &str, offset: usize, cond: bool) -> Result<Vec<Lexed>, Temp
             let mut s = String::new();
             loop {
                 let Some(ch) = src[i..].chars().next() else {
-                    return Err(TemplateError::new("unterminated text", span(start, bytes.len())));
+                    return Err(TemplateError::new(Syntax::OpenText, span(start, bytes.len())));
                 };
                 i += ch.len_utf8();
                 if ch as u32 == u32::from(quote) {
@@ -118,7 +119,7 @@ pub fn lex_mode(src: &str, offset: usize, cond: bool) -> Result<Vec<Lexed>, Temp
                 }
                 if ch == '\\' {
                     let Some(next) = src[i..].chars().next() else {
-                        return Err(TemplateError::new("unterminated text", span(start, bytes.len())));
+                        return Err(TemplateError::new(Syntax::OpenText, span(start, bytes.len())));
                     };
                     i += next.len_utf8();
                     s.push(next);
@@ -143,11 +144,11 @@ pub fn lex_mode(src: &str, offset: usize, cond: bool) -> Result<Vec<Lexed>, Temp
                 while i < bytes.len() && bytes[i].is_ascii_digit() {
                     i += 1;
                 }
-                let v: f64 = src[start..i].parse().map_err(|_| TemplateError::new("invalid number", span(start, i)))?;
+                let v: f64 = src[start..i].parse().map_err(|_| TemplateError::new(Syntax::Number, span(start, i)))?;
                 out.push(Lexed { tok: Tok::Float(v), span: span(start, i) });
             } else {
                 let v: i64 =
-                    src[start..i].parse().map_err(|_| TemplateError::new("number too large", span(start, i)))?;
+                    src[start..i].parse().map_err(|_| TemplateError::new(Syntax::NumberTooLarge, span(start, i)))?;
                 out.push(Lexed { tok: Tok::Int(v), span: span(start, i) });
             }
             continue;
@@ -164,7 +165,7 @@ pub fn lex_mode(src: &str, offset: usize, cond: bool) -> Result<Vec<Lexed>, Temp
             out.push(Lexed { tok: Tok::Ident(src[start..i].to_owned()), span: span(start, i) });
             continue;
         }
-        return Err(TemplateError::new(format!("unexpected character {ch:?}"), span(start, i + ch.len_utf8())));
+        return Err(TemplateError::new(Syntax::UnexpectedChar(ch), span(start, i + ch.len_utf8())));
     }
     Ok(out)
 }

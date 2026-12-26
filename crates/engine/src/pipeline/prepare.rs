@@ -9,11 +9,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rayon::prelude::*;
 
 use crate::companions;
+use crate::fault::Fault;
 use crate::lookup::Tables;
 use crate::metadata::Family;
 use crate::model::Item;
-use crate::recipe::{Phase, Recipe};
-use crate::steps::{Batch, CounterTable, EvalCtx, StepError};
+use crate::recipe::{Issue, Phase, Recipe};
+use crate::steps::{Batch, CounterTable, EvalCtx};
 use crate::template::Condition;
 use crate::tokens::TOKENS;
 
@@ -29,16 +30,8 @@ pub fn used_meta_tokens(recipe: &Recipe) -> Vec<&'static str> {
 /// For each of `tokens`: how many of `items` have a value. Reads only what
 /// the metadata source already holds or can provide.
 pub fn coverage(items: &[Item], batch: &Batch, tokens: &[&str]) -> Vec<usize> {
-    let mut have = vec![0; tokens.len()];
-    for item in items {
-        let t = batch.tokens(item);
-        for (n, name) in tokens.iter().enumerate() {
-            if !t.resolve(name, None, &batch.tz).is_missing() {
-                have[n] += 1;
-            }
-        }
-    }
-    have
+    let has = |item: &&Item, name: &str| !batch.tokens(item).resolve(name, None, &batch.tz).is_missing();
+    tokens.iter().map(|name| items.par_iter().filter(|item| has(item, name)).count()).collect()
 }
 
 /// The batch after grouping and filtering, with metadata prefetched.
@@ -73,7 +66,7 @@ pub fn prepare(
     removed: &HashSet<PathBuf>,
     cancel: &AtomicBool,
     progress: &(dyn Fn(usize, usize) + Sync),
-) -> Result<Option<Prepared>, String> {
+) -> Result<Option<Prepared>, Issue> {
     let mut out = Prepared::default();
     if !removed.is_empty() {
         items.retain(|i| !removed.contains(&i.path));
@@ -94,8 +87,8 @@ pub fn prepare(
     let when = recipe.filter.when.as_deref().filter(|w| !w.trim().is_empty());
     // The recipe check reports a condition that can't be parsed.
     if let Some(cond) = when.and_then(|w| Condition::parse(w).ok()) {
-        if let Some(e) = cond.unreadable_dates(&batch.params).first() {
-            return Err(format!("filter.when: {e}"));
+        if let Some(e) = cond.unreadable_dates(&batch.params).into_iter().next() {
+            return Err(Issue::blocking("filter.when", e.fault));
         }
         let Some(outcome) = filter_when(&mut items, &cond, &recipe.tables(), batch, cancel) else { return Ok(None) };
         out.when = outcome;
@@ -132,7 +125,7 @@ fn filter_when(
 ) -> Option<WhenOutcome> {
     let empty = CounterTable::default();
     // Companions follow their primary's verdict.
-    let verdicts: Vec<Option<Result<bool, StepError>>> = items
+    let verdicts: Vec<Option<Result<bool, Fault>>> = items
         .par_iter_mut()
         .map(|item| {
             if cancel.load(Ordering::Relaxed) {

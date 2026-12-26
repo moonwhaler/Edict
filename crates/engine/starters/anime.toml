@@ -1,10 +1,15 @@
 # Long-running shows count twice: every episode ever made, and the episode
-# within its season. "One Piece (0929) - S21E038" is start 929 with four
-# digits, then start 38 with three.
+# within its season. "One Piece - 1071" is read as number 1071 of season 1;
+# "One Piece (0929) - S21E038" has both numbers.
 schema = 1
 name = "Anime episodes (overall and season number)"
-description = "Show name (0001) - S01E001: one number counts all episodes of the show, a second one the episodes of the season. Each number step has its own start and digits."
+description = "Show name (0001) - S01E001, with the numbers read from the name. Files without a number are counted in name order: the first number step counts all episodes of the show, the second one those of the season. Subtitles come along."
 tags = ["video", "series", "anime"]
+
+# Subtitles, pictures and notes keep the name of their video.
+[companions]
+sidecars = ["srt", "sub", "idx", "ass", "ssa", "vtt", "smi", "nfo", "jpg", "png"]
+primary = ["mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "wmv"]
 
 [filter]
 extensions = ["mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "wmv"]
@@ -12,22 +17,65 @@ extensions = ["mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "wmv"]
 [order]
 by = ["name"]
 
+# The overall number of a name that has both: (0929). Alone it is read as the
+# episode, so the name must have another number: S21E038, 21x38, E38 or 38.
+[[step]]
+type = "extract"
+what = "pattern"
+pattern = '\((?<overall>0\d{2,3}|1[0-8]\d{2})\)'
+remove = true
+when = "stem ~ '(?i)(^|[^a-z0-9])((s[0-9]+[ ._-]*)?ep?[0-9]|[0-9]{1,2}x[0-9])|[ ._-][0-9]{1,3}(v[0-9])?($|[^a-z0-9])'"
+
+[[step]]
+type = "extract"
+what = "episode"
+
+# A name with one number alone: it counts all episodes.
 [[step]]
 type = "set"
-text = "Show name ("
+text = "{part.show} ({part.overall ?? part.episode:04}) - S{part.season ?? '1':02}E{part.episode:03}"
+when = "exists(part.episode) and (exists(part.overall) or not exists(part.season))"
 
-# Overall episode number.
+# A name with season and episode only.
+[[step]]
+type = "set"
+text = "{part.show} - S{part.season:02}E{part.episode:03}"
+when = "exists(part.episode) and exists(part.season) and not exists(part.overall)"
+
+[[step]]
+type = "insert"
+text = "-E{part.last_episode:03}"
+position = "end"
+when = "exists(part.last_episode)"
+
+[[step]]
+type = "insert"
+text = " - {part.title}"
+position = "end"
+when = "exists(part.title)"
+
+# Names without a number are counted. Overall episode number:
+[[step]]
+type = "set"
+text = "{part.show} ("
+when = "not exists(orig.episode)"
+group = "Files without an episode number"
+
 [[step]]
 type = "number"
 start = 1
 digits = 4
 position = "end"
 separator = ""
+when = "not exists(orig.episode)"
+group = "Files without an episode number"
 
 [[step]]
 type = "insert"
-text = ") - S01E"
+text = ") - S{part.season ?? '1':02}E"
 position = "end"
+when = "not exists(orig.episode)"
+group = "Files without an episode number"
 
 # Episode within the season.
 [[step]]
@@ -36,3 +84,6 @@ start = 1
 digits = 3
 position = "end"
 separator = ""
+reset = "folder"
+when = "not exists(orig.episode)"
+group = "Files without an episode number"

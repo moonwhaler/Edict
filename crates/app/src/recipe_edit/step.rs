@@ -6,6 +6,7 @@ use edict_engine::steps::{COMMON_FIELDS, DATE_FORMATS, Field, FieldKind, StepTyp
 
 use super::form::{FieldView, Kind, cond_spans, place_in, spans};
 use super::{Edit, table, with_check_ctx};
+use crate::messages::{Code, Notice};
 
 /// The last entry of a date format's menu. It reveals a text field, which
 /// edits the same setting as the menu.
@@ -60,28 +61,36 @@ fn text_of(value: &toml::Value) -> String {
     }
 }
 
-fn parse_map(s: &str) -> Result<toml::Table, String> {
+fn parse_map(s: &str) -> Result<toml::Table, Notice> {
     let mut t = toml::Table::new();
     for pair in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
-        let (a, b) = pair.split_once('=').ok_or_else(|| format!("\"{pair}\": write from=to"))?;
+        let incomplete = || Notice::new(Code::WritePairs, [pair]);
+        let (a, b) = pair.split_once('=').ok_or_else(incomplete)?;
         let (a, b) = (a.trim().trim_start_matches('.'), b.trim().trim_start_matches('.'));
         if a.is_empty() {
-            return Err(format!("\"{pair}\": write from=to"));
+            return Err(incomplete());
         }
         t.insert(a.to_owned(), toml::Value::String(b.to_owned()));
     }
     Ok(t)
 }
 
-fn parse_list(s: &str) -> Vec<String> {
-    s.split(',').map(|c| c.trim().to_lowercase().replace([' ', '-'], "_")).filter(|c| !c.is_empty()).collect()
+/// The entries of a list, each one of `allowed`.
+fn parse_list(s: &str, allowed: &[&str]) -> Result<Vec<String>, Notice> {
+    let entries = s.split(',').map(|c| c.trim().to_lowercase().replace([' ', '-'], "_")).filter(|c| !c.is_empty());
+    entries
+        .map(|c| match allowed.contains(&&*c) {
+            true => Ok(c),
+            false => Err(Notice::new(Code::NotOneOf, [&c, &allowed.join(", ")])),
+        })
+        .collect()
 }
 
 pub fn fields(recipe: &Recipe, index: usize) -> Vec<FieldView> {
     let Some(step) = recipe.steps.get(index) else { return Vec::new() };
     let (Some(kind), Some(checks)) = (step.step_type(), step.as_step()) else { return Vec::new() };
     let t = table(step);
-    let issues = with_check_ctx(recipe, |ctx| {
+    let issues = with_check_ctx(recipe, &recipe.parts_before(index), |ctx| {
         let mut issues = checks.check(ctx);
         if let Some(when) = step.when().filter(|w| !w.trim().is_empty()) {
             issues.extend(check_condition("when", when, ctx, step.when_place()));
@@ -103,7 +112,7 @@ pub fn fields(recipe: &Recipe, index: usize) -> Vec<FieldView> {
                 Kind::Condition => cond_spans(&value),
                 _ => Vec::new(),
             },
-            error: issues.iter().filter(|i| i.field == field.key).map(|i| &*i.message).collect::<Vec<_>>().join("; "),
+            errors: issues.iter().filter(|i| i.field == field.key).map(|i| (&i.message).into()).collect(),
             hidden: !field.matters(&t),
             value,
             choices,
@@ -129,7 +138,7 @@ fn date_format(view: FieldView) -> [FieldView; 2] {
         hidden: view.hidden || preset,
         ..view.clone()
     };
-    if preset { [view, text] } else { [choose_custom(FieldView { error: String::new(), ..view }), text] }
+    if preset { [view, text] } else { [choose_custom(FieldView { errors: Vec::new(), ..view }), text] }
 }
 
 fn choose_custom(menu: FieldView) -> FieldView {
@@ -145,20 +154,20 @@ pub fn keep_custom_format(fields: &mut [FieldView], typed: &str) {
     fields[i - 1] = choose_custom(fields[i - 1].clone());
 }
 
-/// Applies an edit to step `index`. Returns an error message for values the
-/// step cannot take (the step stays unchanged).
-pub fn apply(recipe: &mut Recipe, index: usize, key: &str, edit: Edit) -> Result<(), String> {
-    let step = recipe.steps.get_mut(index).ok_or("no such step")?;
-    let kind = step.step_type().ok_or("unknown step type")?;
+/// Applies an edit to step `index`. Says why for values the step cannot take
+/// (the step stays unchanged).
+pub fn apply(recipe: &mut Recipe, index: usize, key: &str, edit: Edit) -> Result<(), Notice> {
+    let step = recipe.steps.get_mut(index).ok_or(Code::NotAccepted)?;
+    let kind = step.step_type().ok_or(Code::UnknownStep)?;
     let typed_format = key == CUSTOM_FORMAT;
     let field = edited(kind)
         .find(|f| if typed_format { f.kind == FieldKind::DateFormat } else { f.key == key })
-        .ok_or_else(|| format!("unknown field {key}"))?;
+        .ok_or(Code::NotAccepted)?;
     let (control, choices) = if typed_format { (Kind::Text, Vec::new()) } else { editor(kind, field) };
     let mut t = table(step);
     let value: Option<toml::Value> = match (control, edit) {
         (Kind::Switch, Edit::Switch(b)) => Some(b.into()),
-        (Kind::Choice, Edit::Choice(i)) => match *choices.get(i).ok_or("invalid choice")? {
+        (Kind::Choice, Edit::Choice(i)) => match *choices.get(i).ok_or(Code::NotAccepted)? {
             KEEP => None,
             // Keep a custom format; from a preset start with one to edit.
             CUSTOM => match t.get(field.key) {
@@ -171,26 +180,31 @@ pub fn apply(recipe: &mut Recipe, index: usize, key: &str, edit: Edit) -> Result
             },
         },
         (Kind::Number, Edit::Text(s)) if s.trim().is_empty() => None,
-        (Kind::Number, Edit::Text(s)) => Some(s.trim().parse::<i64>().map_err(|_| "not a whole number")?.into()),
+        (Kind::Number, Edit::Text(s)) => Some(s.trim().parse::<i64>().map_err(|_| Code::WholeNumber)?.into()),
         (Kind::Condition, Edit::Text(s)) => (!s.trim().is_empty()).then(|| s.into()),
         (Kind::Text | Kind::Template, Edit::Text(s)) => match field.kind {
             FieldKind::Map => Some(parse_map(&s)?.into()),
-            FieldKind::List => Some(parse_list(&s).into()),
+            FieldKind::List => Some(parse_list(&s, field.choices)?.into()),
             _ if s.is_empty() && is_optional(kind, field) => None,
             _ => Some(s.into()),
         },
-        _ => return Err("wrong kind of value".into()),
+        _ => return Err(Code::NotAccepted.into()),
     };
+    let number = value.as_ref().and_then(toml::Value::as_integer);
     match value {
         Some(v) => t.insert(field.key.into(), v),
         None => t.remove(field.key),
     };
-    *step = t.try_into().map_err(|e: toml::de::Error| e.message().to_owned())?;
+    *step = t.try_into().map_err(|_: toml::de::Error| match (field.kind, number) {
+        (FieldKind::Number { min, .. }, Some(n)) if n < min => Notice::new(Code::AtLeast, [&min.to_string()]),
+        (FieldKind::Number { max, .. }, Some(n)) if n > max => Notice::new(Code::AtMost, [&max.to_string()]),
+        _ => Code::NotAccepted.into(),
+    })?;
     Ok(())
 }
 
 /// Appends `{token}` to a template field of step `index`.
-pub fn insert_token(recipe: &mut Recipe, index: usize, key: &str, token: &str) -> Result<(), String> {
+pub fn insert_token(recipe: &mut Recipe, index: usize, key: &str, token: &str) -> Result<(), Notice> {
     let current = fields(recipe, index).into_iter().find(|f| f.key == key).map(|f| f.value).unwrap_or_default();
     apply(recipe, index, key, Edit::Text(format!("{current}{{{token}}}")))
 }
@@ -224,7 +238,7 @@ mod tests {
         let r = recipe("[[step]]\ntype = \"template\"\npattern = \"{stem} - {artst}\"\n");
         let f = &fields(&r, 0)[0];
         assert_eq!(f.spans, vec![("{stem}".into(), 1), (" - ".into(), 0), ("{artst}".into(), 1)]);
-        assert!(f.error.contains("artst"), "{}", f.error);
+        assert_eq!(f.errors, [Notice::new(Code::UnknownToken, ["artst", ""])]);
         assert_eq!(spans("a{b"), vec![("a".into(), 0), ("{b".into(), 2)]);
     }
 
@@ -248,9 +262,9 @@ mod tests {
         assert!(apply(&mut r, 0, "first", Edit::Text("-3".into())).is_err(), "usize field rejects negatives");
         let mut r = recipe("[[step]]\ntype = \"replace\"\nfind = \"(\"\nregex = true\n");
         let f = fields(&r, 0);
-        assert!(!f.iter().find(|x| x.key == "find").unwrap().error.is_empty());
+        assert!(!f.iter().find(|x| x.key == "find").unwrap().errors.is_empty());
         apply(&mut r, 0, "regex", Edit::Switch(false)).unwrap();
-        assert!(fields(&r, 0).iter().find(|x| x.key == "find").unwrap().error.is_empty());
+        assert!(fields(&r, 0).iter().find(|x| x.key == "find").unwrap().errors.is_empty());
     }
 
     #[test]
@@ -259,9 +273,9 @@ mod tests {
         apply(&mut r, 0, "when", Edit::Text("ext ==".into())).unwrap();
         let f = fields(&r, 0);
         let when = f.iter().find(|x| x.key == "when").unwrap();
-        assert!(!when.error.is_empty() && when.spans.iter().any(|s| s.1 == 2), "{when:?}");
+        assert!(!when.errors.is_empty() && when.spans.iter().any(|s| s.1 == 2), "{when:?}");
         apply(&mut r, 0, "when", Edit::Text("n > 1".into())).unwrap();
-        assert!(fields(&r, 0).iter().find(|x| x.key == "when").unwrap().error.is_empty());
+        assert!(fields(&r, 0).iter().find(|x| x.key == "when").unwrap().errors.is_empty());
         apply(&mut r, 0, "when", Edit::Text("  ".into())).unwrap();
         assert!(r.steps[0].when().is_none(), "empty removes the condition");
         apply(&mut r, 0, "map", Edit::Text("jpeg=jpg, .tiff = tif".into())).unwrap();
@@ -293,8 +307,8 @@ mod tests {
         assert_eq!(f.iter().find(|f| f.key == "custom_format").unwrap().value, "%Y_%m");
         apply(&mut r, 0, "custom_format", Edit::Text("%Y}".into())).unwrap();
         let f = fields(&r, 0);
-        assert!(!f.iter().find(|f| f.key == "custom_format").unwrap().error.is_empty());
-        assert!(f.iter().find(|f| f.key == "format").unwrap().error.is_empty());
+        assert!(!f.iter().find(|f| f.key == "custom_format").unwrap().errors.is_empty());
+        assert!(f.iter().find(|f| f.key == "format").unwrap().errors.is_empty());
         apply(&mut r, 0, "source", Edit::Choice(1)).unwrap();
         assert!(!keys(&r).contains(&"fallback"), "no fallback for the modified date");
 
@@ -338,6 +352,6 @@ mod tests {
         let mut r = recipe("[[step]]\ntype = \"template\"\npattern = \"{stem} \"\n");
         insert_token(&mut r, 0, "pattern", "modified:%Y-%m-%d").unwrap();
         assert_eq!(fields(&r, 0)[0].value, "{stem} {modified:%Y-%m-%d}");
-        assert!(fields(&r, 0)[0].error.is_empty());
+        assert!(fields(&r, 0)[0].errors.is_empty());
     }
 }

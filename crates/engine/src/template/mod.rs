@@ -21,19 +21,27 @@ mod parser;
 use std::ops::Range;
 
 pub use cond::Condition;
-pub use eval::{CounterValue, EvalError, Lookup};
+pub use eval::{CounterValue, Lookup};
+
+use crate::fault::{Fault, Message};
 
 /// A parse or check error with the byte range in the template it refers to.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{message}")]
+#[error("{fault}")]
 pub struct TemplateError {
-    pub message: String,
+    pub fault: Fault,
     pub span: Range<usize>,
 }
 
 impl TemplateError {
-    pub(crate) fn new(message: impl Into<String>, span: Range<usize>) -> Self {
-        Self { message: message.into(), span }
+    pub(crate) fn new(fault: impl Into<Fault>, span: Range<usize>) -> Self {
+        Self { fault: fault.into(), span }
+    }
+}
+
+impl From<TemplateError> for Message {
+    fn from(e: TemplateError) -> Self {
+        Self { fault: e.fault, at: Some(e.span.start + 1) }
     }
 }
 
@@ -157,13 +165,13 @@ impl Template {
     /// Evaluates to text. Text produced by expressions never contains `/` or
     /// `\\`: those are replaced with `_`, so only literal slashes in the
     /// template separate folders.
-    pub fn render(&self, lookup: &dyn Lookup) -> Result<String, EvalError> {
+    pub fn render(&self, lookup: &dyn Lookup) -> Result<String, Fault> {
         eval::render(self, lookup)
     }
 
     /// Like [`Template::render`], but slashes from values are kept: for
     /// paths built from parameters (`{$dest}/photos`), never for names.
-    pub fn render_path(&self, lookup: &dyn Lookup) -> Result<String, EvalError> {
+    pub fn render_path(&self, lookup: &dyn Lookup) -> Result<String, Fault> {
         eval::render_with(self, lookup, false)
     }
 }

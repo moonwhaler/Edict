@@ -1,0 +1,22 @@
+# "Rome 001.jpg": the name of the folder and a number. Write another name in
+# the first step.
+schema = 1
+name = "New name + number"
+description = "Rome 001.jpg, Rome 002.jpg, … in the order the pictures were taken, or by the date of the file. The name is the folder's until you write your own. RAW, JPG and sidecar files share a number."
+tags = ["numbering", "photos"]
+
+[companions]
+
+[order]
+by = ["best.date", "name"]
+
+[[step]]
+type = "set"
+text = "{parent}"
+
+[[step]]
+type = "number"
+start = 1
+digits = 3
+position = "end"
+separator = " "

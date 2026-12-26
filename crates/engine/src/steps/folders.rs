@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use super::fields::{Field, FieldKind, unset};
 use super::guided::{DateSource, date_expr};
-use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, check_template, choice_value, yes};
-use crate::template::Template;
+use super::{CheckCtx, EvalCtx, Fault, FieldIssue, Label, NameParts, Step, check_template, choice_value, yes};
+use crate::template::{Primary, Template};
 
 /// How files are sorted into folders.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,7 +59,7 @@ pub struct Folders {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     #[serde(skip)]
-    compiled: OnceLock<Result<Vec<Template>, String>>,
+    compiled: OnceLock<Result<Vec<Template>, Fault>>,
 }
 
 impl Default for Folders {
@@ -108,25 +108,33 @@ impl Folders {
         }
     }
 
-    fn templates_compiled(&self) -> Result<&Vec<Template>, StepError> {
+    fn templates_compiled(&self) -> Result<&Vec<Template>, Fault> {
         self.compiled
             .get_or_init(|| {
-                self.segments().iter().map(|s| Template::parse(s).map_err(|e| e.message)).collect::<Result<_, _>>()
+                self.segments().iter().map(|s| Template::parse(s).map_err(|e| e.fault)).collect::<Result<_, _>>()
             })
             .as_ref()
-            .map_err(|e| StepError::Other(e.clone()))
+            .map_err(Fault::clone)
+    }
+}
+
+/// The value a folder is named after.
+fn value_of(folder: &Template) -> String {
+    match folder.references().into_iter().next().map(|r| r.primary) {
+        Some(Primary::Token(name)) => name,
+        _ => folder.source.clone(),
     }
 }
 
 impl Step for Folders {
-    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
         let fallback = self.missing_folder.trim();
         let mut dir = Vec::new();
         for t in self.templates_compiled()? {
             let seg = match ctx.render(t, parts) {
                 Ok(s) if !s.trim().is_empty() => s.trim().to_owned(),
-                Ok(_) | Err(StepError::Missing(_)) if !fallback.is_empty() => fallback.to_owned(),
-                Ok(_) => return Err(StepError::Missing(t.source.clone())),
+                Ok(_) | Err(Fault::Missing(_)) if !fallback.is_empty() => fallback.to_owned(),
+                Ok(_) => return Err(Fault::Missing(value_of(t))),
                 Err(e) => return Err(e),
             };
             dir.push(seg);
@@ -138,10 +146,7 @@ impl Step for Folders {
     fn check(&self, ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
         let mut out: Vec<FieldIssue> = self.segments().iter().flat_map(|s| check_template("by", s, ctx)).collect();
         if self.missing_folder.contains(['/', '\\']) {
-            out.push(FieldIssue {
-                field: "missing_folder".into(),
-                message: "a folder name can't contain / or \\".into(),
-            });
+            out.push(FieldIssue::new("missing_folder", Fault::SlashInFolder));
         }
         out
     }

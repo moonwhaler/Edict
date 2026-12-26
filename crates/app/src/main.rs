@@ -11,8 +11,10 @@ mod example;
 mod fixes;
 mod goals;
 mod likes;
+mod marks;
 mod messages;
 mod opener;
+mod pasted;
 mod persist;
 mod preview;
 mod recipe_edit;
@@ -30,19 +32,36 @@ mod ui {
 }
 pub use ui::*;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+const HELP: &str = "\
+Rename many files at once, with a preview and undo.
+
+Usage: edict-app [FILE OR FOLDER]...
+
+  --install-desktop    Add Edict to the menu of your Linux desktop
+  --uninstall-desktop  Remove it from the menu
+  -h, --help           Show this help
+  -V, --version        Show the version
+
+To rename from the command line, use `edict`.";
+
+/// What the flags print that do their work without a window; `None` for
+/// everything else.
+fn answer(flag: &str) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    let data = || desktop::data_home().ok_or("no home folder to install into");
     // The desktop entry, for a binary no package installed (see desktop.rs).
-    let flag = std::env::args().nth(1).unwrap_or_default();
-    if matches!(flag.as_str(), "--install-desktop" | "--uninstall-desktop") {
-        let data = desktop::data_home().ok_or("no home folder to install into")?;
-        let done = if flag == "--install-desktop" {
-            desktop::install(&data, &desktop::program()?)?
-        } else {
-            desktop::uninstall(&data)?
-        };
-        for path in done {
-            println!("{}", path.display());
-        }
+    let paths = match flag {
+        "-h" | "--help" => return Ok(Some(HELP.to_owned())),
+        "-V" | "--version" => return Ok(Some(format!("edict-app {}", env!("CARGO_PKG_VERSION")))),
+        "--install-desktop" => desktop::install(&data()?, &desktop::program()?)?,
+        "--uninstall-desktop" => desktop::uninstall(&data()?)?,
+        _ => return Ok(None),
+    };
+    Ok(Some(paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n")))
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(text) = answer(&std::env::args().nth(1).unwrap_or_default())? {
+        println!("{text}");
         return Ok(());
     }
     // Pin the winit backend: drop events come through its window hook.
@@ -58,4 +77,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _app = app::install(&ui, args, persist::Dirs::locate())?;
     ui.run()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::answer;
+
+    #[test]
+    fn help_and_version_are_answered_without_a_window() {
+        for flag in ["-h", "--help"] {
+            assert!(answer(flag).unwrap().unwrap().contains("Usage: edict-app"), "{flag}");
+        }
+        assert_eq!(answer("--version").unwrap().unwrap(), format!("edict-app {}", env!("CARGO_PKG_VERSION")));
+        assert!(answer("photo.jpg").unwrap().is_none());
+        assert!(answer("").unwrap().is_none());
+    }
 }

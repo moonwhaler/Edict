@@ -11,6 +11,7 @@ use edict_engine::plan::RowStatus;
 use slint::{Model, ModelNotify, ModelTracker, SharedString};
 
 use crate::PreviewRow;
+use crate::messages::Notice;
 use crate::worker::Preview;
 
 /// Translation key and argument for a problem (see Strings.problem).
@@ -30,10 +31,9 @@ pub fn problem_code(p: &Problem) -> (i32, String) {
         Problem::ParentIsFile => (12, String::new()),
         Problem::OtherDevice => (13, String::new()),
         Problem::SourceMissing => (14, String::new()),
-        Problem::Io { message } => (15, message.clone()),
+        Problem::Io { message } => (15, Notice::from(message).text()),
         Problem::MissingValue { token, .. } => (16, token.clone()),
-        // Known step errors are shown in the user's language.
-        Problem::Step { message, .. } => (17, crate::messages::localize(message)),
+        Problem::Step { message, .. } => (17, Notice::from(message).text()),
         Problem::GroupProblem => (18, String::new()),
         Problem::CopyFolder => (19, String::new()),
         Problem::SameAsSource => (20, String::new()),
@@ -90,6 +90,26 @@ fn file_name(p: &Path) -> String {
     p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
+/// The folder the new path is in, as far as it says something: what of it is
+/// known (the destination of a move or copy, or what it shares with the
+/// file's folder now), and what is new. Both are empty for a file that stays.
+fn new_folders(source: &Path, new: &Path, dest: Option<&Path>) -> (String, String) {
+    let (Some(from), Some(to)) = (source.parent(), new.parent()) else { return Default::default() };
+    let written = |p: &Path| p.join("").display().to_string();
+    let new_part = |rel: &Path| if rel.as_os_str().is_empty() { String::new() } else { written(rel) };
+    if let Some(dest) = dest
+        && let Ok(rel) = to.strip_prefix(dest)
+    {
+        return (written(Path::new(&file_name(dest))), new_part(rel));
+    }
+    if let Ok(rel) = to.strip_prefix(from) {
+        return (String::new(), new_part(rel));
+    }
+    let shared: PathBuf = from.components().zip(to.components()).map_while(|(a, b)| (a == b).then_some(a)).collect();
+    let rel = to.strip_prefix(&shared).map_or_else(|_| written(to), new_part);
+    (if shared.as_os_str().is_empty() { String::new() } else { written(&shared) }, rel)
+}
+
 /// Rows `i` of preview `a` and rows `k` of preview `b` are the same files.
 fn same_files(a: Option<&Preview>, i: &[usize], b: Option<&Preview>, k: &[usize]) -> bool {
     let (Some(a), Some(b)) = (a, b) else { return false };
@@ -101,8 +121,12 @@ impl PreviewModel {
     pub fn set(&self, p: Arc<Preview>) {
         let first = p.plan.rows.first().and_then(|r| r.source.parent().map(Path::to_path_buf));
         self.multi_dir.set(p.plan.rows.iter().any(|r| r.source.parent() != first.as_deref()));
-        let listed: HashSet<&PathBuf> = p.plan.rows.iter().map(|r| &r.source).collect();
-        self.selected.borrow_mut().retain(|f| listed.contains(f));
+        let mut selected = self.selected.borrow_mut();
+        if !selected.is_empty() {
+            let listed: HashSet<&PathBuf> = p.plan.rows.iter().map(|r| &r.source).collect();
+            selected.retain(|f| listed.contains(f));
+        }
+        drop(selected);
         let shown = self.data.replace(Some(p));
         self.show(shown);
     }
@@ -191,6 +215,13 @@ impl PreviewModel {
         Some(p.plan.rows[i].source.clone())
     }
 
+    /// The visible row of a file.
+    pub fn row_of(&self, source: &Path) -> Option<usize> {
+        let data = self.data.borrow();
+        let p = data.as_ref()?;
+        self.visible.borrow().iter().position(|&i| p.plan.rows[i].source == source)
+    }
+
     pub fn visible_sources(&self) -> Vec<PathBuf> {
         (0..self.visible.borrow().len()).filter_map(|i| self.source(i)).collect()
     }
@@ -264,27 +295,19 @@ impl Model for PreviewModel {
             }
             _ => (0, String::new(), 0),
         };
-        let target = r.final_path.as_ref().or(r.target.as_ref()).map_or_else(String::new, |t| {
-            // Moves and copies: relative to the destination, which is named.
-            if let Some(d) = &p.dest
-                && let Ok(rel) = t.strip_prefix(d)
-            {
-                return format!("{}/{}", file_name(d), rel.display());
-            }
-            match (r.source.parent(), t.parent()) {
-                (Some(a), Some(b)) if a == b => file_name(t),
-                (Some(a), _) => {
-                    t.strip_prefix(a).map_or_else(|_| t.display().to_string(), |rel| rel.display().to_string())
-                }
-                _ => t.display().to_string(),
-            }
-        });
+        let new_path = r.final_path.as_ref().or(r.target.as_ref());
+        let (kept_folder, new_folder) =
+            new_path.map(|t| new_folders(&r.source, t, p.dest.as_deref())).unwrap_or_default();
+        let target_name = new_path.map(|t| file_name(t)).unwrap_or_default();
         let folder =
             if self.multi_dir.get() { r.source.parent().map(file_name).unwrap_or_default() } else { String::new() };
         Some(PreviewRow {
             original: SharedString::from(file_name(&r.source)),
             folder: folder.into(),
-            target: target.into(),
+            target: format!("{kept_folder}{new_folder}{target_name}").into(),
+            kept_folder: kept_folder.into(),
+            new_folder: new_folder.into(),
+            target_name: target_name.into(),
             status,
             problem,
             problem_arg: problem_arg.into(),
@@ -292,12 +315,32 @@ impl Model for PreviewModel {
             selected: self.selected.borrow().contains(&r.source),
             adjusted: p.adjusted.binary_search(&i).is_ok(),
             manual: p.manual.get(i).copied().unwrap_or(false),
-            target_name: r.final_path.as_ref().or(r.target.as_ref()).map(|t| file_name(t)).unwrap_or_default().into(),
             role: p.roles.get(i).copied().map_or(0, i32::from),
         })
     }
 
     fn model_tracker(&self) -> &dyn ModelTracker {
         &self.notify
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_new_folder_is_told_apart_from_the_known_one() {
+        let sep = std::path::MAIN_SEPARATOR;
+        let split = |new: &str, dest: Option<&str>| {
+            let (kept, new) = new_folders(Path::new("/p/in/a.txt"), Path::new(new), dest.map(Path::new));
+            (kept.replace(sep, "/"), new.replace(sep, "/"))
+        };
+        let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+        assert_eq!(split("/p/in/b.txt", None), pair("", ""));
+        assert_eq!(split("/p/in/2026/07/b.txt", None), pair("", "2026/07/"));
+        assert_eq!(split("/p/out/b.txt", None), pair("/p/", "out/"));
+        assert_eq!(split("/p/b.txt", None), pair("/p/", ""));
+        assert_eq!(split("/backup/b.txt", Some("/backup")), pair("backup/", ""));
+        assert_eq!(split("/backup/2026/b.txt", Some("/backup")), pair("backup/", "2026/"));
     }
 }

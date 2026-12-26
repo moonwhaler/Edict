@@ -45,7 +45,7 @@ mod tests {
     fn messages(po: &str) -> Vec<(String, Vec<String>)> {
         let mut all: Vec<(String, Vec<String>)> = Vec::new();
         let mut in_plural = false;
-        for line in po.lines() {
+        for line in po.lines().filter(|l| !l.starts_with('#')) {
             let Some((head, text)) = line.split_once('"') else { continue };
             let text = text.strip_suffix('"').unwrap();
             match head.trim_end() {

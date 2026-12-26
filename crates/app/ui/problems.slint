@@ -68,7 +68,7 @@ component GroupCard inherits Rectangle {
             spacing: Theme.s2;
             Button {
                 text: Strings.fix-label(f.id, f.arg);
-                variant: fi == 0 ? 1 : 0;
+                variant: fi == 0 ? 4 : 0;
                 compact: true;
                 clicked => { Problems.fix(root.index, fi); }
             }
@@ -90,7 +90,7 @@ export component ProblemsPanel inherits SidePanel {
     Text {
         text: Problems.groups.length == 0
             ? @tr("No problems: every file can be renamed.")
-            : @tr("Files with a problem are not renamed. Pick a fix; nothing changes on disk, and Ctrl+Z takes a fix back.");
+            : @tr("Files with a problem are not renamed. Pick a fix; nothing changes on disk, and {}+Z takes a fix back.", Strings.ctrl);
         color: Theme.text-muted;
         wrap: word-wrap;
     }
@@ -108,7 +108,7 @@ export component ProblemsPanel inherits SidePanel {
                 color: Theme.text-faint;
             }
             for n in Problems.notes: Text {
-                text: @tr("{} of {} files have a value for “{}”.", n.have, n.total, Strings.token-label(n.token));
+                text: @tr("{} of {} files have a value for “{}”.", n.have, n.total, Strings.value-label(n.token));
                 color: Theme.text-muted;
                 wrap: word-wrap;
             }

@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use super::{FieldIssue, StepError};
+use super::{Fault, FieldIssue};
 use crate::template::Template;
 
 /// Where a guided step puts its text.
@@ -101,17 +101,17 @@ pub(crate) fn default_date_format() -> String {
 /// A date format must be a strftime pattern that renders (tried on a fixed
 /// date) and can't end the template it is placed in.
 pub fn check_date_format(field: &str, fmt: &str) -> Vec<FieldIssue> {
-    let issue = |message: &str| vec![FieldIssue { field: field.to_owned(), message: message.to_owned() }];
+    let issue = |fault| vec![FieldIssue::new(field, fault)];
     let fmt = fmt.trim();
     if fmt.contains('{') || fmt.contains('}') {
-        return issue("a date format can't contain { or }");
+        return issue(Fault::DateFormatBraces);
     }
     if !fmt.contains('%') {
-        return issue("a date format needs at least one %-code, e.g. %Y-%m-%d");
+        return issue(Fault::DateFormatPlain);
     }
     match render_example(fmt) {
         Ok(_) => Vec::new(),
-        Err(e) => issue(&format!("invalid date format: {e}")),
+        Err(e) => issue(Fault::DateFormat(e.to_string())),
     }
 }
 
@@ -127,12 +127,10 @@ fn render_example(fmt: &str) -> Result<String, jiff::Error> {
 
 /// Parses a step's template once.
 pub(crate) fn compiled(
-    cell: &OnceLock<Result<Template, String>>,
+    cell: &OnceLock<Result<Template, Fault>>,
     src: impl FnOnce() -> String,
-) -> Result<&Template, StepError> {
-    cell.get_or_init(|| Template::parse(&src()).map_err(|e| e.message))
-        .as_ref()
-        .map_err(|e| StepError::Other(e.clone()))
+) -> Result<&Template, Fault> {
+    cell.get_or_init(|| Template::parse(&src()).map_err(|e| e.fault)).as_ref().map_err(Fault::clone)
 }
 
 #[cfg(test)]

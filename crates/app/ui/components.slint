@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Strings, Util } from "strings.slint";
+import { Strings } from "strings.slint";
+import { Util } from "util.slint";
 
 export component FocusRing inherits Rectangle {
     in property <bool> show;
@@ -10,10 +11,63 @@ export component FocusRing inherits Rectangle {
     visible: root.show;
 }
 
+// A hint shown next to whatever the pointer rests on. An element sets
+// `text` and its own position when it is hovered and clears the text when
+// it is left (only if the text is still its own); the window draws it.
+export global Tip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+    public function show(text: string, x: length, y: length) {
+        self.x = x;
+        self.y = y;
+        self.text = text;
+    }
+    public function hide(text: string) {
+        if self.text == text { self.text = ""; }
+    }
+}
+
+// A Lucide icon in one colour, centred in the height it gets.
+export component Icon inherits Rectangle {
+    in property <image> source;
+    in property <length> size: 14px;
+    in property <color> tint: Theme.text-muted;
+    width: root.size;
+    min-height: root.size;
+    Image {
+        width: root.size;
+        height: root.size;
+        source: root.source;
+        colorize: root.tint;
+        accessible-role: none;
+    }
+}
+
+// The arrow in front of something that folds out.
+export component FoldIcon inherits Icon {
+    in property <bool> open;
+    source: root.open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+}
+
+// Text only screen readers get, read out when it changes: for the entry the
+// arrow keys are on while the focus stays in a search box.
+export component Spoken inherits Rectangle {
+    in property <string> text;
+    width: 0px;
+    height: 0px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    accessible-live-region: polite;
+}
+
 // Anything that can be clicked: Tab reaches it, Enter and Space press it,
 // and screen readers get its name. A mouse click leaves the focus alone.
 export component Pressable inherits Rectangle {
     in property <string> label;
+    // Shown beside it under the pointer or the Tab focus: for a control whose
+    // name can't be read on it.
+    in property <string> tip;
     in property <bool> enabled: true;
     // Off for the entries of a KeyList, which marks the one its arrow keys are on.
     in property <bool> tab-stop: true;
@@ -33,7 +87,18 @@ export component Pressable inherits Rectangle {
     callback moved <=> ta.moved;
     // Keys it has a use for besides Enter and Space; asked first.
     callback key-pressed(KeyEvent) -> EventResult;
+    property <bool> tabbed;
+    property <bool> hinted: root.tip != "" && (ta.has-hover || root.tabbed);
+    changed hinted => {
+        if root.hinted {
+            Tip.show(root.tip, root.absolute-position.x + root.width / 2, root.absolute-position.y);
+        } else {
+            Tip.hide(root.tip);
+        }
+    }
     function press(by-key: bool) {
+        // What a press opens or takes away can cover or remove this control.
+        Tip.hide(root.tip);
         root.by-key = by-key;
         root.clicked();
     }
@@ -54,6 +119,8 @@ export component Pressable inherits Rectangle {
         enabled: root.enabled;
         focus-on-click: false;
         focus-on-tab-navigation: root.tab-stop;
+        focus-gained(reason) => { root.tabbed = reason == FocusReason.tab-navigation; }
+        focus-lost(reason) => { root.tabbed = false; }
         key-pressed(e) => {
             if root.key-pressed(e) == EventResult.accept { return accept; }
             if e.modifiers.control || e.modifiers.alt || e.modifiers.meta { return reject; }
@@ -127,45 +194,39 @@ export global WindowSize {
     in-out property <length> height: 800px;
 }
 
-// A hint shown next to whatever the pointer rests on. An element sets
-// `text` and its own position when it is hovered and clears the text when
-// it is left (only if the text is still its own); the window draws it.
-export global Tip {
-    in-out property <string> text;
-    in-out property <length> x;
-    in-out property <length> y;
-    public function show(text: string, x: length, y: length) {
-        self.x = x;
-        self.y = y;
-        self.text = text;
-    }
-    public function hide(text: string) {
-        if self.text == text { self.text = ""; }
-    }
-}
-
 export component Button inherits Pressable {
     in property <string> text;
     in property <image> icon;
-    // 0 = secondary, 1 = primary, 2 = ghost, 3 = danger
+    // 0 = secondary, 1 = primary (the one solid accent of a view), 2 = ghost,
+    // 3 = danger, 4 = suggested, 5 = on an inverse surface (a toast)
     in property <int> variant: 0;
     in property <bool> compact: false;
     // Show only the icon (narrow windows); the text stays the accessible label.
     in property <bool> icon-only: false;
+    // A switch that is on ("Pinned", an open panel).
+    in property <bool> pressed: false;
+    property <bool> shows-text: root.text != "" && !(root.icon-only && root.icon.width > 0);
+    property <bool> hot: root.has-hover && root.enabled;
+    property <color> outline: root.variant == 3 ? Theme.danger : root.variant == 4 ? Theme.accent
+        : root.variant == 5 ? Theme.inverse-text.with-alpha(0.45) : root.pressed ? Theme.text : Theme.border;
     label: root.text;
+    tip: root.shows-text ? "" : root.label;
     min-height: compact ? 26px : 32px;
     min-width: content.preferred-width + (compact ? 16px : 24px);
     border-radius: Theme.r-sm;
     opacity: root.enabled ? 1 : 0.5;
-    background: variant == 1
-        ? (root.has-hover && root.enabled ? Theme.accent-hover : Theme.accent)
-        : (root.has-hover && root.enabled ? Theme.surface-2 : (variant == 2 ? transparent : Theme.surface));
-    border-width: variant == 0 ? 1px : 0px;
-    border-color: Theme.border;
+    background: root.variant == 1 ? (root.hot ? Theme.accent-hover : Theme.accent)
+        : root.variant == 5 ? (root.hot ? Theme.inverse-text.with-alpha(0.18) : transparent)
+        : root.variant == 4 ? (root.hot ? Theme.surface-2 : Theme.accent-soft)
+        : root.hot ? Theme.surface-2
+        : root.pressed ? Theme.surface-3
+        : root.variant == 2 ? transparent : Theme.surface;
+    border-width: root.variant == 1 || root.variant == 2 || (root.variant == 5 && !root.shows-text) ? 0px : 1px;
+    border-color: root.outline;
     animate background { duration: Theme.quick; }
     content := HorizontalLayout {
         alignment: center;
-        spacing: 6px;
+        spacing: root.shows-text ? 6px : 0px;
         if root.icon.width > 0: VerticalLayout {
             alignment: center;
             Image {
@@ -173,13 +234,17 @@ export component Button inherits Pressable {
                 width: 16px;
                 height: 16px;
                 colorize: caption.color;
+                accessible-role: none;
             }
         }
         caption := Text {
-            visible: !(root.icon-only && root.icon.width > 0);
+            visible: root.shows-text;
             width: self.visible ? self.preferred-width : 0px;
             text: root.text;
-            color: root.variant == 1 ? Theme.on-accent : root.variant == 3 ? Theme.danger : Theme.text;
+            color: root.variant == 1 ? Theme.on-accent
+                : root.variant == 3 ? Theme.danger
+                : root.variant == 4 ? Theme.accent-text
+                : root.variant == 5 ? Theme.inverse-text : Theme.text;
             font-size: Theme.fs;
             font-weight: root.variant == 1 ? 600 : 500;
             horizontal-alignment: center;
@@ -201,12 +266,13 @@ export component TextField inherits Rectangle {
     // Arrow up (-1) or down (1) was pressed: for lists driven from the field.
     callback nav(int);
     public function select-all() { input.select-all(); }
+    public function cursor-to-end() { input.set-selection-offsets(1000000, 1000000); }
     // Inside a sentence: lower, and sized by its user.
     in property <bool> inline;
     min-height: root.inline ? 26px : 32px;
     border-radius: Theme.r-sm;
     border-width: 1px;
-    border-color: root.invalid ? Theme.danger : input.has-focus ? Theme.accent : Theme.border;
+    border-color: root.invalid ? Theme.danger : input.has-focus ? Theme.accent : Theme.field-border;
     background: Theme.surface;
     clip: true;
     forward-focus: input;
@@ -280,7 +346,7 @@ export component Toggle inherits Pressable {
     border-radius: 10px;
     opacity: root.enabled ? 1 : 0.5;
     // Ink, not the accent: a list of switches shouldn't shout.
-    background: checked ? Theme.text : Theme.dark ? Theme.text-faint : Theme.surface-3;
+    background: checked ? Theme.text : Theme.field-border;
     animate background { duration: Theme.quick; }
     accessible-role: switch;
     accessible-checked: root.checked;
@@ -307,14 +373,15 @@ export component Chip inherits Pressable {
     height: 28px;
     min-width: row.preferred-width + 20px;
     border-radius: 14px;
-    background: root.selected ? Theme.accent-soft : root.has-hover ? Theme.surface-2 : transparent;
+    background: root.selected ? Theme.surface : root.has-hover ? Theme.surface-2 : transparent;
     border-width: 1px;
-    border-color: root.selected ? Theme.accent : Theme.border;
+    border-color: root.selected ? Theme.text : Theme.border;
+    accessible-item-selected: root.selected;
     animate background { duration: Theme.quick; }
     row := HorizontalLayout {
         alignment: center;
         spacing: 6px;
-        Text { text: root.text; color: root.selected ? Theme.accent : Theme.text; font-size: Theme.fs; vertical-alignment: center; }
+        Text { text: root.text; color: Theme.text; font-size: Theme.fs; font-weight: root.selected ? 600 : 400; vertical-alignment: center; }
         if root.count >= 0: Text { text: root.count; color: root.tone; font-size: Theme.fs-sm; font-weight: 600; vertical-alignment: center; }
     }
 }
@@ -329,7 +396,7 @@ export component SmallChip inherits Pressable {
     border-width: 1px;
     border-color: root.has-hover ? Theme.accent : Theme.border;
     min-width: t.preferred-width + 12px;
-    t := Text { text: root.text; font-size: Theme.fs-sm; color: root.has-hover ? Theme.accent : Theme.text; overflow: elide; }
+    t := Text { text: root.text; font-size: Theme.fs-sm; color: root.has-hover ? Theme.accent-text : Theme.text; overflow: elide; }
 }
 
 // An action written as plain text.
@@ -345,9 +412,11 @@ export component LinkText inherits Pressable {
 export component MoreSettings inherits Pressable {
     in property <bool> open;
     label: root.open ? @tr("Fewer settings") : @tr("More settings");
+    accessible-expandable: true;
+    accessible-expanded: root.open;
     HorizontalLayout {
         spacing: 6px;
-        Text { text: root.open ? "▾" : "▸"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+        FoldIcon { open: root.open; }
         Text { text: root.label; color: Theme.text-muted; font-size: Theme.fs; font-weight: 500; vertical-alignment: center; }
         Rectangle { horizontal-stretch: 1; }
     }
@@ -355,11 +424,12 @@ export component MoreSettings inherits Pressable {
 
 // The "…" that opens a menu.
 export component DotsButton inherits Pressable {
+    tip: root.label;
     width: 28px;
     height: 28px;
     border-radius: Theme.r-sm;
     background: root.has-hover ? Theme.surface-3 : transparent;
-    Image { width: 18px; height: 18px; source: @image-url("icons/ellipsis.svg"); colorize: root.has-hover ? Theme.text : Theme.text-muted; }
+    Image { width: 18px; height: 18px; source: @image-url("icons/ellipsis.svg"); colorize: root.has-hover ? Theme.text : Theme.text-muted; accessible-role: none; }
 }
 
 // What a menu popup shows: MenuRows on a card.
@@ -387,17 +457,21 @@ export component MenuFrame inherits Rectangle {
 
 export component MenuRow inherits Pressable {
     in property <string> text;
+    in property <image> icon;
     in property <bool> danger;
+    property <length> indent: root.icon.width > 0 ? 22px : 0px;
+    property <color> ink: !root.enabled ? Theme.text-faint : root.danger ? Theme.danger : Theme.text;
     label: root.text;
     inset: true;
     height: 30px;
     border-radius: 5px;
     background: root.has-hover && root.enabled ? Theme.surface-2 : transparent;
+    if root.icon.width > 0: Icon { x: 10px; source: root.icon; tint: root.ink; }
     Text {
-        x: 10px;
-        width: parent.width - 20px;
+        x: 10px + root.indent;
+        width: parent.width - 20px - root.indent;
         text: root.text;
-        color: !root.enabled ? Theme.text-faint : root.danger ? Theme.danger : Theme.text;
+        color: root.ink;
         font-size: Theme.fs;
         vertical-alignment: center;
         overflow: elide;
@@ -421,7 +495,7 @@ export component Select inherits Pressable {
     height: root.inline ? 26px : 32px;
     border-radius: Theme.r-sm;
     border-width: 1px;
-    border-color: root.inline ? transparent : Theme.border;
+    border-color: root.inline ? transparent : Theme.field-border;
     background: root.inline ? (root.has-hover ? Theme.surface-3 : Theme.surface-2) : root.has-hover ? Theme.surface-2 : Theme.surface;
     opacity: root.enabled ? 1 : 0.5;
     accessible-role: combobox;
@@ -474,7 +548,7 @@ export component Select inherits Pressable {
             overflow: elide;
             horizontal-stretch: 1;
         }
-        Text { text: "▾"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+        Icon { source: @image-url("icons/chevron-down.svg"); size: 12px; }
     }
     popup := PopupWindow {
         x: 0;
@@ -512,6 +586,7 @@ export component Select inherits Pressable {
                     nav(d) => { entries.keyed-search = true; root.step(d); }
                     accepted => { if root.at >= 0 { root.pick(root.at); } }
                 }
+                if root.searchable: Spoken { text: root.label-of(root.at); }
                 if root.searchable && root.match-from(-1, 1) < 0: Text {
                     text: @tr("Nothing matches");
                     font-size: Theme.fs-sm;
@@ -520,7 +595,11 @@ export component Select inherits Pressable {
                 entries := KeyList {
                     // The arrow keys were used in the search box.
                     property <bool> keyed-search;
-                    height: min(root.count * 30px, 330px);
+                    // Only what the search leaves takes room.
+                    height: min(options.preferred-height, 330px);
+                    accessible-role: list;
+                    accessible-label: root.accessible-label;
+                    accessible-delegate-focus: root.at;
                     focus-on-tab-navigation: !root.searchable;
                     key-pressed(e) => {
                         if e.text == Key.DownArrow || e.text == Key.UpArrow {
@@ -535,7 +614,7 @@ export component Select inherits Pressable {
                         reject
                     }
                     sv := ScrollView {
-                        VerticalLayout {
+                        options := VerticalLayout {
                             for _[i] in root.count: Pressable {
                                 property <bool> shown: !root.searchable || root.query == "" || Util.matches(root.label-of(i), root.query);
                                 property <bool> at-cursor: i == root.at;
@@ -543,6 +622,7 @@ export component Select inherits Pressable {
                                     if self.at-cursor { sv.content-y = max(sv.visible-height - self.y - self.height, min(-self.y, sv.content-y)); }
                                 }
                                 accessible-role: list-item;
+                                accessible-item-index: i;
                                 accessible-item-selected: i == root.current;
                                 label: root.label-of(i);
                                 tab-stop: false;
@@ -675,6 +755,9 @@ export component SidePanel inherits Rectangle {
 // `default-ratio`; ←/→ move it when focused.
 export component Splitter inherits Rectangle {
     in property <length> total;
+    // What the right-hand pane really gets of `total`, which a limit of its
+    // own can keep below its share: moving the divider goes on from there.
+    in property <length> pane;
     in property <length> min-left;
     in property <length> min-right;
     in property <float> default-ratio;
@@ -690,6 +773,9 @@ export component Splitter inherits Rectangle {
     function clamped(r: float) -> float {
         return max(root.min-right / max(root.total, 1px), min(r, 1 - root.min-left / max(root.total, 1px)));
     }
+    function move-by(d: length) {
+        root.ratio = root.clamped((root.pane - d) / max(root.total, 1px));
+    }
     Rectangle {
         x: (parent.width - self.width) / 2;
         width: root.active ? 2px : 1px;
@@ -701,7 +787,7 @@ export component Splitter inherits Rectangle {
         // The divider follows the pointer: each move applies the remaining offset.
         moved => {
             if self.pressed {
-                root.ratio = root.clamped(root.ratio - (self.mouse-x - self.pressed-x) / max(root.total, 1px));
+                root.move-by(self.mouse-x - self.pressed-x);
             }
         }
         pointer-event(e) => {
@@ -715,8 +801,8 @@ export component Splitter inherits Rectangle {
     fs := FocusScope {
         focus-on-click: false;
         key-pressed(e) => {
-            if e.text == Key.LeftArrow { root.ratio = root.clamped(root.ratio + 0.02); root.committed(root.ratio); return accept; }
-            if e.text == Key.RightArrow { root.ratio = root.clamped(root.ratio - 0.02); root.committed(root.ratio); return accept; }
+            if e.text == Key.LeftArrow { root.move-by(-0.02 * root.total); root.committed(root.ratio); return accept; }
+            if e.text == Key.RightArrow { root.move-by(0.02 * root.total); root.committed(root.ratio); return accept; }
             reject
         }
     }

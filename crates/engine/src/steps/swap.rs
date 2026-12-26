@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use super::fields::{Field, FieldKind, unset};
 use super::guided::dash;
-use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, yes};
+use super::{CheckCtx, EvalCtx, Fault, FieldIssue, Label, NameParts, Step, yes};
+use crate::text;
 
 /// Which occurrence of the separator to swap around.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,29 +46,25 @@ impl Swap {
         if self.separator.is_empty() {
             return s.to_owned();
         }
-        let split = match self.at {
-            At::First => s.split_once(self.separator.as_str()),
-            At::Last => s.rsplit_once(self.separator.as_str()),
-        };
-        match split {
-            Some((a, b)) => format!("{b}{}{a}", self.separator),
-            None => s.to_owned(),
-        }
+        let separator = &*text::nfc(&self.separator);
+        text::edit_composed(s, |s| {
+            let split = match self.at {
+                At::First => s.split_once(separator),
+                At::Last => s.rsplit_once(separator),
+            };
+            split.map_or_else(|| s.to_owned(), |(a, b)| format!("{b}{separator}{a}"))
+        })
     }
 }
 
 impl Step for Swap {
-    fn apply(&self, _ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+    fn apply(&self, _ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
         parts.stem = self.swap(&parts.stem);
         Ok(())
     }
 
     fn check(&self, _ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
-        if self.separator.is_empty() {
-            vec![FieldIssue { field: "separator".into(), message: "enter the text to swap around".into() }]
-        } else {
-            Vec::new()
-        }
+        if self.separator.is_empty() { vec![FieldIssue::new("separator", Fault::NoSwapText)] } else { Vec::new() }
     }
 
     fn summary(&self, _label: Label<'_>) -> String {

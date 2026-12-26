@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::fields::{Field, FieldKind, unset};
-use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, choice_value, yes};
+use super::{CheckCtx, EvalCtx, Fault, FieldIssue, Label, NameParts, Step, choice_value, yes};
 use crate::names::{self, NameRules};
+use crate::text;
 
 fn portable() -> NameRules {
     NameRules::Portable
@@ -71,12 +72,20 @@ impl Sanitize {
             if trimmed.len() != s.len() {
                 s = trimmed.to_owned();
             }
-            if names::is_reserved(&s) {
-                let dot = s.find('.').unwrap_or(s.len());
-                s.insert_str(dot, &self.replacement);
+            // A replacement that is empty, a space or a dot leaves the name reserved.
+            for mark in [&self.replacement, "_"] {
+                if names::is_reserved(&s) {
+                    s.insert_str(s.find('.').unwrap_or(s.len()), mark);
+                }
             }
         }
-        if s.is_empty() || s == "." || s == ".." { self.replacement.clone() } else { s }
+        if !matches!(&*s, "" | "." | "..") {
+            s
+        } else if self.replacement.trim().is_empty() {
+            underscore()
+        } else {
+            self.replacement.clone()
+        }
     }
 }
 
@@ -95,9 +104,9 @@ fn truncate(s: &str, max: usize) -> &str {
 }
 
 impl Step for Sanitize {
-    fn apply(&self, _ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+    fn apply(&self, _ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
         if self.ascii {
-            let tr = |s: &str| deunicode::deunicode_with_tofu(s, &self.replacement).trim().to_owned();
+            let tr = |s: &str| text::ascii(s, &self.replacement).trim().to_owned();
             for d in &mut parts.dir {
                 *d = tr(d);
             }
@@ -134,14 +143,7 @@ impl Step for Sanitize {
 
     fn check(&self, _ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
         let bad = self.replacement.chars().any(|c| names::invalid_char(c, NameRules::Portable) || c.is_control());
-        if bad {
-            vec![FieldIssue {
-                field: "replacement".into(),
-                message: "contains a character that is not allowed in names".into(),
-            }]
-        } else {
-            Vec::new()
-        }
+        if bad { vec![FieldIssue::new("replacement", Fault::CharNotAllowed)] } else { Vec::new() }
     }
 
     fn summary(&self, label: Label<'_>) -> String {
@@ -163,6 +165,13 @@ mod tests {
         assert_eq!(run(&s, "/r/con.txt").unwrap(), "con_.txt");
         assert_eq!(run(&s, "/r/trailing. ").unwrap(), "trailing");
         assert_eq!(run(&s, "/r/x\u{7}y.txt").unwrap(), "x_y.txt");
+        let bare = Sanitize { replacement: String::new(), ..Sanitize::default() };
+        assert_eq!(run(&bare, "/r/aux.txt").unwrap(), "aux_.txt");
+        assert_eq!(run(&bare, "/r/??").unwrap(), "_");
+        assert_eq!(run(&Sanitize { replacement: " ".into(), ..bare }, "/r/aux.txt").unwrap(), "aux _.txt");
+        let ascii = Sanitize { ascii: true, ..Sanitize::default() };
+        assert_eq!(run(&ascii, "/r/party 🎉.txt").unwrap(), "party _.txt");
+        assert_eq!(run(&ascii, "/r/1½ cups.txt").unwrap(), "1 1_2 cups.txt");
         let long = format!("/r/{}.txt", "é".repeat(200));
         let out = run(&s, &long).unwrap();
         assert!(out.len() <= 255, "{}", out.len());

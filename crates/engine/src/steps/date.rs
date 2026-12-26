@@ -7,7 +7,7 @@ use super::guided::{
     DATE_FORMATS, DateSource, Place, SEPARATORS, check_date_format, compiled, date_expr, default_date_format,
     format_example, place_start, space,
 };
-use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, check_template, choice_value, yes};
+use super::{CheckCtx, EvalCtx, Fault, FieldIssue, Label, NameParts, Step, check_template, choice_value, yes};
 use crate::template::Template;
 
 /// Adds a date to the name: when the photo was taken, or the file's
@@ -34,7 +34,7 @@ pub struct AddDate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     #[serde(skip)]
-    compiled: OnceLock<Result<Template, String>>,
+    compiled: OnceLock<Result<Template, Fault>>,
 }
 
 impl Default for AddDate {
@@ -58,7 +58,7 @@ impl AddDate {
 }
 
 impl Step for AddDate {
-    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
         let t = compiled(&self.compiled, || self.source_template())?;
         let date = ctx.render(t, parts)?;
         parts.stem = self.position.join(&parts.stem, &date, &self.separator);

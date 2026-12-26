@@ -75,8 +75,8 @@ fn a_torn_journal_tail_does_not_block_recovery() {
         std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(tail).unwrap();
 
         let journal = store.incomplete().unwrap().remove(0);
-        let status = recover::analyse(&fs, &journal).unwrap();
-        let mut ex = Executor::resume(&fs, &journal, status).unwrap();
+        let found = recover::analyse(&fs, &journal).unwrap();
+        let mut ex = Executor::resume(&fs, &journal, found).unwrap();
         assert!(matches!(ex.run(&AtomicBool::new(false), &mut |_, _| {}), Stop::Finished));
         let run = ex.finish().unwrap();
         assert!(store.incomplete().unwrap().is_empty(), "tail {tail:?}");
@@ -96,8 +96,8 @@ fn a_torn_end_marker_is_recovered() {
     std::fs::write(&path, text.trim_end()).unwrap();
 
     let journal = store.incomplete().unwrap().remove(0);
-    let status = recover::analyse(&fs, &journal).unwrap();
-    Executor::resume(&fs, &journal, status).unwrap().finish().unwrap();
+    let found = recover::analyse(&fs, &journal).unwrap();
+    Executor::resume(&fs, &journal, found).unwrap().finish().unwrap();
     assert!(store.incomplete().unwrap().is_empty());
     common::undo(&fs, &store, &run.run_id);
 }
@@ -212,7 +212,7 @@ fn run_info_matches_the_whole_journal() {
     let run = common::execute(&fs, &store, &common::plan(&fs, &[common::file("/r/a", "/r/new/a")]));
     let info = store.runs().unwrap().remove(0).unwrap();
     assert_eq!((info.end, info.rename_count()), (Some(EndStatus::Complete), 1));
-    assert!(info.in_effect() && info.reached_the_end());
+    assert!(info.in_effect());
     // Journals written without the count are read in full for it.
     let path = store.journal_path(&run.run_id);
     let text = std::fs::read_to_string(&path).unwrap().replacen(",\"renames\":1", "", 1);
@@ -228,7 +228,7 @@ fn cancelled_work_returns_none() {
     fs.add_file("/r/a", 0);
     let cands = vec![common::file("/r/a", "/r/b")];
     assert!(plan::build_cancellable(&fs, &cands, &cancel).is_none());
-    assert!(plan::build_with_policy_cancellable(&fs, &cands, ConflictPolicy::Suffix, &cancel).is_none());
+    assert!(plan::propose(&fs, cands.clone(), ConflictPolicy::Suffix, &cancel).is_none());
     let r = recipe::parse("schema = 1\nname = \"x\"\n[[step]]\ntype = \"case\"\nmode = \"upper\"\n").unwrap().recipe;
     let items = vec![Item::new("/r/a".into(), "/r".into(), ItemKind::File)];
     assert!(edict_engine::pipeline::evaluate_cancellable(&items, &r, &Batch::default(), &cancel).is_none());

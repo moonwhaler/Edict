@@ -1,0 +1,128 @@
+import { DiffPart } from "components.slint";
+
+// The file list: what it shows, and what can be done with its files.
+
+// A row of the list. status: 0 unchanged, 1 ok, 2 problem, 3 left out.
+// target is where the file goes: the folder it shares with what it is now
+// (kept-folder), folders that are new to it (new-folder) and target-name.
+export struct PreviewRow {
+    original: string,
+    folder: string,
+    target: string,
+    kept-folder: string,
+    new-folder: string,
+    target-name: string,
+    status: int,
+    problem: int,
+    problem-arg: string,
+    problem-count: int,
+    selected: bool,
+    adjusted: bool,
+    // The new name was typed by hand.
+    manual: bool,
+    // 0 alone, 1 primary of a companion group, 2 companion
+    role: int,
+}
+
+// The files in the list, and how what it shows is narrowed and refreshed.
+export global Files {
+    in property <[PreviewRow]> rows;
+    // Files or folders were added (the rows follow with the preview).
+    in property <bool> has-items;
+    // Files can be dropped on the window.
+    in property <bool> drop-supported;
+    in property <bool> recursive;
+    in property <[string]> recent;
+    callback add-files();
+    callback add-folder();
+    callback paste-paths();
+    callback open-recent(int);
+    callback recursive-changed(bool);
+    callback clear();
+    callback toggle-exclude(int);
+
+    // 0 all, 1 changes, 2 problems, 3 unchanged
+    in property <int> filter;
+    in property <int> count-all;
+    in property <int> count-changes;
+    in property <int> count-problems;
+    in property <int> count-unchanged;
+    // What "Rename" does: files it changes, files with a problem it leaves out.
+    in property <int> count-runs;
+    in property <int> count-left-out;
+    callback filter-changed(int);
+
+    // The preview is being worked out; progress: how far reading the files is.
+    in property <bool> busy;
+    in property <string> progress;
+    callback cancel-preview();
+    in property <string> note;
+}
+
+// The names in the list, and typing a new one by hand.
+export global Names {
+    // A row's current and its new name, with what changes marked and cut to
+    // this many characters.
+    pure callback old-parts(PreviewRow, int) -> [DiffPart];
+    pure callback new-parts(PreviewRow, int) -> [DiffPart];
+    callback typed(int, string);
+    callback reset(int);
+    // The visible row whose new name is being typed, or -1.
+    out property <int> editing: -1;
+    // What was typed so far: the row's field is made anew with the rows.
+    in-out property <string> draft;
+    in-out property <bool> has-draft;
+    public function start(row: int) { root.has-draft = false; root.editing = row; }
+    public function stop() { root.start(-1); }
+    // The file being renamed is in another row now.
+    public function move-to(row: int) { root.editing = row; }
+    // F2: type a name for the selected row.
+    callback edit-selected();
+    // A double-click: follow this file through the steps (Inspect).
+    callback inspect(int);
+}
+
+// What can be done with the selected rows. only: leaves out all others; drop:
+// takes them off the list; clear: unselects them.
+export enum SelectionAction { exclude, include, only, drop, inspect, clear }
+// The selected rows as a whole: how many, and whether all of them are left
+// out already.
+export global Selection {
+    in property <int> count;
+    in property <bool> all-out;
+    callback act(SelectionAction);
+    // A click on a row, with Shift and with Ctrl.
+    callback press(int, bool, bool);
+    callback select-all();
+    // Selects the file `by` rows further down (up when negative), or with
+    // true all files on the way too. The row it got to, -1 without files.
+    callback step(int, bool) -> int;
+    // Open a row's file with its application, or (true) show it in its
+    // folder. Row -1: the selected file.
+    callback open(int, bool);
+}
+
+// Goals: built-in starters offered as cards in the empty window, and the
+// few that fit the files once some are loaded.
+export struct GoalCard { id: string, kind: string }
+// A pattern spotted in the loaded names, and how many names show it.
+export struct NameHint { id: string, count: int }
+// A button of a strip: see strip.slint.
+export struct Choice { text: string, icon: image }
+export global Goals {
+    out property <length> tile-width: 268px;
+    out property <length> tile-height: 58px;
+    in property <[GoalCard]> cards;
+    in property <[GoalCard]> fitting;
+    in property <string> fitting-title;
+    // Files are listed and the recipe is empty: the strip helps to start.
+    in property <bool> starting;
+    // The fitting goals and then the hints, as the strip shows them.
+    in property <[Choice]> ideas;
+    callback picked(string);
+    callback dismissed();
+    in property <[NameHint]> hints;
+    // Add the steps that deal with a spotted pattern.
+    callback hint(string);
+    callback hints-dismissed();
+}

@@ -6,6 +6,7 @@ use edict_engine::steps::{CondPlace, check_condition};
 
 use super::form::{FieldView, Kind, cond_spans, place_in};
 use super::{Edit, with_check_ctx};
+use crate::messages::{Code, Notice};
 
 const ORDER_KEYS: &[&str] = &["added", "name", "modified", "created", "size"];
 
@@ -28,7 +29,7 @@ pub fn options(recipe: &Recipe) -> Vec<FieldView> {
         checked,
         choices: choices.to_vec(),
         spans: Vec::new(),
-        error: String::new(),
+        errors: Vec::new(),
     };
     vec![
         view("counter.start", Kind::Number, def.start.to_string(), false, &[]),
@@ -53,10 +54,10 @@ pub fn options(recipe: &Recipe) -> Vec<FieldView> {
             let issues = if w.trim().is_empty() {
                 Vec::new()
             } else {
-                with_check_ctx(recipe, |ctx| check_condition("when", &w, ctx, CondPlace::Filter))
+                with_check_ctx(recipe, &[], |ctx| check_condition("when", &w, ctx, CondPlace::Filter))
             };
-            let error = issues.into_iter().map(|i| i.message).collect::<Vec<_>>().join("; ");
-            FieldView { spans: cond_spans(&w), error, ..view("filter.when", Kind::Condition, w, false, &[]) }
+            let errors = issues.iter().map(|i| (&i.message).into()).collect();
+            FieldView { spans: cond_spans(&w), errors, ..view("filter.when", Kind::Condition, w, false, &[]) }
         },
         view(
             "companions.enabled",
@@ -106,7 +107,7 @@ fn lookup_text(recipe: &Recipe) -> String {
         .unwrap_or_default()
 }
 
-pub fn apply_option(recipe: &mut Recipe, key: &str, edit: Edit) -> Result<(), String> {
+pub fn apply_option(recipe: &mut Recipe, key: &str, edit: Edit) -> Result<(), Notice> {
     use edict_engine::counter::{CounterDef, Pad};
     let counter = |r: &mut Recipe| -> usize {
         match r.counters.iter().position(|c| c.name.is_none()) {
@@ -117,9 +118,9 @@ pub fn apply_option(recipe: &mut Recipe, key: &str, edit: Edit) -> Result<(), St
             }
         }
     };
-    let number = |s: &str| -> Result<Option<i64>, String> {
+    let number = |s: &str| -> Result<Option<i64>, Code> {
         let s = s.trim();
-        if s.is_empty() { Ok(None) } else { s.parse().map(Some).map_err(|_| "not a whole number".to_owned()) }
+        if s.is_empty() { Ok(None) } else { s.parse().map(Some).map_err(|_| Code::WholeNumber) }
     };
     match (key, edit) {
         ("counter.start", Edit::Text(s)) => {
@@ -130,7 +131,7 @@ pub fn apply_option(recipe: &mut Recipe, key: &str, edit: Edit) -> Result<(), St
         ("counter.step", Edit::Text(s)) => {
             let v = number(&s)?.unwrap_or(1);
             if v == 0 {
-                return Err("must not be 0".into());
+                return Err(Code::NotZero.into());
             }
             let i = counter(recipe);
             recipe.counters[i].step = v;
@@ -140,18 +141,18 @@ pub fn apply_option(recipe: &mut Recipe, key: &str, edit: Edit) -> Result<(), St
                 None => Pad::None,
                 Some(0) => Pad::Auto,
                 Some(n) if (1..=64).contains(&n) => Pad::Width(n as usize),
-                Some(_) => return Err("between 0 and 64".into()),
+                Some(_) => return Err(Code::PadRange.into()),
             };
             let i = counter(recipe);
             recipe.counters[i].pad = pad;
         }
         ("counter.reset_on", Edit::Choice(c)) => {
-            let v = ["batch", "folder"].get(c).ok_or("invalid choice")?;
+            let v = ["batch", "folder"].get(c).ok_or(Code::NotAccepted)?;
             let i = counter(recipe);
             recipe.counters[i].reset_on = (*v).to_owned();
         }
         ("order.by", Edit::Choice(c)) => {
-            let k = ORDER_KEYS.get(c).ok_or("invalid choice")?;
+            let k = ORDER_KEYS.get(c).ok_or(Code::NotAccepted)?;
             let desc = recipe.order.by.first().is_some_and(|k| k.starts_with('-'));
             recipe.order.by =
                 if *k == "added" { Vec::new() } else { vec![format!("{}{k}", if desc { "-" } else { "" })] };
@@ -176,7 +177,7 @@ pub fn apply_option(recipe: &mut Recipe, key: &str, edit: Edit) -> Result<(), St
         ("output.mode", Edit::Choice(c)) => {
             use edict_engine::recipe::{Output, OutputMode};
             let mode =
-                [OutputMode::Rename, OutputMode::Move, OutputMode::Copy].get(c).copied().ok_or("invalid choice")?;
+                [OutputMode::Rename, OutputMode::Move, OutputMode::Copy].get(c).copied().ok_or(Code::NotAccepted)?;
             let out = recipe.output.get_or_insert_with(Output::default);
             out.mode = mode;
             if mode == OutputMode::Rename && out.to.is_none() && !out.verify {
@@ -193,7 +194,7 @@ pub fn apply_option(recipe: &mut Recipe, key: &str, edit: Edit) -> Result<(), St
         ("lookup.map", Edit::Text(s)) => {
             let mut entries = std::collections::BTreeMap::new();
             for pair in s.split(';').map(str::trim).filter(|p| !p.is_empty()) {
-                let (a, b) = pair.split_once('=').ok_or_else(|| format!("\"{pair}\": write from = to"))?;
+                let (a, b) = pair.split_once('=').ok_or_else(|| Notice::new(Code::WritePairs, [pair]))?;
                 entries.insert(a.trim().to_owned(), b.trim().to_owned());
             }
             match recipe.lookups.iter_mut().find(|l| l.name == "map") {
@@ -216,18 +217,19 @@ pub fn apply_option(recipe: &mut Recipe, key: &str, edit: Edit) -> Result<(), St
                 }
             } else {
                 // Read now, so a file that can't be used is refused at once.
-                let table = edict_engine::lookup::read_csv(std::path::Path::new(path), false)?;
+                let table =
+                    edict_engine::lookup::read_csv(std::path::Path::new(path), false).map_err(|e| Notice::from(&e))?;
                 if !recipe.lookups.iter().any(|l| l.name == "map") {
                     recipe.lookups.push(edict_engine::lookup::LookupDef { name: "map".into(), ..Default::default() });
                 }
                 if let Some(l) = recipe.lookups.iter_mut().find(|l| l.name == "map") {
                     l.file = Some(path.to_owned());
-                    l.loaded = Some(std::sync::Arc::new(table));
+                    l.loaded = Some(table);
                 }
             }
             recipe.lookups.retain(|l| l.name != "map" || !l.entries.is_empty() || l.file.is_some());
         }
-        _ => return Err(format!("unknown option {key}")),
+        _ => return Err(Code::NotAccepted.into()),
     }
     Ok(())
 }
@@ -254,7 +256,7 @@ mod tests {
         assert_eq!(get("output.to").value, "/backup");
         assert!(get("output.verify").checked && get("companions.enabled").checked);
         assert_eq!(get("lookup.map").value, "a = b; c = d");
-        assert!(get("filter.when").error.contains("counters"), "{:?}", get("filter.when"));
+        assert_eq!(get("filter.when").errors, [Code::NoCounters.into()]);
         let text = edict_engine::recipe::save("", &r).unwrap();
         let back = parse(&text).unwrap().recipe;
         assert_eq!(back.output.unwrap().to.as_deref(), Some("/backup"));

@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
+use crate::fault::Fault;
 use crate::plan::{Plan, RowStatus};
 use crate::problem::Problem;
 
@@ -29,9 +30,9 @@ pub enum Cause {
     /// The file is gone or can't be read.
     Gone,
     /// A step failed for another reason. Values from the file are left out of
-    /// the message (`"…" is not a number`), so files that fail alike share it.
+    /// the fault (`"…" is not a number`), so files that fail alike share it.
     Step {
-        message: String,
+        message: Fault,
         step: Option<usize>,
     },
     /// Another file of the same group has a problem.
@@ -54,19 +55,10 @@ impl Cause {
             Problem::DirMove | Problem::OtherDevice | Problem::CopyFolder => Cause::Folder,
             Problem::NotEnoughSpace { .. } => Cause::NotEnoughSpace,
             Problem::SourceMissing | Problem::Io { .. } => Cause::Gone,
-            Problem::Step { message, step } => Cause::Step { message: without_value(message), step: *step },
+            Problem::Step { message, step } => Cause::Step { message: message.without_value(), step: *step },
             Problem::GroupProblem => Cause::Group,
             Problem::NotUnicode | Problem::EscapesRoot | Problem::ParentIsFile | Problem::SameAsSource => Cause::Other,
         }
-    }
-}
-
-/// `message` with `…` for what is between its first and last quote. File names
-/// may contain quotes themselves.
-fn without_value(message: &str) -> String {
-    match (message.find('"'), message.rfind('"')) {
-        (Some(a), Some(b)) if a < b => format!("{}…{}", &message[..=a], &message[b..]),
-        _ => message.to_owned(),
     }
 }
 
@@ -138,20 +130,21 @@ mod tests {
 
     #[test]
     fn step_errors_are_one_group_whatever_the_value() {
-        let step = |message: &str, step| Problem::Step { message: message.into(), step: Some(step) };
+        let step = |message, step| Problem::Step { message, step: Some(step) };
+        let not_a_number = Box::new(Fault::NotANumber("IMG".into()));
         let plan = Plan {
             rows: vec![
-                row(vec![step("cannot pad \"IMG\": not a number", 0)]),
-                row(vec![step("cannot pad \"a \"b\" c\": not a number", 0)]),
-                row(vec![step("cannot pad \"IMG\": not a number", 1)]),
-                row(vec![step("roman: \"IMG\" is not a number", 0)]),
+                row(vec![step(Fault::CannotPad("IMG".into()), 0)]),
+                row(vec![step(Fault::CannotPad("a \"b\" c".into()), 0)]),
+                row(vec![step(Fault::CannotPad("IMG".into()), 1)]),
+                row(vec![step(Fault::Filter { filter: "roman".into(), fault: not_a_number }, 0)]),
             ],
             ops: Vec::new(),
         };
         let g = groups(&plan);
         assert_eq!(g.len(), 3, "{g:?}");
         assert_eq!(g[0].rows, [0, 1]);
-        assert_eq!(g[0].cause, Cause::Step { message: "cannot pad \"…\": not a number".into(), step: Some(0) });
+        assert_eq!(g[0].cause, Cause::Step { message: Fault::CannotPad("…".into()), step: Some(0) });
     }
 
     #[test]
@@ -169,7 +162,7 @@ mod tests {
         // checks the pairs a remedy relies on.
         assert_eq!(Cause::of(&Problem::DuplicateTarget { first: 0, others: 1 }), Cause::Clash);
         assert_eq!(Cause::of(&Problem::CopyFolder), Cause::Folder);
-        assert_eq!(Cause::of(&Problem::Io { message: "x".into() }), Cause::Gone);
+        assert_eq!(Cause::of(&Problem::io(&std::io::ErrorKind::NotFound.into())), Cause::Gone);
         assert_eq!(Cause::of(&Problem::SameAsSource), Cause::Other);
     }
 }

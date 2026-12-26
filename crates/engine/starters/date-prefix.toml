@@ -1,10 +1,11 @@
 schema = 1
 name = "Date prefix"
-description = "Prefix the modification date: 2024-07-15 holiday.jpg."
+description = "The date a photo or video was taken in front of the name, or the date of the file when there is none: 2024-07-15 holiday.jpg."
 tags = ["dates"]
 
 [[step]]
 type = "date"
-source = "modified"
+source = "taken"
+fallback = true
 format = "%Y-%m-%d"
 position = "start"

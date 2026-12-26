@@ -1,0 +1,8 @@
+// Helpers implemented in Rust (Slint has no substring search).
+export global Util {
+    // Every word of `query` appears in `text` (case-insensitive).
+    pure callback matches(string, string) -> bool;
+    // The next entry of a dropdown whose label matches the query, from the
+    // entry `from` (not included) down (1) or up (-1); -1 for none.
+    pure callback next-match([string], [string], string, string, int, int) -> int;
+}

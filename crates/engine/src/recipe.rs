@@ -13,6 +13,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::counter::CounterDef;
+use crate::fault::{Fault, IoFault, Message};
 use crate::lookup::LookupDef;
 use crate::metadata::Family;
 use crate::model::Item;
@@ -109,25 +110,26 @@ pub struct Filter {
 }
 
 impl Filter {
-    fn globs(patterns: &[String]) -> Result<Option<globset::GlobSet>, String> {
+    fn globs(patterns: &[String]) -> Result<Option<globset::GlobSet>, Fault> {
         if patterns.is_empty() {
             return Ok(None);
         }
         let mut b = globset::GlobSetBuilder::new();
         for p in patterns {
-            let g = globset::GlobBuilder::new(p).case_insensitive(true).literal_separator(true).build();
-            b.add(g.map_err(|e| format!("\"{p}\": {e}"))?);
+            let g =
+                globset::GlobBuilder::new(&crate::text::nfc(p)).case_insensitive(true).literal_separator(true).build();
+            b.add(g.map_err(|e| Fault::Glob { pattern: p.clone(), why: e.to_string() })?);
         }
-        b.build().map(Some).map_err(|e| e.to_string())
+        b.build().map(Some).map_err(|e| Fault::Glob { pattern: patterns.join(", "), why: e.to_string() })
     }
 
     /// Keeps the items that pass the filter. Returns how many were removed.
     /// A companion group stays as a whole when any member that is not a
     /// sidecar passes.
-    pub fn retain(&self, items: &mut Vec<Item>) -> Result<usize, String> {
+    pub fn retain(&self, items: &mut Vec<Item>) -> Result<usize, Issue> {
         use crate::companions::Role;
-        let include = Self::globs(&self.include)?;
-        let exclude = Self::globs(&self.exclude)?;
+        let include = Self::globs(&self.include).map_err(|e| Issue::blocking("filter.include", e))?;
+        let exclude = Self::globs(&self.exclude).map_err(|e| Issue::blocking("filter.exclude", e))?;
         let exts: Vec<String> = self.extensions.iter().map(|e| e.trim_start_matches('.').to_lowercase()).collect();
         let before = items.len();
         let pass: Vec<bool> = items
@@ -141,6 +143,7 @@ impl Filter {
                         return false;
                     }
                 }
+                let name = &*crate::text::nfc(&name_str);
                 if include.as_ref().is_some_and(|g| !g.is_match(name)) {
                     return false;
                 }
@@ -202,12 +205,19 @@ pub struct Order {
     pub by: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
+#[error("{path}: {message}")]
 pub struct Issue {
     /// Location in the file, e.g. `step[2].pattern`.
     pub path: String,
-    pub message: String,
+    pub message: Message,
     pub blocks_run: bool,
+}
+
+impl Issue {
+    pub fn blocking(path: impl Into<String>, message: impl Into<Message>) -> Self {
+        Self { path: path.into(), message: message.into(), blocks_run: true }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -222,8 +232,11 @@ impl Loaded {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum RecipeError {
+    /// The file can't be read or written.
+    #[error("{0}")]
+    File(IoFault),
     #[error("not a valid TOML file: {0}")]
     Toml(#[from] toml::de::Error),
     #[error("recipe format {found} is newer than this version supports ({SCHEMA}); please update")]
@@ -265,10 +278,20 @@ impl Recipe {
         Ok(out)
     }
 
-    /// Checks settings and references; every problem blocks running.
+    /// Names the "extract" steps before step `index` produce.
+    pub fn parts_before(&self, index: usize) -> Vec<String> {
+        let extracts = self.steps.iter().take(index).filter_map(|s| match s {
+            StepConfig::Extract(e) => Some(e.parts()),
+            _ => None,
+        });
+        extracts.flatten().collect()
+    }
+
+    /// Checks settings and references. Every problem blocks running, except
+    /// those of steps that are switched off.
     pub fn check(&self) -> Vec<Issue> {
         let mut out = Vec::new();
-        let mut issue = |path: String, message: String| out.push(Issue { path, message, blocks_run: true });
+        let mut issue = |path: String, message: Message| out.push(Issue::blocking(path, message));
         let is_ident = |s: &str| {
             let mut c = s.chars();
             c.next().is_some_and(|f| f.is_alphabetic() || f == '_') && c.all(|x| x.is_alphanumeric() || x == '_')
@@ -277,12 +300,12 @@ impl Recipe {
         let mut seen = HashSet::new();
         for (i, p) in self.params.iter().enumerate() {
             if !is_ident(&p.id) {
-                issue(format!("param[{i}].id"), "use letters, digits and _ only".into());
+                issue(format!("param[{i}].id"), Fault::NotAnIdentifier.into());
             } else if !seen.insert(p.id.as_str()) {
-                issue(format!("param[{i}].id"), format!("\"{}\" is defined twice", p.id));
+                issue(format!("param[{i}].id"), Fault::DefinedTwice(p.id.clone()).into());
             }
             if p.kind == ParamKind::Number && p.default.as_ref().is_some_and(|d| d.trim().parse::<i64>().is_err()) {
-                issue(format!("param[{i}].default"), "must be a number".into());
+                issue(format!("param[{i}].default"), Fault::DefaultNotANumber.into());
             }
         }
         let params: Vec<String> = self.params.iter().map(|p| p.id.clone()).collect();
@@ -290,9 +313,9 @@ impl Recipe {
         let mut seen = HashSet::new();
         for (i, l) in self.lookups.iter().enumerate() {
             if l.name.trim().is_empty() {
-                issue(format!("lookup[{i}].name"), "a lookup table needs a name".into());
+                issue(format!("lookup[{i}].name"), Fault::UnnamedTable.into());
             } else if !seen.insert(l.name.as_str()) {
-                issue(format!("lookup[{i}].name"), format!("\"{}\" is defined twice", l.name));
+                issue(format!("lookup[{i}].name"), Fault::DefinedTwice(l.name.clone()).into());
             }
         }
         let tables: Vec<String> = self.lookups.iter().map(|l| l.name.clone()).collect();
@@ -300,15 +323,15 @@ impl Recipe {
         let mut seen = HashSet::new();
         for (i, c) in self.counters.iter().enumerate() {
             if c.name.as_deref().is_some_and(|n| !is_ident(n)) {
-                issue(format!("counter[{i}].name"), "use letters, digits and _ only".into());
+                issue(format!("counter[{i}].name"), Fault::NotAnIdentifier.into());
             } else if !seen.insert(c.name.clone()) {
-                let what = c.name.as_deref().map_or("the default counter".to_owned(), |n| format!("\"{n}\""));
-                issue(format!("counter[{i}].name"), format!("{what} is defined twice"));
+                let twice = c.name.clone().map_or(Fault::DefaultCounterTwice, Fault::DefinedTwice);
+                issue(format!("counter[{i}].name"), twice.into());
             }
             if c.step == 0 {
-                issue(format!("counter[{i}].step"), "must not be 0".into());
+                issue(format!("counter[{i}].step"), Fault::Zero.into());
             }
-            let ctx = CheckCtx { params: &params, counters: &[], tables: &tables };
+            let ctx = CheckCtx { params: &params, counters: &[], tables: &tables, parts: &[] };
             for f in check_reset("reset_on", &c.reset_on, &ctx) {
                 issue(format!("counter[{i}].reset_on"), f.message);
             }
@@ -321,46 +344,55 @@ impl Recipe {
         for (i, key) in self.order.by.iter().enumerate() {
             let k = key.strip_prefix('-').unwrap_or(key);
             if tokens::find(k).is_none() {
-                issue(format!("order.by[{i}]"), format!("unknown sort key \"{k}\""));
+                issue(format!("order.by[{i}]"), Fault::UnknownSortKey(k.to_owned()).into());
             }
         }
         for (field, pats) in [("include", &self.filter.include), ("exclude", &self.filter.exclude)] {
             if let Err(e) = Filter::globs(pats) {
-                issue(format!("filter.{field}"), format!("invalid pattern {e}"));
+                issue(format!("filter.{field}"), e.into());
             }
         }
 
-        let ctx = CheckCtx { params: &params, counters: &counters, tables: &tables };
-        for (i, step) in self.steps.iter().enumerate() {
-            if let Some(s) = step.as_step() {
-                for f in s.check(&ctx) {
-                    issue(format!("step[{i}].{}", f.field), f.message);
-                }
-            }
-            if let Some(w) = step.when().filter(|w| !w.trim().is_empty()) {
-                for f in check_condition("when", w, &ctx, step.when_place()) {
-                    issue(format!("step[{i}].when"), f.message);
-                }
-            }
-        }
+        let ctx = CheckCtx { params: &params, counters: &counters, tables: &tables, parts: &[] };
+        out.extend(self.check_steps(&ctx));
         if let Some(w) = self.filter.when.as_deref().filter(|w| !w.trim().is_empty()) {
-            for f in check_condition("when", w, &ctx, CondPlace::Filter) {
-                issue("filter.when".into(), f.message);
-            }
+            let found = check_condition("when", w, &ctx, CondPlace::Filter);
+            out.extend(found.into_iter().map(|f| Issue::blocking("filter.when", f.message)));
         }
         if let Some(to) = self.output.as_ref().and_then(|o| o.to.as_deref()) {
             match Template::parse(to) {
-                Err(e) => issue("output.to".into(), e.message),
+                Err(e) => out.push(Issue::blocking("output.to", e)),
                 Ok(t) => {
                     for r in t.references() {
-                        match &r.primary {
-                            Primary::Param(p) if params.contains(p) => {}
-                            Primary::Param(p) => issue("output.to".into(), format!("unknown parameter \"${p}\"")),
-                            _ => issue("output.to".into(), "only {$parameters} can be used in the destination".into()),
-                        }
+                        let fault = match r.primary {
+                            Primary::Param(p) if params.contains(&p) => continue,
+                            Primary::Param(p) => Fault::UnknownParam(p),
+                            _ => Fault::ValueInDestination,
+                        };
+                        out.push(Issue::blocking("output.to", fault));
                     }
                 }
             }
+        }
+        out
+    }
+
+    /// Checks every step with what the recipe declares and the parts found by
+    /// the steps before it.
+    fn check_steps(&self, declared: &CheckCtx<'_>) -> Vec<Issue> {
+        let mut out = Vec::new();
+        for (i, step) in self.steps.iter().enumerate() {
+            let ctx = CheckCtx { parts: &self.parts_before(i), ..*declared };
+            let mut found = step.as_step().map(|s| s.check(&ctx)).unwrap_or_default();
+            if let Some(w) = step.when().filter(|w| !w.trim().is_empty()) {
+                found.extend(check_condition("when", w, &ctx, step.when_place()));
+            }
+            // A step that is switched off doesn't run, so it can't stand in the way.
+            out.extend(found.into_iter().map(|f| Issue {
+                path: format!("step[{i}].{}", f.field),
+                message: f.message,
+                blocks_run: step.enabled(),
+            }));
         }
         out
     }
@@ -420,8 +452,9 @@ impl Recipe {
         &self,
         params: &HashMap<String, Value>,
         override_: Option<(OutputMode, std::path::PathBuf)>,
-    ) -> Result<OutputTarget, String> {
+    ) -> Result<OutputTarget, Issue> {
         use crate::plan::Action;
+        let refused = |message: Message| Issue::blocking("output.to", message);
         let out = self.output.clone().unwrap_or_default();
         let (mode, dest) = match override_ {
             Some((m, p)) => (m, Some(p)),
@@ -429,9 +462,9 @@ impl Recipe {
                 let dest = match out.to.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
                     None => None,
                     Some(t) => {
-                        let tpl = Template::parse(t).map_err(|e| format!("output.to: {}", e.message))?;
+                        let tpl = Template::parse(t).map_err(|e| refused(e.into()))?;
                         Some(std::path::PathBuf::from(
-                            tpl.render_path(&ParamLookup(params)).map_err(|e| format!("output.to: {e}"))?,
+                            tpl.render_path(&ParamLookup(params)).map_err(|e| refused(e.into()))?,
                         ))
                     }
                 };
@@ -439,7 +472,7 @@ impl Recipe {
             }
         };
         let dest = match dest {
-            Some(d) => Some(std::path::absolute(&d).map_err(|e| format!("output.to: {e}"))?),
+            Some(d) => Some(std::path::absolute(&d).map_err(|e| refused(Fault::Destination((&e).into()).into()))?),
             None => None,
         };
         let action = match (mode, &dest) {
@@ -499,17 +532,13 @@ pub fn parse_with_base(text: &str, base: Option<&std::path::Path>) -> Result<Loa
             _ if path.is_absolute() => path.to_path_buf(),
             Some(b) => b.join(path),
             None => {
-                loaded.issues.push(Issue {
-                    path: format!("lookup[{i}].file"),
-                    message: "save the recipe before using a lookup file (its path is relative to the recipe)".into(),
-                    blocks_run: true,
-                });
+                loaded.issues.push(Issue::blocking(format!("lookup[{i}].file"), Fault::UnsavedRecipe));
                 continue;
             }
         };
         match crate::lookup::read_csv(&full, l.header) {
-            Ok(m) => l.loaded = Some(std::sync::Arc::new(m)),
-            Err(e) => loaded.issues.push(Issue { path: format!("lookup[{i}].file"), message: e, blocks_run: true }),
+            Ok(entries) => l.loaded = Some(entries),
+            Err(e) => loaded.issues.push(Issue::blocking(format!("lookup[{i}].file"), e)),
         }
     }
     Ok(loaded)
@@ -529,22 +558,13 @@ fn parse_inner(text: &str) -> Result<Loaded, RecipeError> {
     };
     let mut issues = Vec::new();
     if recipe.schema > SCHEMA {
-        issues.push(Issue {
-            path: "schema".into(),
-            message: format!("written for format {}, this version supports {SCHEMA}", recipe.schema),
-            blocks_run: true,
-        });
+        issues.push(Issue::blocking("schema", Fault::NewerFormat(recipe.schema)));
     }
     // Keys that do not survive a typed round trip are unknown to this version.
     let back = toml::Value::try_from(&recipe).map_err(|e| RecipeError::Invalid(e.to_string()))?;
     for (i, step) in recipe.steps.iter().enumerate() {
-        if let StepConfig::Unknown(step) = step {
-            let name = step.get("type").and_then(toml::Value::as_str).unwrap_or_default();
-            issues.push(Issue {
-                path: format!("step[{i}].type"),
-                message: format!("unknown step type \"{name}\""),
-                blocks_run: true,
-            });
+        if let Some(name) = step.unknown_type() {
+            issues.push(Issue::blocking(format!("step[{i}].type"), Fault::UnknownStep(name.to_owned())));
         }
     }
     diff(&toml::Value::Table(raw), &back, "", &mut issues);
@@ -559,7 +579,7 @@ fn diff(raw: &toml::Value, back: &toml::Value, path: &str, issues: &mut Vec<Issu
                 let p = if path.is_empty() { k.clone() } else { format!("{path}.{k}") };
                 match b.get(k) {
                     Some(bv) => diff(v, bv, &p, issues),
-                    None => issues.push(Issue { path: p, message: "unknown setting".into(), blocks_run: true }),
+                    None => issues.push(Issue::blocking(p, Fault::UnknownSetting)),
                 }
             }
         }
@@ -634,7 +654,7 @@ remove = false
     fn what_decides_the_numbers_is_checked() {
         let issues = |text: &str| -> Vec<String> {
             let l = parse(&format!("schema = 1\nname = \"x\"\n{text}")).unwrap();
-            l.issues.into_iter().map(|i| format!("{}: {}", i.path, i.message)).collect()
+            l.issues.into_iter().map(|i| i.to_string()).collect()
         };
         let number = |setting: &str| issues(&format!("[[step]]\ntype = \"number\"\n{setting}\n"));
         assert_eq!(
@@ -650,7 +670,56 @@ remove = false
         assert_eq!(number("reset = \"{n}\""), [format!("step[0].reset: {counters} 2)")]);
         assert_eq!(number("when = \"exists(part.x)\""), [format!("step[0].when: {parts} 1)")]);
         assert_eq!(issues("[[counter]]\nreset_on = \"{part.x}\"\n"), [format!("counter[0].reset_on: {parts} 2)")]);
-        assert!(issues("[[step]]\ntype = \"clear\"\nwhen = \"n > 1 and exists(part.x)\"\n").is_empty());
+        let found = "[[step]]\ntype = \"extract\"\nwhat = \"pattern\"\npattern = \"(?<x>.)\"\n";
+        assert!(
+            issues(&format!("{found}[[step]]\ntype = \"clear\"\nwhen = \"n > 1 and exists(part.x)\"\n")).is_empty()
+        );
+        for same in ["Folder", "parent", "{$p}"] {
+            let text = format!("[[param]]\nid = \"p\"\n[[step]]\ntype = \"number\"\nreset = \"{same}\"\n");
+            let found = issues(&text);
+            assert_eq!(found.len(), 1, "{same}");
+            assert!(found[0].contains("is the same for every file"), "{found:?}");
+        }
+    }
+
+    #[test]
+    fn parts_must_come_from_an_earlier_step() {
+        let messages = |text: &str| -> Vec<String> {
+            let l = parse(&format!("schema = 1\nname = \"x\"\n{text}")).unwrap();
+            l.issues.into_iter().map(|i| i.to_string()).collect()
+        };
+        let extract = "[[step]]\ntype = \"extract\"\n";
+        let set = |text: &str| format!("[[step]]\ntype = \"set\"\ntext = \"{text}\"\n");
+        assert_eq!(messages(&format!("{extract}{}", set("{part.season} {part.title ?? stem}"))), [""; 0]);
+        assert_eq!(
+            messages(&format!("{extract}{}", set("{part.sesaon}"))),
+            ["step[1].text: unknown token \"part.sesaon\" (at position 2); did you mean \"part.season\"?"]
+        );
+        let unknown = |step: usize| format!("step[{step}].text: unknown token \"part.season\" (at position 2)");
+        assert_eq!(messages(&format!("{}{extract}", set("{part.season}"))), [unknown(0)]);
+        // Switching the step off is no error: a fallback may be written for it.
+        assert_eq!(messages(&format!("{extract}enabled = false\n{}", set("{part.season ?? 1}"))), [""; 0]);
+    }
+
+    #[test]
+    fn a_disabled_step_with_an_error_does_not_block() {
+        let text =
+            "schema = 1\nname = \"x\"\n[[step]]\ntype = \"replace\"\nfind = \"(\"\nregex = true\nwhen = \"nope\"\n";
+        assert!(!parse(text).unwrap().runnable());
+        let off = parse(&format!("{text}enabled = false\n")).unwrap();
+        assert_eq!(off.issues.len(), 2, "still reported: {:?}", off.issues);
+        assert!(off.runnable());
+        // What this version doesn't know blocks also when it is switched off.
+        let unknown = "schema = 1\nname = \"x\"\n[[step]]\ntype = \"teleport\"\nenabled = false\n";
+        assert!(!parse(unknown).unwrap().runnable());
+    }
+
+    #[test]
+    fn name_filters_match_accents_however_they_are_spelled() {
+        let filter = Filter { include: vec!["Café*".into()], ..Filter::default() };
+        let item = |n: &str| Item::new(format!("/r/{n}").into(), "/r".into(), crate::ItemKind::File);
+        let mut items = vec![item("Cafe\u{301} 1.jpg"), item("Café 2.jpg"), item("Cafe 3.jpg")];
+        assert_eq!(filter.retain(&mut items), Ok(1));
     }
 
     #[test]
@@ -658,7 +727,7 @@ remove = false
         for when in ["modified >= '2024-7-1'", "modified >= '01.07.2024'"] {
             let l = parse(&format!("schema = 1\nname = \"x\"\n[filter]\nwhen = \"{when}\"\n")).unwrap();
             assert!(!l.runnable(), "{when}");
-            assert!(l.issues[0].message.starts_with("unreadable date \""), "{:?}", l.issues);
+            assert!(l.issues[0].message.to_string().starts_with("unreadable date \""), "{:?}", l.issues);
         }
     }
 
@@ -676,7 +745,7 @@ remove = false
         .unwrap();
         let paths: Vec<_> = l.issues.iter().map(|i| i.path.as_str()).collect();
         assert_eq!(paths, vec!["step[0].when", "step[1].when", "filter.when"], "{:?}", l.issues);
-        assert!(l.issues[2].message.contains("counters"));
+        assert!(l.issues[2].message.to_string().contains("counters"));
     }
 
     #[test]
@@ -722,10 +791,12 @@ when = "audio.year > 2000"
         let text = "schema = 1\nname = \"x\"\n[[lookup]]\nname = \"a\"\nfile = \"a.csv\"\n[[step]]\ntype = \"template\"\npattern = \"{stem|lookup('a') ?? stem}{stem|lookup('b')}\"\n";
         let l = parse_with_base(text, Some(dir.path())).unwrap();
         assert_eq!(l.issues.len(), 1, "{:?}", l.issues);
-        assert!(l.issues[0].message.contains("unknown lookup table \"b\""));
+        assert!(l.issues[0].message.to_string().contains("unknown lookup table \"b\""));
         assert_eq!(l.recipe.tables()["a"].get("beatles"), Some("The Beatles"));
         let l = parse(text).unwrap();
-        assert!(l.issues.iter().any(|i| i.path == "lookup[0].file" && i.message.contains("save the recipe")));
+        assert!(
+            l.issues.iter().any(|i| i.path == "lookup[0].file" && i.message.to_string().contains("save the recipe"))
+        );
         // Saving keeps the file reference and never inlines the CSV.
         let saved = save(text, &l.recipe).unwrap();
         assert!(saved.contains("file = \"a.csv\"") && !saved.contains("The Beatles"), "{saved}");
@@ -769,7 +840,7 @@ type = "template"
 pattern = "{$nope} {n.other} {artst}"
 "#;
         let l = parse(text).unwrap();
-        let msgs: Vec<String> = l.issues.iter().map(|i| format!("{}: {}", i.path, i.message)).collect();
+        let msgs: Vec<String> = l.issues.iter().map(|i| i.to_string()).collect();
         assert_eq!(msgs.len(), 3, "{msgs:#?}");
         assert!(msgs.iter().all(|m| m.starts_with("step[1].pattern")));
     }

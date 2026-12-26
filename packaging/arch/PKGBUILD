@@ -11,14 +11,14 @@ optdepends=('xdg-utils: open files in their application'
             'libxcursor: X11 sessions'
             'libxrandr: X11 sessions'
             'libxi: X11 sessions')
-makedepends=('cargo' 'git')
+makedepends=('cargo' 'cargo-about' 'git')
 options=('!lto')
 source=("$pkgname::git+$url.git#tag=v$pkgver")
 sha256sums=('SKIP')
 
 prepare() {
     cd "$pkgname"
-    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+    cargo fetch --locked
 }
 
 build() {

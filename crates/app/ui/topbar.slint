@@ -1,0 +1,111 @@
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+import { Button, DotsButton, MenuFrame, MenuRow, Segmented, Toggle } from "components.slint";
+import { Files } from "files.slint";
+import { Palette } from "palette.slint";
+import { CurrentRecipe } from "recipe.slint";
+
+// Texts that are only measured.
+component Measure inherits Text {
+    visible: false;
+    font-size: Theme.fs;
+    font-weight: 600;
+    accessible-role: none;
+}
+
+// The bar at the top of the window. How long its texts are differs between
+// languages, so it measures them: without room for all, buttons with an icon
+// show only that; without room for those, the rarer ones move into a menu.
+export component TopBar inherits Rectangle {
+    in property <bool> narrow;
+    in-out property <int> mode;
+    callback mode-changed(int);
+    in property <bool> recipe-open;
+    callback recipe-toggled();
+    callback open-history();
+    callback open-settings();
+    // The file list was emptied; what had the focus may be gone.
+    callback cleared();
+    property <string> recipe-text: @tr("Recipe ({})", CurrentRecipe.steps.length) + (CurrentRecipe.dirty ? " •" : "");
+    function open-commands() {
+        Palette.open = true;
+        Palette.selected = 0;
+        Palette.search("");
+    }
+    function clear() {
+        root.cleared();
+        Files.clear();
+    }
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    every := Measure { text: always.text + @tr("Add files…") + @tr("Add folder…") + @tr("Commands  {}+K", Strings.ctrl) + @tr("History") + @tr("Settings"); }
+    always := Measure { text: @tr("Rename") + @tr("Inspect") + @tr("Subfolders") + @tr("Clear") + (root.narrow ? root.recipe-text : ""); }
+    // The numbers are what icons, paddings and gaps take besides the texts.
+    property <bool> icons: root.narrow || root.width < every.preferred-width + 640px;
+    property <bool> menu: root.width < always.preferred-width + (root.narrow ? 500px : 560px);
+
+    HorizontalLayout {
+        padding-left: Theme.s4;
+        padding-right: Theme.s4;
+        spacing: Theme.s2;
+        VerticalLayout { alignment: center; Image { width: 24px; height: 24px; source: @image-url("../assets/logo.svg"); accessible-role: none; } }
+        if !root.narrow: Text { text: "Edict"; font-size: Theme.fs-lg; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+        Rectangle { width: root.menu ? 0px : Theme.s3; }
+        VerticalLayout {
+            alignment: center;
+            Segmented {
+                labels: [@tr("Rename"), @tr("Inspect")];
+                current: root.mode;
+                selected(i) => { if i != root.mode { root.mode = i; root.mode-changed(i); } }
+            }
+        }
+        Rectangle { width: root.menu ? 0px : Theme.s2; }
+        VerticalLayout { alignment: center; Button { text: @tr("Add files…"); icon: @image-url("icons/file-plus.svg"); icon-only: root.icons; clicked => { Files.add-files(); } } }
+        VerticalLayout { alignment: center; Button { text: @tr("Add folder…"); icon: @image-url("icons/folder-plus.svg"); icon-only: root.icons; clicked => { Files.add-folder(); } } }
+        if !root.menu: HorizontalLayout {
+            alignment: start;
+            spacing: Theme.s2;
+            VerticalLayout { alignment: center; Toggle { checked: Files.recursive; label: @tr("Include subfolders"); toggled(v) => { Files.recursive-changed(v); } } }
+            Text { text: @tr("Subfolders"); color: Theme.text-muted; vertical-alignment: center; accessible-role: none; }
+            if Files.has-items: VerticalLayout { alignment: center; Button { text: @tr("Clear"); variant: 2; clicked => { root.clear(); } } }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.narrow && root.mode == 0: VerticalLayout {
+            alignment: center;
+            Button { text: root.recipe-text; pressed: root.recipe-open; clicked => { root.recipe-toggled(); } }
+        }
+        if !root.menu: HorizontalLayout {
+            spacing: root.icons ? 0px : Theme.s2;
+            VerticalLayout { alignment: center; Button { text: @tr("Commands  {}+K", Strings.ctrl); icon: @image-url("icons/command.svg"); variant: 2; icon-only: root.icons; clicked => { root.open-commands(); } } }
+            VerticalLayout { alignment: center; Button { text: @tr("History"); icon: @image-url("icons/history.svg"); variant: 2; icon-only: root.icons; clicked => { root.open-history(); } } }
+            VerticalLayout { alignment: center; Button { text: @tr("Settings"); icon: @image-url("icons/settings.svg"); variant: 2; icon-only: root.icons; clicked => { root.open-settings(); } } }
+        }
+        if root.menu: VerticalLayout {
+            alignment: center;
+            dots := DotsButton { label: @tr("More"); clicked => { more.show(); } }
+            more := PopupWindow {
+                x: dots.width - self.width;
+                y: 36px;
+                width: 240px;
+                MenuFrame {
+                    by-key: dots.by-key;
+                    opened => { first.focus(); }
+                    first := MenuRow { text: @tr("Commands  {}+K", Strings.ctrl); icon: @image-url("icons/command.svg"); clicked => { more.close(); root.open-commands(); } }
+                    MenuRow {
+                        text: @tr("Include subfolders");
+                        icon: Files.recursive ? @image-url("icons/check.svg") : @image-url("icons/folder.svg");
+                        accessible-checkable: true;
+                        accessible-checked: Files.recursive;
+                        clicked => { more.close(); Files.recursive-changed(!Files.recursive); }
+                    }
+                    if Files.has-items: MenuRow { text: @tr("Clear the file list"); icon: @image-url("icons/x.svg"); clicked => { root.clear(); more.close(); } }
+                    MenuRow { text: @tr("History"); icon: @image-url("icons/history.svg"); clicked => { more.close(); root.open-history(); } }
+                    MenuRow { text: @tr("Settings"); icon: @image-url("icons/settings.svg"); clicked => { more.close(); root.open-settings(); } }
+                }
+            }
+        }
+    }
+}

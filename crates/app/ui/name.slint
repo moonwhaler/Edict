@@ -1,0 +1,38 @@
+import { Theme } from "theme.slint";
+import { DiffPart } from "components.slint";
+
+// A file name in the list, its changes marked like with a highlighter: kind 3
+// added, 4 taken away, 5 a folder the file stays in. The parts are cut to fit
+// before they get here (see marks.rs).
+export component MarkedName inherits Rectangle {
+    in property <[DiffPart]> parts;
+    // The whole name, for screen readers.
+    in property <string> name;
+    in property <color> ink: Theme.text;
+    in property <int> weight: 400;
+    // No marks: the name is only there for reference.
+    in property <bool> plain;
+    clip: true;
+    accessible-role: text;
+    accessible-label: root.name;
+    HorizontalLayout {
+        x: 0;
+        width: self.preferred-width;
+        for part in root.parts: Rectangle {
+            if !root.plain && (part.kind == 3 || part.kind == 4): Rectangle {
+                height: 20px;
+                border-radius: 3px;
+                background: part.kind == 3 ? Theme.added : Theme.removed;
+            }
+            Text {
+                text: part.text;
+                font-family: Theme.mono;
+                font-size: Theme.fs;
+                font-weight: root.weight;
+                color: part.kind == 5 ? Theme.text-faint : part.kind == 4 && !root.plain ? Theme.removed-text : root.ink;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+        }
+    }
+}

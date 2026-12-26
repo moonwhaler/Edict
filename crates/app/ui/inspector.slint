@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Strings, Util } from "strings.slint";
+import { Strings } from "strings.slint";
+import { Util } from "util.slint";
 import { Button, Pressable, SidePanel, TextField } from "components.slint";
 
 // Everything known about one file: every value it has, with its real
@@ -85,7 +86,7 @@ export component DetailsPanel inherits SidePanel {
                             vertical-alignment: center;
                             accessible-role: none;
                         }
-                        if value-row.has-hover: Text { text: @tr("Use"); color: Theme.accent; font-size: Theme.fs-sm; font-weight: 600; vertical-alignment: center; accessible-role: none; }
+                        if value-row.has-hover: Text { text: @tr("Use"); color: Theme.accent-text; font-size: Theme.fs-sm; font-weight: 600; vertical-alignment: center; accessible-role: none; }
                     }
                 }
             }

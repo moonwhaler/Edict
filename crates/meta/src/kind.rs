@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 use edict_engine::filetypes::{AUDIO, DOCUMENT, IMAGE, VIDEO};
 
@@ -16,7 +17,7 @@ pub enum MediaKind {
 /// The reader for a file: by extension, or by its first bytes when the
 /// extension is unknown. `None`: no metadata reader applies.
 pub fn media_kind(path: &Path) -> Option<MediaKind> {
-    by_extension(path).or_else(|| sniff(&mut Source::open(path).ok()??))
+    by_extension(path).or_else(|| sniff(&mut Source::open(path, &AtomicBool::new(false)).ok()??))
 }
 
 pub(crate) fn by_extension(path: &Path) -> Option<MediaKind> {

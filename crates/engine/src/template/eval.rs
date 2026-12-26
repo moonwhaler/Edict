@@ -1,6 +1,7 @@
 use jiff::tz::TimeZone;
 
 use super::{Expr, Format, Part, Pipeline, Primary, Template, filters};
+use crate::fault::Fault;
 use crate::lookup::LookupTable;
 use crate::text;
 use crate::value::Value;
@@ -28,25 +29,11 @@ pub trait Lookup {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum EvalError {
-    #[error("missing value: {name}")]
-    Missing { name: String },
-    #[error("unknown parameter ${name}")]
-    UnknownParam { name: String },
-    #[error("unknown counter {name}")]
-    UnknownCounter { name: String },
-    #[error("{name}: {message}")]
-    Filter { name: String, message: String },
-    #[error("{message}")]
-    Format { message: String },
-}
-
-pub fn render(t: &Template, lookup: &dyn Lookup) -> Result<String, EvalError> {
+pub fn render(t: &Template, lookup: &dyn Lookup) -> Result<String, Fault> {
     render_with(t, lookup, true)
 }
 
-pub fn render_with(t: &Template, lookup: &dyn Lookup, guard_slashes: bool) -> Result<String, EvalError> {
+pub fn render_with(t: &Template, lookup: &dyn Lookup, guard_slashes: bool) -> Result<String, Fault> {
     let mut out = String::new();
     for part in &t.parts {
         match part {
@@ -76,7 +63,7 @@ fn primary_name(p: &Primary) -> String {
     }
 }
 
-fn eval_expr(e: &Expr, lookup: &dyn Lookup) -> Result<String, EvalError> {
+fn eval_expr(e: &Expr, lookup: &dyn Lookup) -> Result<String, Fault> {
     let mut first_missing = None;
     for p in &e.alts {
         let (v, counter) = eval_pipeline(p, lookup)?;
@@ -84,13 +71,19 @@ fn eval_expr(e: &Expr, lookup: &dyn Lookup) -> Result<String, EvalError> {
             first_missing.get_or_insert_with(|| primary_name(&p.primary));
             continue;
         }
-        return format(v, e.format.as_ref(), counter.as_ref());
+        let formatted = format(&v, e.format.as_ref(), counter.as_ref());
+        // The format is meant for the value; a text written as its fallback
+        // ("undated") is used as it is when it can't have the format.
+        if formatted.is_err() && first_missing.is_some() && matches!(p.primary, Primary::Str(_)) {
+            return Ok(v.to_string());
+        }
+        return formatted;
     }
-    Err(EvalError::Missing { name: first_missing.unwrap_or_default() })
+    Err(Fault::Missing(first_missing.unwrap_or_default()))
 }
 
 /// The typed value of an expression (first alternative that is not missing).
-pub(crate) fn eval_value(e: &Expr, lookup: &dyn Lookup) -> Result<Value, EvalError> {
+pub(crate) fn eval_value(e: &Expr, lookup: &dyn Lookup) -> Result<Value, Fault> {
     let mut first_missing = None;
     for p in &e.alts {
         let (v, _) = eval_pipeline(p, lookup)?;
@@ -100,17 +93,15 @@ pub(crate) fn eval_value(e: &Expr, lookup: &dyn Lookup) -> Result<Value, EvalErr
         }
         return Ok(v);
     }
-    Err(EvalError::Missing { name: first_missing.unwrap_or_default() })
+    Err(Fault::Missing(first_missing.unwrap_or_default()))
 }
 
-fn eval_pipeline(p: &Pipeline, lookup: &dyn Lookup) -> Result<(Value, Option<CounterValue>), EvalError> {
+fn eval_pipeline(p: &Pipeline, lookup: &dyn Lookup) -> Result<(Value, Option<CounterValue>), Fault> {
     let (mut v, mut counter) = match &p.primary {
         Primary::Token(n) => (lookup.token(n), None),
-        Primary::Param(n) => (lookup.param(n).ok_or_else(|| EvalError::UnknownParam { name: n.clone() })?, None),
+        Primary::Param(n) => (lookup.param(n).ok_or_else(|| Fault::UnknownParam(n.clone()))?, None),
         Primary::Counter(n) => {
-            let c = lookup
-                .counter(n.as_deref())
-                .ok_or_else(|| EvalError::UnknownCounter { name: primary_name(&p.primary) })?;
+            let c = lookup.counter(n.as_deref()).ok_or_else(|| Fault::UnknownCounter(n.clone().unwrap_or_default()))?;
             (c.value.clone(), Some(c))
         }
         Primary::Str(s) => (Value::Str(s.clone()), None),
@@ -126,7 +117,7 @@ fn eval_pipeline(p: &Pipeline, lookup: &dyn Lookup) -> Result<(Value, Option<Cou
     }
     for f in &p.filters {
         v = filters::apply(&f.name, v, &f.args, lookup)
-            .map_err(|message| EvalError::Filter { name: f.name.clone(), message })?;
+            .map_err(|fault| Fault::Filter { filter: f.name.clone(), fault: Box::new(fault) })?;
         counter = None;
         if v.is_missing() {
             // `lookup` without a matching entry: the next `??` alternative applies.
@@ -136,28 +127,29 @@ fn eval_pipeline(p: &Pipeline, lookup: &dyn Lookup) -> Result<(Value, Option<Cou
     Ok((v, counter))
 }
 
-fn pad(v: &Value, width: usize) -> Result<String, EvalError> {
+fn pad(v: &Value, width: usize) -> Result<String, Fault> {
     match v.as_int() {
         Some(i) => Ok(format!("{i:0width$}")),
-        None => Err(EvalError::Format { message: format!("cannot pad \"{v}\": not a number") }),
+        None => Err(Fault::CannotPad(v.to_string())),
     }
 }
 
-fn format(v: Value, fmt: Option<&Format>, counter: Option<&CounterValue>) -> Result<String, EvalError> {
+fn format(v: &Value, fmt: Option<&Format>, counter: Option<&CounterValue>) -> Result<String, Fault> {
     match fmt {
         None => match counter.and_then(|c| c.width) {
-            Some(w) => pad(&v, w),
+            Some(w) => pad(v, w),
             None => Ok(v.to_string()),
         },
-        Some(Format::Width(w)) => pad(&v, *w),
+        Some(Format::Width(w)) => pad(v, *w),
         Some(Format::Auto) => match counter {
-            Some(c) => pad(&v, c.auto_width),
-            None => Err(EvalError::Format { message: ":auto only applies to counters".into() }),
+            Some(c) => pad(v, c.auto_width),
+            None => Err(Fault::AutoWithoutCounter),
         },
-        Some(Format::Date(f)) => match &v {
-            Value::DateTime(z) => jiff::fmt::strtime::format(f.as_bytes(), z)
-                .map_err(|e| EvalError::Format { message: format!("invalid date format: {e}") }),
-            other => Err(EvalError::Format { message: format!("\"{other}\" is not a date") }),
+        Some(Format::Date(f)) => match v {
+            Value::DateTime(z) => {
+                jiff::fmt::strtime::format(f.as_bytes(), z).map_err(|e| Fault::DateFormat(e.to_string()))
+            }
+            other => Err(Fault::NotADate(other.to_string())),
         },
     }
 }

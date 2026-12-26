@@ -12,6 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
 
 pub use cached::CachedFs;
 pub use fake::FakeFs;
@@ -60,6 +61,20 @@ impl Identity {
         self.same_file(other) && self.len == other.len && self.mtime_ns == other.mtime_ns
     }
 
+    /// Whether `other` is the same file after its drive got another device
+    /// number, as btrfs, network and USB drives do when they are mounted again.
+    /// Everything else agrees; for a folder that is the inode alone.
+    pub fn same_across_mounts(&self, other: &Identity) -> bool {
+        let (Some(a), Some(b)) = (self.id, other.id) else { return false };
+        a.dev != b.dev && a.ino == b.ino && self.kind == other.kind && (self.kind == ItemKind::Dir || self.alike(other))
+    }
+
+    /// Whether kind, size and modification time agree. Another file can have
+    /// the same ones.
+    pub(crate) fn alike(&self, other: &Identity) -> bool {
+        self.kind == other.kind && self.mtime_ns.is_some() && self.len == other.len && self.mtime_ns == other.mtime_ns
+    }
+
     pub fn dev(&self) -> Option<u64> {
         self.id.map(|id| id.dev)
     }
@@ -91,6 +106,16 @@ pub trait Fs: Send + Sync {
     fn available_space(&self, _path: &Path) -> io::Result<u64> {
         Ok(u64::MAX)
     }
+    /// Whether files in `dir` can get other inode numbers when the drive is
+    /// mounted again (FAT, exFAT, FUSE), so that a number says little about a
+    /// file of an earlier day.
+    fn renumbers_files(&self, _dir: &Path) -> bool {
+        false
+    }
+    /// Where the symlink `path` points; `None` for anything else.
+    fn link_target(&self, _path: &Path) -> Option<PathBuf> {
+        None
+    }
     /// Whether two files have identical content (copy verification).
     fn same_content(&self, a: &Path, b: &Path) -> io::Result<bool> {
         same_content_std(a, b)
@@ -99,8 +124,20 @@ pub trait Fs: Send + Sync {
     /// Size and timestamps, for tokens such as `size` and `modified`.
     fn times(&self, path: &Path) -> io::Result<FileTimes> {
         let m = std::fs::symlink_metadata(path)?;
-        Ok(FileTimes { len: m.len(), created: m.created().ok(), modified: m.modified().ok() })
+        Ok(FileTimes { len: m.len(), created: m.created().ok(), modified: m.modified().ok(), changed: changed(&m) })
     }
+}
+
+#[cfg(unix)]
+fn changed(m: &std::fs::Metadata) -> Option<std::time::SystemTime> {
+    use std::os::unix::fs::MetadataExt;
+    let since_1970 = std::time::Duration::new(m.ctime().try_into().ok()?, m.ctime_nsec() as u32);
+    std::time::UNIX_EPOCH.checked_add(since_1970)
+}
+
+#[cfg(not(unix))]
+fn changed(_: &std::fs::Metadata) -> Option<std::time::SystemTime> {
+    None
 }
 
 /// Size and timestamps of an entry.
@@ -109,6 +146,9 @@ pub struct FileTimes {
     pub len: u64,
     pub created: Option<std::time::SystemTime>,
     pub modified: Option<std::time::SystemTime>,
+    /// The last change of any kind, also of the name or of `modified` itself.
+    /// Known on Unix only.
+    pub changed: Option<std::time::SystemTime>,
 }
 
 /// Small helper for readability.
@@ -126,8 +166,10 @@ impl ItemKindExt for ItemKind {
 /// point.
 pub fn same_content_std(a: &Path, b: &Path) -> io::Result<bool> {
     use std::io::Read;
-    if std::fs::symlink_metadata(a)?.is_symlink() || std::fs::symlink_metadata(b)?.is_symlink() {
-        return Ok(std::fs::read_link(a)? == std::fs::read_link(b)?);
+    match (std::fs::symlink_metadata(a)?.is_symlink(), std::fs::symlink_metadata(b)?.is_symlink()) {
+        (true, true) => return Ok(std::fs::read_link(a)? == std::fs::read_link(b)?),
+        (false, false) => {}
+        _ => return Ok(false),
     }
     let (mut fa, mut fb) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
     if fa.metadata()?.len() != fb.metadata()?.len() {
@@ -156,6 +198,17 @@ pub fn same_content_std(a: &Path, b: &Path) -> io::Result<bool> {
         }
         Ok(n)
     }
+}
+
+/// Whether `found`, the entry at `path`, is the file a journal knows as
+/// `known`. For undo and recovery, which look at the exact paths of the run:
+/// the drive may have been mounted again since.
+pub(crate) fn recognised(fs: &dyn Fs, path: &Path, found: &Identity, known: &Identity) -> bool {
+    if path.parent().is_some_and(|dir| fs.renumbers_files(dir)) {
+        // A folder's time changes with every rename in it.
+        return if known.kind == ItemKind::Dir { found.kind == ItemKind::Dir } else { found.alike(known) };
+    }
+    found.same_file(known) || found.same_across_mounts(known)
 }
 
 /// `stat` that maps "not found" to `None`.
@@ -202,11 +255,13 @@ pub fn probe_case(fs: &dyn Fs, dir: &Path) -> CaseMode {
 pub struct DirCache<'a> {
     fs: &'a dyn Fs,
     dirs: HashMap<PathBuf, HashSet<OsString>>,
+    /// The names of `dirs` in one normal form, for the folders asked about.
+    normal: HashMap<PathBuf, HashSet<String>>,
 }
 
 impl<'a> DirCache<'a> {
     pub fn new(fs: &'a dyn Fs) -> Self {
-        Self { fs, dirs: HashMap::new() }
+        Self { fs, dirs: HashMap::new(), normal: HashMap::new() }
     }
 
     /// Whether an entry with exactly this name exists.
@@ -214,11 +269,24 @@ impl<'a> DirCache<'a> {
         let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
             return false;
         };
+        self.listing(parent).contains(name)
+    }
+
+    /// Whether an entry has this name in another Unicode normal form. Some
+    /// filesystems (HFS+) store every name in their own.
+    pub fn normalised_exists(&mut self, path: &Path) -> bool {
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+            return false;
+        };
+        if !self.normal.contains_key(parent) {
+            let names = self.listing(parent).iter().filter_map(|n| n.to_str()).map(|n| n.nfc().collect()).collect();
+            self.normal.insert(parent.to_path_buf(), names);
+        }
+        self.normal[parent].contains(&name.nfc().collect::<String>())
+    }
+
+    fn listing(&mut self, dir: &Path) -> &HashSet<OsString> {
         let fs = self.fs;
-        let listing = self
-            .dirs
-            .entry(parent.to_path_buf())
-            .or_insert_with(|| fs.read_dir(parent).unwrap_or_default().into_iter().collect());
-        listing.contains(name)
+        self.dirs.entry(dir.to_path_buf()).or_insert_with(|| fs.read_dir(dir).unwrap_or_default().into_iter().collect())
     }
 }

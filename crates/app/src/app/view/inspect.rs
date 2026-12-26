@@ -7,9 +7,11 @@ use edict_engine::plan::{Row, RowStatus};
 use edict_engine::recipe::OutputMode;
 use slint::{ComponentHandle, Model, ModelRc, SharedString};
 
+use super::issues::problem_texts;
 use super::{Keep, file_name, list, split_folder, sync};
+use crate::app::edits::Change;
 use crate::app::{Ctx, Pending, State};
-use crate::messages::localize;
+use crate::messages::Notice;
 use crate::preview::{human_size, problem_code};
 use crate::workbench::{RowKind, change_summary, diff};
 use crate::worker::Preview;
@@ -128,9 +130,9 @@ fn flow(ui: &AppWindow, st: &State, trace: Option<&Trace>) -> Vec<FlowRow> {
                 }
                 Some(TraceState::Skipped) => row.state = 2,
                 Some(TraceState::Disabled) => row.state = 3,
-                Some(TraceState::Failed(m)) => {
+                Some(TraceState::Failed(problems)) => {
                     row.state = 4;
-                    row.note = localize(m).into();
+                    row.note = problem_texts(&strings, problems).into();
                 }
                 Some(TraceState::NotReached) => row.state = 5,
                 None => {}
@@ -306,17 +308,12 @@ impl Ctx {
                     let mut st = self.st.borrow_mut();
                     let n = st.recipe.steps.len();
                     st.wb.clamp_stop(n);
-                    st.from_text = true;
                 }
-                page.set_text_error(SharedString::new());
-                self.checkpoint();
-                self.refresh_recipe();
-                self.st.borrow_mut().from_text = false;
-                self.changed(false);
+                self.edited(Change::Text);
             }
             Err(e) => {
-                let msg = e.to_string();
-                page.set_text_error(msg.lines().take(3).collect::<Vec<_>>().join(" ").into());
+                let why = Notice::from(&e).text();
+                page.set_text_error(why.lines().take(3).collect::<Vec<_>>().join(" ").into());
                 page.set_text(text.as_str().into());
                 self.st.borrow_mut().pending_text = Some(text);
             }

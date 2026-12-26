@@ -178,12 +178,12 @@ proptest! {
         }
         let journal = Journal::read(&store.journal_path(&run_id)).unwrap();
         prop_assert!(journal.end.is_none());
-        let status = recover::analyse(&fs, &journal).unwrap();
+        let found = recover::analyse(&fs, &journal).unwrap();
         let expected: Vec<OpStatus> =
             (0..plan.ops.len()).map(|i| if i < crash { OpStatus::Done } else { OpStatus::Pending }).collect();
-        prop_assert_eq!(&status, &expected);
+        prop_assert_eq!(&found.status, &expected);
 
-        let mut ex = Executor::resume(&fs, &journal, status).unwrap();
+        let mut ex = Executor::resume(&fs, &journal, found).unwrap();
         if resume {
             let stop = ex.run(&AtomicBool::new(false), &mut |_, _| {});
             prop_assert!(matches!(stop, Stop::Finished), "{:?}", stop);
@@ -411,8 +411,8 @@ fn an_interrupted_rollback_is_finished() {
     drop(ex);
 
     let journal = store.find(&run_id).unwrap();
-    let status = recover::analyse(&fs, &journal).unwrap();
-    let mut ex = Executor::resume(&fs, &journal, status).unwrap();
+    let found = recover::analyse(&fs, &journal).unwrap();
+    let mut ex = Executor::resume(&fs, &journal, found).unwrap();
     assert!(matches!(ex.run(&AtomicBool::new(false), &mut |_, _| {}), Stop::Finished));
     assert_eq!(ex.finish().unwrap().status, EndStatus::RolledBack);
     assert_eq!(fs.snapshot(), before);

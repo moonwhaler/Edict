@@ -87,8 +87,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("hello");
         std::fs::write(&p, "hello").unwrap();
-        let mut src = Source::open(&p).unwrap().unwrap();
-        let d = digest(&mut src, &HashAlg::ALL, &AtomicBool::new(false)).unwrap();
+        let never = AtomicBool::new(false);
+        let mut src = Source::open(&p, &never).unwrap().unwrap();
+        let d = digest(&mut src, &HashAlg::ALL, &never).unwrap();
         let get = |a: HashAlg| d.iter().find(|(x, _)| *x == a).unwrap().1.clone();
         assert_eq!(get(HashAlg::Crc32), "3610a686");
         assert_eq!(get(HashAlg::Md5), "5d41402abc4b2a76b9719d911017c592");

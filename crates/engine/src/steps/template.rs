@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::fields::{Field, FieldKind};
 use super::guided::compiled;
-use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Scope, Step, StepError, check_template, edit_scope, yes};
+use super::{CheckCtx, EvalCtx, Fault, FieldIssue, Label, NameParts, Scope, Step, check_template, edit_scope, yes};
 use crate::template::Template;
 
 /// Builds a name from a template, e.g. `{artist} - {track:02} {title}`.
@@ -23,7 +23,7 @@ pub struct TemplateStep {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     #[serde(skip)]
-    compiled: OnceLock<Result<Template, String>>,
+    compiled: OnceLock<Result<Template, Fault>>,
 }
 
 impl TemplateStep {
@@ -34,13 +34,13 @@ impl TemplateStep {
         Self { pattern: pattern.into(), scope, enabled: true, when: None, group: None, compiled: OnceLock::new() }
     }
 
-    fn template(&self) -> Result<&Template, StepError> {
+    fn template(&self) -> Result<&Template, Fault> {
         compiled(&self.compiled, || self.pattern.clone())
     }
 }
 
 impl Step for TemplateStep {
-    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
         let t = self.template()?;
         let rendered = ctx.render(t, parts)?;
         edit_scope(parts, ctx.item(), self.scope, |_| Ok(rendered))
@@ -54,10 +54,7 @@ impl Step for TemplateStep {
                 .template()
                 .is_ok_and(|t| t.parts.iter().any(|p| matches!(p, crate::template::Part::Lit(l) if l.contains('/'))))
         {
-            out.push(FieldIssue {
-                field: "pattern".into(),
-                message: "\"/\" only creates folders with scope = \"path\"".into(),
-            });
+            out.push(FieldIssue::new("pattern", Fault::SlashOutsidePath));
         }
         out
     }
@@ -91,13 +88,13 @@ mod tests {
     #[test]
     fn missing_value_is_an_error() {
         let s = TemplateStep::new("{size}", Scope::Stem);
-        assert!(matches!(run(&s, "/r/does-not-exist.txt"), Err(StepError::Missing(n)) if n == "size"));
+        assert!(matches!(run(&s, "/r/does-not-exist.txt"), Err(Fault::Missing(n)) if n == "size"));
     }
 
     #[test]
     fn checks_references() {
         let s = TemplateStep::new("{artst} {$year} {n.disc} {stem|bogus}", Scope::Stem);
-        let msgs: Vec<String> = s.check(&ctx()).into_iter().map(|i| i.message).collect();
+        let msgs: Vec<String> = s.check(&ctx()).into_iter().map(|i| i.message.to_string()).collect();
         assert_eq!(msgs.len(), 4, "{msgs:?}");
         assert!(msgs[0].starts_with("unknown token \"artst\""));
         let s = TemplateStep::new("a/b", Scope::Stem);

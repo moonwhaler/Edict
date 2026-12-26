@@ -20,6 +20,8 @@ pub(super) struct History {
     /// The edit being recorded is typing in a field (set by the caller).
     pub(super) typing: bool,
     last_was_typing: bool,
+    /// The newest edit is text a setting can't take: undo takes back only that.
+    pub(super) refused_last: bool,
 }
 
 impl History {
@@ -28,11 +30,9 @@ impl History {
         !self.undo.is_empty()
     }
 
-    /// The recipe was saved as `now` says.
-    pub(super) fn saved(&mut self, now: &Session) {
-        for state in self.base.iter_mut().chain(&mut self.undo).chain(&mut self.redo) {
-            state.share_file(now);
-        }
+    /// Every state edits can lead back or forward to.
+    pub(super) fn states_mut(&mut self) -> impl Iterator<Item = &mut Session> {
+        self.base.iter_mut().chain(&mut self.undo).chain(&mut self.redo)
     }
 }
 
@@ -44,7 +44,13 @@ impl Ctx {
         st.history = History { base: Some(st.session.clone()), ..History::default() };
     }
 
-    /// Call after an edit: the state before it becomes one undo step.
+    /// Makes the change from `before` to the session as it is an undo step.
+    pub(super) fn add_step(&self, before: Session) {
+        self.st.borrow_mut().history.base = Some(before);
+        self.checkpoint();
+    }
+
+    /// The state before an edit becomes one undo step.
     pub(super) fn checkpoint(&self) {
         let mut st = self.st.borrow_mut();
         let now = st.session.clone();
@@ -60,13 +66,23 @@ impl Ctx {
                 h.undo.remove(0);
             }
         }
+        h.refused_last = false;
         h.redo.clear();
         h.base = Some(now);
         h.last_edit = Some(Instant::now());
+        drop(st);
+        self.leave_finished();
     }
 
     /// Steps back (or forward again). False when there is nothing to step to.
     pub(super) fn step_history(&self, back: bool) -> bool {
+        let refused = std::mem::take(&mut self.st.borrow_mut().history.refused_last);
+        if back && refused {
+            self.st.borrow_mut().refused.clear();
+            self.refresh_recipe();
+            self.refresh_can_rename();
+            return true;
+        }
         {
             let mut st = self.st.borrow_mut();
             let current = st.session.clone();
@@ -78,19 +94,20 @@ impl Ctx {
             h.last_edit = None;
             h.last_was_typing = false;
             st.go_to(target);
-            // A partial preview or half-typed recipe text must not survive.
+            // A partial preview or half-typed text must not survive.
             st.wb.stop_at = None;
             st.pending_text = None;
-            st.from_text = false;
+            st.refused.clear();
         }
         if let Some(ui) = self.ui() {
             let st = self.st.borrow();
             ui.global::<Files>().set_recursive(st.inputs().recursive);
             ui.set_toast(SharedString::new());
         }
+        self.leave_finished();
         self.save_settings();
         self.refresh_recipe();
-        self.changed(true);
+        self.changed(false);
         self.show_counts();
         true
     }

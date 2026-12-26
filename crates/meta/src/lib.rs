@@ -13,6 +13,7 @@ mod image;
 mod iptc;
 mod kind;
 mod pdf;
+mod picture;
 mod place;
 mod source;
 mod video;
@@ -24,9 +25,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
-use std::time::SystemTime;
 
-use edict_engine::fs::Fs;
+use edict_engine::fs::{FileTimes, Fs};
 use edict_engine::metadata::{Family, HashAlg, MetaRecord, MetaSource};
 use edict_engine::{Item, ItemKind};
 use rayon::prelude::*;
@@ -34,46 +34,83 @@ use rayon::prelude::*;
 pub use kind::{MediaKind, media_kind};
 use source::Source;
 
-/// Most bytes an EXIF or track parser may read from one file.
-pub const READ_CAP: u64 = 16 * 1024 * 1024;
+/// Most bytes a picture or video reader takes from one file.
+const READ_CAP: u64 = 16 * 1024 * 1024;
 
-#[derive(Clone)]
 struct Entry {
-    len: u64,
-    mtime: Option<SystemTime>,
+    times: FileTimes,
+    /// The file has moved since, which counts as a change to it.
+    moved: bool,
     record: Option<Arc<MetaRecord>>,
 }
 
+impl Entry {
+    /// Whether it still holds for a file with these times.
+    fn is_for(&self, times: FileTimes) -> bool {
+        self.times.len == times.len
+            && self.times.modified == times.modified
+            && (self.moved || self.times.changed == times.changed)
+    }
+}
+
 /// Cached metadata, keyed by path and family. An entry is used only while
-/// the file's size and modification time are unchanged. Failed reads are not
-/// kept: a permission or a drive can come back without changing either.
+/// the file's size and times are unchanged. Failed reads are not kept: a
+/// permission or a drive can come back without changing either.
 pub struct MetaCache {
     fs: Arc<dyn Fs>,
     map: RwLock<HashMap<(PathBuf, Family), Entry>>,
 }
 
 impl MetaCache {
-    /// `fs` provides size and modification time (the app passes its cache).
+    /// `fs` provides size and times (the app passes its cache).
     pub fn new(fs: Arc<dyn Fs>) -> Self {
         Self { fs, map: RwLock::new(HashMap::new()) }
     }
 
-    fn stamp(&self, path: &Path) -> io::Result<(u64, Option<SystemTime>)> {
-        let t = self.fs.times(path)?;
-        Ok((t.len, t.modified))
+    /// Keeps what is known about files that Edict has moved. `moved` gives
+    /// where a path is after the moves.
+    pub fn follow(&self, moved: impl Fn(&Path) -> PathBuf) {
+        let mut map = self.map.write().unwrap_or_else(|e| e.into_inner());
+        *map = std::mem::take(&mut *map)
+            .into_iter()
+            .map(|((path, family), entry)| {
+                let to = moved(&path);
+                let moved = entry.moved || to != path;
+                ((to, family), Entry { moved, ..entry })
+            })
+            .collect();
     }
 
-    fn cached(&self, path: &Path, family: Family, stamp: (u64, Option<SystemTime>)) -> Option<Option<Arc<MetaRecord>>> {
-        let map = self.map.read().unwrap_or_else(|e| e.into_inner());
-        let e = map.get(&(path.to_path_buf(), family))?;
-        (e.len == stamp.0 && e.mtime == stamp.1).then(|| e.record.clone())
+    /// Forgets the files that `keep` refuses.
+    pub fn retain(&self, keep: impl Fn(&Path) -> bool) {
+        self.map.write().unwrap_or_else(|e| e.into_inner()).retain(|(path, _), _| keep(path));
     }
 
-    fn store(&self, path: &Path, family: Family, stamp: (u64, Option<SystemTime>), record: Option<Arc<MetaRecord>>) {
+    /// Forgets everything.
+    pub fn clear(&self) {
+        self.map.write().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
+    fn cached(&self, path: &Path, family: Family, times: FileTimes) -> Option<Option<Arc<MetaRecord>>> {
+        let key = (path.to_path_buf(), family);
+        let record = {
+            let map = self.map.read().unwrap_or_else(|e| e.into_inner());
+            let e = map.get(&key).filter(|e| e.is_for(times))?;
+            if !e.moved {
+                return Some(e.record.clone());
+            }
+            e.record.clone()
+        };
+        // From here on, a change to the file is one made by others.
+        self.store(path, family, times, record.clone());
+        Some(record)
+    }
+
+    fn store(&self, path: &Path, family: Family, times: FileTimes, record: Option<Arc<MetaRecord>>) {
         self.map
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .insert((path.to_path_buf(), family), Entry { len: stamp.0, mtime: stamp.1, record });
+            .insert((path.to_path_buf(), family), Entry { times, moved: false, record });
     }
 }
 
@@ -116,21 +153,21 @@ impl MetaSource for MetaCache {
                 return;
             }
             let path = item.path.as_path();
-            if let Ok(stamp) = self.stamp(path) {
+            if let Ok(times) = self.fs.times(path) {
                 for &fam in &readers {
-                    if self.cached(path, fam, stamp).is_none()
-                        && let Ok(rec) = read_family(path, fam)
+                    if self.cached(path, fam, times).is_none()
+                        && let Ok(rec) = read_cancellable(path, fam, cancel)
                     {
-                        self.store(path, fam, stamp, rec);
+                        self.store(path, fam, times, rec);
                     }
                 }
                 let missing: Vec<HashAlg> =
-                    algs.iter().copied().filter(|a| self.cached(path, Family::Hash(*a), stamp).is_none()).collect();
+                    algs.iter().copied().filter(|a| self.cached(path, Family::Hash(*a), times).is_none()).collect();
                 if !missing.is_empty()
                     && let Ok(digests) = digests(path, &missing, cancel)
                 {
                     for (alg, hex) in digests {
-                        self.store(path, Family::Hash(alg), stamp, Some(Arc::new(hash::record(alg, hex))));
+                        self.store(path, Family::Hash(alg), times, Some(Arc::new(hash::record(alg, hex))));
                     }
                 }
             }
@@ -143,8 +180,8 @@ impl MetaSource for MetaCache {
     }
 
     fn read(&self, path: &Path, family: Family) -> io::Result<Option<Arc<MetaRecord>>> {
-        let stamp = self.stamp(path)?;
-        if let Some(hit) = self.cached(path, family, stamp) {
+        let times = self.fs.times(path)?;
+        if let Some(hit) = self.cached(path, family, times) {
             return Ok(hit);
         }
         let rec = match family {
@@ -153,14 +190,14 @@ impl MetaSource for MetaCache {
             }
             other => read_family(path, other)?,
         };
-        self.store(path, family, stamp, rec.clone());
+        self.store(path, family, times, rec.clone());
         Ok(rec)
     }
 }
 
 /// Digests of a file; none when it isn't a regular file or `cancel` was set.
 fn digests(path: &Path, algs: &[HashAlg], cancel: &AtomicBool) -> io::Result<Vec<(HashAlg, String)>> {
-    let Some(mut src) = Source::open(path)? else { return Ok(Vec::new()) };
+    let Some(mut src) = Source::open(path, cancel)? else { return Ok(Vec::new()) };
     let digests = hash::digest(&mut src, algs, cancel);
     src.finish()?;
     Ok(digests.unwrap_or_default())
@@ -230,11 +267,16 @@ fn guarded<T>(f: impl FnOnce() -> T) -> Option<T> {
 /// Reads one family without caching. `None` when the file is not of a
 /// matching type or says nothing; an error when it can't be read.
 pub fn read_family(path: &Path, family: Family) -> io::Result<Option<Arc<MetaRecord>>> {
+    read_cancellable(path, family, &AtomicBool::new(false))
+}
+
+/// [`read_family`], with an error once `cancel` is set.
+fn read_cancellable(path: &Path, family: Family, cancel: &AtomicBool) -> io::Result<Option<Arc<MetaRecord>>> {
     let named = kind::by_extension(path);
     if named.is_some_and(|kind| !has(kind, family)) {
         return Ok(None);
     }
-    let Some(mut src) = Source::open(path)? else { return Ok(None) };
+    let Some(mut src) = Source::open(path, cancel)? else { return Ok(None) };
     let record = guarded(|| {
         let kind = named.or_else(|| kind::sniff(&mut src)).filter(|kind| has(*kind, family));
         match (kind?, family) {

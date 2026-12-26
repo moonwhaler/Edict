@@ -2,24 +2,25 @@
 //! choosing an entry does.
 
 use super::*;
+use crate::{Command, PaletteGroup, PaletteItem};
 
-const ACTIONS: &[&str] = &[
-    "add_files",
-    "add_folder",
-    "by_example",
-    "rename",
-    "undo",
-    "redo",
-    "problems",
-    "details",
-    "mode_rename",
-    "mode_inspect",
-    "new_recipe",
-    "save_recipe",
-    "save_recipe_as",
-    "clear_files",
-    "history",
-    "settings",
+pub(super) const COMMANDS: &[Command] = &[
+    Command::AddFiles,
+    Command::AddFolder,
+    Command::ByExample,
+    Command::Rename,
+    Command::Undo,
+    Command::Redo,
+    Command::Problems,
+    Command::Details,
+    Command::ModeRename,
+    Command::ModeInspect,
+    Command::NewRecipe,
+    Command::SaveRecipe,
+    Command::SaveRecipeAs,
+    Command::ClearFiles,
+    Command::History,
+    Command::Settings,
 ];
 
 /// Entries shown at most.
@@ -28,29 +29,28 @@ const SHOWN: usize = 9;
 impl Ctx {
     /// Every entry, in the order shown for an empty search: commands,
     /// steps to add, goals, saved recipes.
-    fn palette_all(&self, ui: &AppWindow) -> Vec<(crate::PaletteItem, String)> {
+    fn palette_all(&self, ui: &AppWindow) -> Vec<(PaletteItem, String)> {
         let s = ui.global::<Strings>();
-        let item = |id: String, title: SharedString, group: &str| crate::PaletteItem {
-            id: id.into(),
-            title,
-            group: group.into(),
-        };
-        let mut out: Vec<(crate::PaletteItem, String)> = ACTIONS
+        let item = |group, id: &str, title| PaletteItem { group, id: id.into(), title, ..Default::default() };
+        let mut out: Vec<(PaletteItem, String)> = COMMANDS
             .iter()
-            .map(|a| (item(format!("act:{a}"), s.invoke_palette_action((*a).into()), "action"), String::new()))
+            .map(|&command| {
+                let title = s.invoke_palette_action(command);
+                (PaletteItem { command, ..item(PaletteGroup::Command, "", title) }, String::new())
+            })
             .collect();
         for (_, kind) in recipe_edit::LIBRARY {
             let title = s.invoke_step_title((*kind).into());
             // Steps are also found by what they do ("counter", "underscore").
             let words = format!("{} {}", s.invoke_step_hint((*kind).into()), recipe_edit::keywords(kind));
-            out.push((item(format!("step:{kind}"), s.invoke_palette_add_step(title), "step"), words));
+            out.push((item(PaletteGroup::Step, kind, s.invoke_palette_add_step(title)), words));
         }
         for (name, _) in crate::goals::GALLERY {
             let title = s.invoke_goal_title((*name).into());
-            out.push((item(format!("goal:{name}"), s.invoke_palette_goal(title), "goal"), String::new()));
+            out.push((item(PaletteGroup::Goal, name, s.invoke_palette_goal(title)), String::new()));
         }
-        for (i, e) in self.st.borrow().library.iter().enumerate().filter(|(_, e)| !e.id.starts_with("starter:")) {
-            out.push((item(format!("recipe:{i}"), s.invoke_palette_recipe(e.name().into()), "recipe"), String::new()));
+        for e in self.st.borrow().library.iter().filter(|e| !e.id.starts_with("starter:")) {
+            out.push((item(PaletteGroup::Recipe, &e.id, s.invoke_palette_recipe(e.name().into())), String::new()));
         }
         out
     }
@@ -66,51 +66,57 @@ impl Ctx {
         ui.global::<Palette>().set_results(list(found));
     }
 
-    pub(super) fn palette_run(&self, id: &str) {
+    pub(super) fn palette_run(&self, item: &PaletteItem) {
         let Some(ui) = self.ui() else { return };
         ui.global::<Palette>().set_open(false);
-        let Some((group, what)) = id.split_once(':') else { return };
-        match (group, what) {
-            ("step", kind) => ui.global::<Library>().invoke_add_step(kind.into()),
-            ("goal", name) => ui.global::<Goals>().invoke_picked(name.into()),
-            ("recipe", i) => {
-                if let Ok(i) = i.parse::<i32>() {
-                    ui.global::<CurrentRecipe>().invoke_open(i);
+        match item.group {
+            PaletteGroup::Command => self.run_command(&ui, item.command),
+            PaletteGroup::Step => ui.global::<Library>().invoke_add_step(item.id.clone()),
+            PaletteGroup::Goal => ui.global::<Goals>().invoke_picked(item.id.clone()),
+            PaletteGroup::Recipe => {
+                let index = self.st.borrow().library.iter().position(|e| item.id == e.id.as_str());
+                if let Some(i) = index {
+                    ui.global::<CurrentRecipe>().invoke_open(i as i32);
                 }
             }
-            ("act", "add_files") => ui.global::<Files>().invoke_add_files(),
-            ("act", "by_example") => {
+        }
+    }
+
+    fn run_command(&self, ui: &AppWindow, command: Command) {
+        let switch = |mode| {
+            ui.set_mode(mode);
+            ui.invoke_mode_changed(mode);
+        };
+        match command {
+            Command::AddFiles => ui.global::<Files>().invoke_add_files(),
+            Command::AddFolder => ui.global::<Files>().invoke_add_folder(),
+            Command::ByExample => {
                 self.example_reset();
                 ui.global::<Example>().set_open(true);
             }
-            ("act", "add_folder") => ui.global::<Files>().invoke_add_folder(),
-            ("act", "clear_files") => ui.global::<Files>().invoke_clear(),
-            ("act", "rename") => {
+            Command::Rename => {
                 if ui.get_can_rename() {
                     ui.invoke_rename();
                 }
             }
-            ("act", "undo") => ui.invoke_undo_edit(),
-            ("act", "redo") => ui.invoke_redo_edit(),
-            ("act", "problems") => {
+            Command::Undo => ui.invoke_undo_edit(),
+            Command::Redo => ui.invoke_redo_edit(),
+            Command::Problems => {
                 ui.global::<Problems>().set_open(true);
                 ui.global::<Problems>().invoke_opened();
             }
-            ("act", "details") => {
+            Command::Details => {
                 ui.global::<Details>().set_open(true);
                 ui.global::<Details>().invoke_opened();
             }
-            ("act", "history") => ui.invoke_open_history(),
-            ("act", "settings") => ui.invoke_open_settings(),
-            ("act", mode @ ("mode_rename" | "mode_inspect")) => {
-                let m = i32::from(mode == "mode_inspect");
-                ui.set_mode(m);
-                ui.invoke_mode_changed(m);
-            }
-            ("act", "new_recipe") => ui.global::<CurrentRecipe>().invoke_new(),
-            ("act", "save_recipe") => ui.global::<CurrentRecipe>().invoke_save(),
-            ("act", "save_recipe_as") => ui.global::<CurrentRecipe>().invoke_save_as(),
-            _ => {}
+            Command::ModeRename => switch(0),
+            Command::ModeInspect => switch(1),
+            Command::NewRecipe => ui.global::<CurrentRecipe>().invoke_new(),
+            Command::SaveRecipe => ui.global::<CurrentRecipe>().invoke_save(),
+            Command::SaveRecipeAs => ui.global::<CurrentRecipe>().invoke_save_as(),
+            Command::ClearFiles => ui.global::<Files>().invoke_clear(),
+            Command::History => ui.invoke_open_history(),
+            Command::Settings => ui.invoke_open_settings(),
         }
     }
 }

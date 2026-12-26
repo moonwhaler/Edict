@@ -1,10 +1,9 @@
-use std::io::{BufReader, Seek};
 use std::path::Path;
 
 use edict_engine::metadata::{MetaRecord, MetaValue};
 use edict_engine::value::Value;
 use lofty::config::ParseOptions;
-use lofty::file::{AudioFile, FileType, TaggedFileExt};
+use lofty::file::{AudioFile, FileType, TaggedFile, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey};
 
@@ -37,16 +36,29 @@ fn codec(t: FileType) -> &'static str {
     }
 }
 
-/// Tags and stream properties. Cover art is never loaded. The content tells
-/// the format; the extension counts only where it doesn't.
-pub fn read(src: &mut Source, path: &Path) -> Option<MetaRecord> {
-    let opts = ParseOptions::new().read_cover_art(false);
-    src.rewind().ok()?;
-    let mut probe = Probe::new(BufReader::new(src)).options(opts);
+/// Most bytes read from a song. The tag of one with large pictures can take
+/// more than a picture's header does.
+const CAP: u64 = 32 * 1024 * 1024;
+
+/// The content tells the format; the extension counts only where it doesn't.
+fn parse(src: &mut Source, path: &Path, opts: ParseOptions) -> Option<TaggedFile> {
+    src.restart(CAP);
+    let mut probe = Probe::new(src).options(opts);
     if let Some(t) = FileType::from_path(path) {
         probe = probe.set_file_type(t);
     }
-    let file = probe.guess_file_type().ok()?.read().ok()?;
+    probe.guess_file_type().ok()?.read().ok()
+}
+
+/// Tags and stream properties. Cover art is never loaded. The length of a raw
+/// AAC stream is worked out from the part of it within [`CAP`].
+pub fn read(src: &mut Source, path: &Path) -> Option<MetaRecord> {
+    let mut opts = ParseOptions::new().read_cover_art(false);
+    let mut file = parse(src, path, opts);
+    if file.is_none() && src.spent() {
+        file = parse(src, path, opts.read_properties(false));
+    }
+    let file = file?;
     let mut r = MetaRecord::new();
     if let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) {
         let mut put = |k: &'static str, v: Option<MetaValue>| {

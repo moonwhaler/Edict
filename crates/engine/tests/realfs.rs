@@ -1,6 +1,6 @@
-//! Integration tests on the real filesystem (temp directories). Run on all
-//! three CI systems; the Linux job also runs them on vfat/exfat/casefold mounts
-//! via EDICT_TEST_ROOT.
+//! Integration tests on the real filesystem: in the temp folder, or below
+//! EDICT_TEST_ROOT, which can be a mount of another kind (vfat, exfat,
+//! casefold). tools/check.sh sets it to a folder on a second filesystem.
 
 #![allow(clippy::unwrap_used)]
 
@@ -165,6 +165,37 @@ fn links_are_copied_as_links_and_pipes_refused() {
         let e = RealFs.copy_file(&pipe, &d.path().join("p2"), &AtomicBool::new(false)).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::Unsupported);
     }
+}
+
+/// A relative link stops working in another folder, unless its target goes
+/// there too.
+#[cfg(unix)]
+#[test]
+fn links_that_lose_their_target_are_found() {
+    use edict_engine::links::broken_links;
+    let d = tempdir();
+    let r = d.path();
+    write(r, "a/f");
+    write(r, "g");
+    for (target, link) in [("f", "a/near"), ("./../g", "a/up"), ("nowhere", "a/dead"), ("f", "a/stays")] {
+        std::os::unix::fs::symlink(target, r.join(link)).unwrap();
+    }
+    std::os::unix::fs::symlink(r.join("a/f"), r.join("a/absolute")).unwrap();
+    let to = |from: &str, to: &str| common::file(r.join(from), r.join(to));
+    let links = [
+        to("a/near", "b/near"),
+        to("a/up", "b/up"),
+        to("a/dead", "b/dead"),
+        to("a/absolute", "b/absolute"),
+        to("a/stays", "a/still"),
+    ];
+    assert_eq!(broken_links(&RealFs, &common::plan(&RealFs, &links)), [0]);
+    // The target moves along, is copied along, or its whole folder moves.
+    assert!(broken_links(&RealFs, &common::plan(&RealFs, &[links[0].clone(), to("a/f", "b/f")])).is_empty());
+    let copies = [copy(r.join("a/near"), r.join("b/near")), copy(r.join("a/f"), r.join("b/f"))];
+    assert!(broken_links(&RealFs, &common::plan(&RealFs, &copies)).is_empty());
+    let folder = [to("a/near", "a/near 2"), common::cand(r.join("a"), r.join("c"), ItemKind::Dir)];
+    assert!(broken_links(&RealFs, &common::plan(&RealFs, &folder)).is_empty());
 }
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
@@ -452,10 +483,10 @@ proptest! {
             id
         };
         let journal = Journal::read(&store.journal_path(&run_id)).unwrap();
-        let status = recover::analyse(&RealFs, &journal).unwrap();
-        let done = status.iter().take_while(|s| **s == exec::OpStatus::Done).count();
+        let found = recover::analyse(&RealFs, &journal).unwrap();
+        let done = found.status.iter().take_while(|s| **s == exec::OpStatus::Done).count();
         prop_assert_eq!(done, crash);
-        let mut ex = Executor::resume(&RealFs, &journal, status).unwrap();
+        let mut ex = Executor::resume(&RealFs, &journal, found).unwrap();
         if resume {
             let stop = ex.run(&AtomicBool::new(false), &mut |_, _| {});
             prop_assert!(matches!(stop, Stop::Finished), "{:?}", stop);
@@ -516,9 +547,8 @@ fn copy_keeps_times_and_permissions_and_undo_spares_edited_copies() {
     assert!(src.exists());
 }
 
-/// Across two real volumes (the special-filesystems CI job: the test root is
-/// a loop mount, the system temp dir another filesystem): a move becomes a
-/// transfer, and undo brings the file back.
+/// Across two real volumes (EDICT_TEST_ROOT is on another filesystem than the
+/// temp folder): a move becomes a transfer, and undo brings the file back.
 #[test]
 fn transfer_between_volumes() {
     let Some(root) = std::env::var_os("EDICT_TEST_ROOT") else { return };
@@ -586,8 +616,8 @@ proptest! {
         std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(keep).unwrap();
 
         let journal = Journal::read(&path).unwrap();
-        let status = recover::analyse(&RealFs, &journal).unwrap();
-        let mut ex = Executor::resume(&RealFs, &journal, status).unwrap();
+        let found = recover::analyse(&RealFs, &journal).unwrap();
+        let mut ex = Executor::resume(&RealFs, &journal, found).unwrap();
         prop_assert!(ex.rollback().is_empty());
         ex.finish().unwrap();
         prop_assert_eq!(tree(r), before);

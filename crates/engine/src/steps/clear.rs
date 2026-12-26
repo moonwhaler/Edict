@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::fields::{Field, unset};
-use super::{EvalCtx, Label, NameParts, Step, StepError, yes};
+use super::{EvalCtx, Fault, Label, NameParts, Step, yes};
 
 /// Empties the name and keeps the extension (and any folders), so the
 /// following steps can build a new name from scratch: `IMG_0042.jpg`
@@ -29,7 +29,7 @@ impl Clear {
 }
 
 impl Step for Clear {
-    fn apply(&self, _ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+    fn apply(&self, _ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
         parts.stem.clear();
         Ok(())
     }

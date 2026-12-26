@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Strings, Util } from "strings.slint";
+import { Strings } from "strings.slint";
+import { Util } from "util.slint";
 import { Button, LinkText, MoreSettings, Pressable, Select, SmallChip, TextField, Toggle, ValueField, WindowSize } from "components.slint";
 import { Dates, DateField } from "datepick.slint";
 
@@ -503,7 +504,8 @@ component SentenceItem inherits HorizontalLayout {
 }
 
 // The recipe's own settings, in sections, each a sentence like a step's.
-export struct OptionSection { id: string, sentence: [SentencePart], blocks: [Field], more: [Field] }
+// errors: problems of the fields in the sentence.
+export struct OptionSection { id: string, sentence: [SentencePart], errors: [string], blocks: [Field], more: [Field] }
 export global OptionsForm {
     in property <[OptionSection]> sections;
     // One line for them all: files, order, output, conflicts.
@@ -522,6 +524,7 @@ component SectionForm inherits VerticalLayout {
         spacing: 5px;
         for p in root.section.sentence: SentenceItem { part: p; }
     }
+    for e in root.section.errors: Text { text: e; color: Theme.danger; font-size: Theme.fs-sm; wrap: word-wrap; }
     for f in root.section.blocks: FieldEditor { field: f; }
     if root.section.more.length > 0: MoreSettings {
         height: 22px;

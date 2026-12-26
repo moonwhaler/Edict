@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::fields::{Field, FieldKind, unset};
 use super::guided::compiled;
-use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, check_template, yes};
+use super::{CheckCtx, EvalCtx, Fault, FieldIssue, Label, NameParts, Step, check_template, yes};
 use crate::template::Template;
 
 /// Replaces the whole name (not the extension) with the given text. Values
@@ -22,7 +22,7 @@ pub struct SetName {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     #[serde(skip)]
-    compiled: OnceLock<Result<Template, String>>,
+    compiled: OnceLock<Result<Template, Fault>>,
 }
 
 impl Default for SetName {
@@ -36,7 +36,7 @@ impl SetName {
 }
 
 impl Step for SetName {
-    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
         let t = compiled(&self.compiled, || self.text.clone())?;
         parts.stem = ctx.render(t, parts)?;
         Ok(())

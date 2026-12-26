@@ -1,0 +1,215 @@
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+import { Problems } from "problems.slint";
+import { Details } from "inspector.slint";
+import { Files, Names, PreviewRow, Selection } from "files.slint";
+import { MarkedName } from "name.slint";
+import { Button, Icon, Pressable, TextField } from "components.slint";
+
+// A small button at the end of a row, with its name as a hint. It shows
+// while the row is `hot` or it has the focus.
+component RowButton inherits Pressable {
+    in property <image> icon;
+    in property <bool> hot;
+    inset: true;
+    width: 24px;
+    border-radius: Theme.r-sm;
+    tip: root.label;
+    opacity: root.hot || root.has-focus ? 1 : 0;
+    animate opacity { duration: Theme.quick; }
+    Image { width: 15px; height: 15px; source: root.icon; colorize: root.has-hover ? Theme.text : Theme.text-muted; accessible-role: none; }
+}
+
+// Between the two names: an arrow where the name changes, a badge at a
+// problem, and a sign at a file that is left out. The shapes differ, so it
+// never depends on colour alone.
+component Sign inherits Rectangle {
+    in property <int> status;
+    width: 14px;
+    height: 14px;
+    if root.status == 1: Text { text: "→"; color: Theme.text-faint; font-size: Theme.fs; accessible-role: none; }
+    if root.status == 2: Rectangle {
+        border-radius: self.width / 2;
+        background: Theme.danger;
+        Text { text: "!"; color: Theme.surface; font-size: 10px; font-weight: 700; accessible-role: none; }
+    }
+    if root.status == 3: Icon { source: @image-url("icons/ban.svg"); tint: Theme.warning; }
+}
+
+// One file: its name now, a sign, and the new name. The columns are the
+// same for all rows and for the header above them.
+export component FileRow inherits Rectangle {
+    in property <PreviewRow> file;
+    in property <int> index;
+    in property <length> old-x;
+    in property <length> old-width;
+    in property <length> new-x;
+    in property <length> new-width;
+    // How wide a letter of a name is.
+    in property <length> letter: 8px;
+    // The files were just renamed: the new names are what another run would give.
+    in property <bool> finished;
+    // The list gets the keys back.
+    callback take-focus();
+    callback pressed(bool, bool);
+    // A right-click, at this place in the window.
+    callback menu(length, length);
+
+    property <bool> editing: Names.editing == root.index;
+    // Tab goes on from the list to the buttons of its one selected row.
+    property <bool> in-reach: file.selected && Selection.count == 1;
+    property <color> tint: file.selected ? Theme.selected : over.has-hover ? Theme.surface-2 : transparent;
+    property <string> outcome: file.status == 2 ? Strings.problem(file.problem, file.problem-arg) + (file.problem-count > 1 ? "  (+" + (file.problem-count - 1) + ")" : "")
+        : file.status == 3 ? @tr("left out")
+        : file.status == 0 ? @tr("unchanged") : file.target;
+    function cells(width: length) -> int { return floor(width / root.letter); }
+
+    height: Theme.row-h;
+    accessible-role: list-item;
+    accessible-label: file.status == 1 ? @tr("{}, new name: {}", file.original, file.target) + (file.manual ? ", " + @tr("by hand") : "")
+        : file.status == 2 ? @tr("{}, problem: {}", file.original, root.outcome)
+        : file.original + ", " + root.outcome;
+    accessible-item-selected: file.selected;
+    background: root.tint;
+    // A faint line between rows helps the eye along wider rows.
+    if Theme.density > 0: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        x: Theme.s3;
+        width: parent.width - 2 * Theme.s3;
+        background: Theme.border.with-alpha(0.6);
+    }
+    if file.selected: Rectangle { x: 0; width: 3px; background: Theme.accent; }
+    // Around the row's content, so the pointer on one of the small buttons
+    // is still on the row.
+    over := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.pressed(e.modifiers.shift, e.modifiers.control || e.modifiers.meta);
+            }
+        }
+        // A companion is named after the file above it.
+        if file.role == 2: Text { x: root.old-x; width: 18px; text: "↳"; color: Theme.text-faint; font-size: Theme.fs; vertical-alignment: center; horizontal-alignment: left; accessible-role: none; }
+        MarkedName {
+            property <length> indent: file.role == 2 ? 18px : 0px;
+            x: root.old-x + self.indent;
+            width: root.old-width - self.indent;
+            name: file.original;
+            parts: Names.old-parts(file, root.cells(self.width));
+            ink: file.status == 3 || file.role == 2 ? Theme.text-faint : Theme.text;
+            plain: root.finished;
+        }
+        Sign { x: root.new-x - 12px - self.width; status: file.status; }
+        if root.editing: VerticalLayout {
+            x: root.new-x - 11px;
+            width: root.new-width + 11px;
+            alignment: center;
+            TextField {
+                mono: true;
+                inline: true;
+                text: Names.has-draft ? Names.draft : file.target-name != "" ? file.target-name : file.original;
+                accessible-label: @tr("New name, typed by hand");
+                init => { self.focus(); if Names.has-draft { self.cursor-to-end(); } else { self.select-all(); } }
+                edited(t) => { Names.draft = t; Names.has-draft = true; }
+                accepted(t) => { root.take-focus(); Names.stop(); Names.typed(root.index, t); }
+                cancelled => { root.take-focus(); Names.stop(); return accept; }
+            }
+        }
+        if !root.editing && file.status == 1: MarkedName {
+            x: root.new-x;
+            width: root.new-width - (file.manual ? by-hand.width + Theme.s2 : 0px);
+            name: file.target;
+            parts: Names.new-parts(file, root.cells(self.width));
+            ink: root.finished ? Theme.text-muted : file.adjusted ? Theme.warning : Theme.text;
+            weight: 500;
+            plain: root.finished;
+        }
+        if !root.editing && file.status != 1: Text {
+            x: root.new-x;
+            width: root.new-width;
+            text: root.outcome;
+            color: file.status == 2 ? Theme.danger : Theme.text-faint;
+            font-size: Theme.fs;
+            horizontal-alignment: left;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        by-hand := Rectangle {
+            visible: file.manual && !root.editing;
+            x: root.new-x + root.new-width - self.width;
+            width: mark.preferred-width + 12px;
+            height: 18px;
+            border-radius: 9px;
+            background: Theme.surface-3;
+            mark := Text { text: @tr("by hand"); font-size: 11px; color: Theme.text-muted; }
+        }
+        // The buttons lie over the end of the row, on its own colour: while
+        // they don't show, the name has the room.
+        if !root.editing: Rectangle {
+            property <bool> shown: over.has-hover || again.has-focus || pencil.has-focus || fix.has-focus || details.has-focus || leave.has-focus;
+            property <length> fade: 20px;
+            x: parent.width - self.width;
+            y: 0;
+            width: buttons.preferred-width + self.fade;
+            height: parent.height - (Theme.density > 0 ? 1px : 0px);
+            if shown: Rectangle {
+                Rectangle { x: 0; width: fade; background: @linear-gradient(90deg, root.tint.with-alpha(0) 0%, root.tint 100%); }
+                Rectangle { x: fade; width: parent.width - fade; background: root.tint; }
+            }
+            buttons := HorizontalLayout {
+                x: fade;
+                width: self.preferred-width;
+                padding-right: Theme.s3;
+                spacing: 2px;
+                again := RowButton {
+                    visible: file.manual;
+                    width: self.visible ? 24px : 0px;
+                    label: @tr("Use the recipe's name again");
+                    icon: @image-url("icons/rotate-ccw.svg");
+                    tab-stop: root.in-reach && self.visible;
+                    hot: shown;
+                    clicked => { root.take-focus(); Names.reset(root.index); }
+                }
+                pencil := RowButton {
+                    visible: file.status != 3 && file.role != 2;
+                    width: self.visible ? 24px : 0px;
+                    label: @tr("Type this name by hand (F2)");
+                    icon: @image-url("icons/pencil.svg");
+                    tab-stop: root.in-reach && self.visible;
+                    hot: shown;
+                    clicked => { Names.start(root.index); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    fix := Button {
+                        visible: file.status == 2;
+                        width: self.visible ? self.min-width : 0px;
+                        text: @tr("Fix");
+                        tip: @tr("Show the fixes for this problem");
+                        compact: true;
+                        opacity: shown ? 1 : 0;
+                        tab-stop: root.in-reach && self.visible;
+                        clicked => { Problems.open = true; Problems.opened(); }
+                    }
+                }
+                details := RowButton {
+                    label: @tr("File details");
+                    icon: @image-url("icons/info.svg");
+                    tab-stop: root.in-reach;
+                    hot: shown;
+                    clicked => { Selection.press(root.index, false, false); Details.open = true; Details.opened(); }
+                }
+                leave := RowButton {
+                    label: file.status == 3 ? @tr("Put this file back") : @tr("Leave this file out");
+                    icon: file.status == 3 ? @image-url("icons/rotate-ccw.svg") : @image-url("icons/ban.svg");
+                    tab-stop: root.in-reach;
+                    hot: shown || file.status == 3;
+                    clicked => { root.take-focus(); Files.toggle-exclude(root.index); }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,62 @@
+import { DiffPart } from "components.slint";
+import { TokenChip } from "fields.slint";
+
+// What the Inspect page shows: one example file, and its name after every
+// step of the recipe.
+
+// One step in the Workbench flow. state: 0 none, 1 applied, 2 skipped
+// (condition), 3 turned off, 4 failed (note), 5 not reached, 6 after the stop.
+// name: the file name after the step; folder: set when the step changed the folders.
+export struct FlowRow { kind: string, summary: string, enabled: bool, name: [DiffPart], folder: string, state: int, note: string }
+export struct PinRow { folder: string, original: string, target: [DiffPart], problem: bool }
+export struct CompanionRow { original: string, target: string }
+export global Inspect {
+    // The example file: where it is, its name now and the new one.
+    in property <bool> has-example;
+    in property <string> folder;
+    in property <string> original;
+    in property <[DiffPart]> target;
+    in property <string> dest;
+    in property <[TokenChip]> facts;
+    in property <int> problem-step: -1;
+    in property <string> problem-text;
+    in property <string> companion-of;
+    in property <[CompanionRow]> companions;
+    in property <bool> pinned;
+
+    // Other examples: earlier ones, random ones, pinned ones, found ones.
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    in property <int> pool;
+    in property <[PinRow]> pins;
+    in property <[string]> search-results;
+    callback back();
+    callback forward();
+    callback random();
+    callback pool-changed(int);
+    callback pin();
+    callback unpin(int);
+    callback show-pin(int);
+    callback search(string);
+    callback pick(int);
+    callback next-problem();
+
+    // The flow: the recipe item's summary, then the name after every step.
+    in property <int> file-count;
+    in property <string> filter-text;
+    in property <int> output-mode;
+    in property <[FlowRow]> flow;
+    in property <int> stop-at: -1;
+    callback stop(int);
+    callback clear-stop();
+
+    // The recipe as text, shown instead of its form.
+    in-out property <bool> text-view;
+    in property <string> text;
+    in property <string> text-error;
+    callback text-edited(string);
+
+    // The right pane's share of the width.
+    in-out property <float> ratio: 0.45;
+    callback ratio-committed(float);
+}

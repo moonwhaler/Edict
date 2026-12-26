@@ -7,11 +7,11 @@
 | Form | Meaning |
 |---|---|
 | `{token}` | A token's value, e.g. `{stem}` |
-| `{token\|filter}` | Filters, applied left to right: `{title\|trim\|title}` |
-| `{token:02}` | Zero-padded number (`:2`, `:02`, `:002` are equivalent) |
-| `{token:%Y-%m-%d}` | Date format |
-| `{a ?? b ?? 'text'}` | First value that is not missing |
-| `{token[0..8]}` | Characters 0 to 7; negative numbers count from the end |
+| `{token\|filter}` | Filters, applied left to right: `{stem\|trim\|title}` |
+| `{audio.track:02}` | Zero-padded number (`:2`, `:02`, `:002` are equivalent) |
+| `{modified:%Y-%m-%d}` | Date format; names of months and weekdays (`%B`, `%A`) are English |
+| `{audio.title ?? stem ?? 'text'}` | First value that is not missing. A format is for the values: `{exif.date ?? 'undated':%Y}` gives the year or the word |
+| `{hash.crc32[0..4]}` | Characters 0 to 3; negative numbers count from the end |
 | `{$param}` | A recipe parameter |
 | `{n}`, `{n.name}`, `{n:auto}` | Counters; `:auto` pads to the largest number |
 | `{{`, `}}` | Literal `{` and `}` |
@@ -34,6 +34,7 @@ Audio, image, video and hash tokens are read from the file's content (tags, EXIF
 | `orig.name` | text | Original file name. | `IMG_0042.JPG` |
 | `orig.stem` | text | Original name without extension. | `IMG_0042` |
 | `orig.ext` | text | Original extension. | `JPG` |
+| `orig.episode` | number | Episode number in the original name (S01E02, 1x02, Show - 02). | `2` |
 | `parent` | text | Name of the folder the item is in. | `Summer` |
 | `parent2` | text | Name of the folder above that. | `2024` |
 | `path` | text | Original path below the root, with /. | `2024/Summer/IMG_0042.JPG` |
@@ -138,7 +139,7 @@ Audio, image, video and hash tokens are read from the file's content (tags, EXIF
 | Token | Type | Meaning | Example |
 |---|---|---|---|
 | `media.date` | date/time | First of exif.date, video.date, audio.date. No file-time fallback. | `2024-07-14` |
-| `best.date` | date/time | The best date there is: media.date, else the file's modification time. Never missing. | `2024-07-14` |
+| `best.date` | date/time | The best date there is: media.date, else the file's modification time. Missing for songs tagged with a year alone. | `2024-07-14` |
 | `best.artist` | text | audio.albumartist, else audio.artist. | `Miles Davis` |
 | `media.width` | number | First of exif.width, video.width. | `6000` |
 | `media.height` | number | First of exif.height, video.height. | `4000` |
@@ -157,23 +158,23 @@ Audio, image, video and hash tokens are read from the file's content (tags, EXIF
 
 | Filter | Meaning | Example |
 |---|---|---|
-| `lower` | Lower case. | `{title\|lower}` |
+| `lower` | Lower case. | `{audio.title\|lower}` |
 | `upper` | Upper case. | `{ext\|upper}` |
-| `title` | Capitalise every word, lower-case the rest. | `{album\|title}` |
+| `title` | Capitalise every word, lower-case the rest. Episode codes, Roman numerals and words such as "DNA" or "iPhone" stay. | `{audio.album\|title}` |
 | `sentence` | Capitalise the first letter, lower-case the rest. | `{stem\|sentence}` |
-| `trim` | Remove spaces at both ends. | `{artist\|trim}` |
+| `trim` | Remove spaces at both ends. | `{audio.artist\|trim}` |
 | `collapse` | Turn runs of whitespace into single spaces and trim. | `{stem\|collapse}` |
 | `replace(find, with)` | Replace every occurrence of a text. | `{stem\|replace('_', ' ')}` |
 | `remove(text)` | Remove every occurrence of a text. | `{stem\|remove(' (copy)')}` |
-| `default(text)` | Use `text` when the value is empty. (A missing value needs `??` instead.) | `{album\|default('Unknown')}` |
-| `first(n)` | The first n characters. | `{artist\|first(1)}` |
+| `default(text)` | Use `text` when the value is empty. (A missing value needs `??` instead.) | `{audio.album\|default('Unknown')}` |
+| `first(n)` | The first n characters. | `{audio.artist\|first(1)}` |
 | `last(n)` | The last n characters. | `{stem\|last(4)}` |
-| `lpad(width, char=' ')` | Pad on the left to a minimum width. | `{disc\|lpad(2, '0')}` |
+| `lpad(width, char=' ')` | Pad on the left to a minimum width. | `{audio.disc\|lpad(2, '0')}` |
 | `rpad(width, char=' ')` | Pad on the right to a minimum width. | `{stem\|rpad(10, '_')}` |
-| `num` | The leading whole number of a text ("03/12" becomes 3). | `{track\|num:02}` |
+| `num` | The leading whole number of a text ("03/12" becomes 3). | `{audio.comment\|num:02}` |
 | `roman` | A number as lower-case Roman numerals (1 to 3999). | `{n\|roman\|upper}` |
 | `alpha` | A number as letters: 1 = a, 26 = z, 27 = aa. | `{n\|alpha}` |
-| `ascii` | Transliterate to plain ASCII: "Ä" becomes "A", "ß" "ss", "北京" "Bei Jing". | `{artist\|ascii}` |
+| `ascii` | Transliterate to plain ASCII: "Ä" becomes "A", "ß" "ss", "北京" "Bei Jing". | `{audio.artist\|ascii}` |
 | `lookup(table)` | Replace the value with its entry in a recipe `[[lookup]]` table. No entry: missing (use `??` for a fallback). | `{audio.artist\|lookup('artists') ?? audio.artist}` |
 | `format(spec)` | A date as text in a strftime format; useful in conditions. | `{exif.date\|format('%Y')}` |
 | `utc` | A date/time converted to UTC (dates use local time by default). | `{modified\|utc:%H%M}` |
@@ -184,9 +185,9 @@ Audio, image, video and hash tokens are read from the file's content (tags, EXIF
 
 | Form | Meaning |
 |---|---|
-| `a == b`, `a != b` | Equal / not equal. Text ignores case, numbers compare as numbers |
+| `ext == 'jpg'`, `ext != 'jpg'` | Equal / not equal. Text ignores case, numbers compare as numbers |
 | `<`, `<=`, `>`, `>=` | Order: numbers, dates (`exif.date >= '2024-01-01'`), else text. A date without a time stands for the whole day: `== '2024-07-14'` is true all that day and `<= '2024-07-14'` includes it. With a time (`'2024-07-14 10:30'`) it is exact to the minute, or to the second when seconds are written. A year (`'2024'`) or a month (`'2024-07'`) alone stands for all of it. Other text compared with a date token is an error. |
-| `a ~ 'regex'` | Regular expression search (`(?i)` for case-insensitive) |
+| `stem ~ 'regex'` | Regular expression search (`(?i)` for case-insensitive). Write `\\` for a backslash: `'\\d'` finds a digit |
 | `ext in ['jpg', 'png']` | One of a list |
 | `exists(audio.album)` | The token has a value |
 | `not`, `and`, `or`, `( )` | Combine conditions |

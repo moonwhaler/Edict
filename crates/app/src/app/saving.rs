@@ -1,12 +1,13 @@
 //! Keeps the settings and the session on disk.
 
 use super::*;
+use crate::messages::Notice;
 
 impl Ctx {
     pub(super) fn save_workspace(&self) {
         let file = {
             let st = self.st.borrow();
-            let Some(d) = &st.dirs else { return };
+            let Some(d) = st.dirs.as_ref().filter(|_| st.keeps_session()) else { return };
             (d.workspace(), persist::workspace_text(&st.workspace()))
         };
         self.write(file);
@@ -24,7 +25,7 @@ impl Ctx {
     fn write(&self, (path, text): (PathBuf, std::io::Result<String>)) {
         match text {
             Ok(text) => self.saver.write(path, text),
-            Err(e) => self.save_failed(&e.to_string()),
+            Err(e) => self.save_failed(e),
         }
         if cfg!(test) {
             self.saver.flush();
@@ -32,12 +33,12 @@ impl Ctx {
     }
 
     /// Says once that nothing can be saved.
-    pub(super) fn save_failed(&self, error: &str) {
+    pub(super) fn save_failed(&self, error: std::io::Error) {
         if std::mem::replace(&mut self.st.borrow_mut().save_failure_shown, true) {
             return;
         }
         if let Some(ui) = self.ui() {
-            self.toast(ui.global::<Strings>().invoke_save_failed(error.into()), false);
+            self.toast(ui.global::<Strings>().invoke_save_failed(Notice::from(error).text().into()));
         }
     }
 

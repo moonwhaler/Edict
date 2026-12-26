@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::fields::{Field, FieldKind, unset};
-use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, yes};
+use super::{CheckCtx, EvalCtx, Fault, FieldIssue, Label, NameParts, Step, yes};
 use crate::text;
 
 fn sixty_four() -> usize {
@@ -39,6 +39,11 @@ fn trim_end(s: &str) -> &str {
     s.trim_end_matches(|c: char| c.is_whitespace() || "-_.,;:".contains(c))
 }
 
+/// Whether `c` separates words: `my_long_name` has three.
+fn between_words(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '-' | '_' | '.')
+}
+
 impl Shorten {
     pub(super) const FIELDS: &[Field] = &[
         Field::new("max", FieldKind::Number { min: 1, max: i64::MAX }),
@@ -55,8 +60,8 @@ impl Shorten {
         let mut cut: &str = &hard;
         if self.at_word {
             let next = text::slice(s, Some(keep as i64), Some(keep as i64 + 1));
-            if !next.starts_with(char::is_whitespace)
-                && let Some(p) = hard.rfind(char::is_whitespace)
+            if !next.starts_with(between_words)
+                && let Some(p) = hard.rfind(between_words)
                 && !trim_end(&hard[..p]).is_empty()
             {
                 cut = &hard[..p];
@@ -72,17 +77,13 @@ impl Shorten {
 }
 
 impl Step for Shorten {
-    fn apply(&self, _ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+    fn apply(&self, _ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
         parts.stem = self.shorten(&parts.stem);
         Ok(())
     }
 
     fn check(&self, _ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
-        if self.max == 0 {
-            vec![FieldIssue { field: "max".into(), message: "the length must be at least 1".into() }]
-        } else {
-            Vec::new()
-        }
+        if self.max == 0 { vec![FieldIssue::new("max", Fault::LengthZero)] } else { Vec::new() }
     }
 
     fn summary(&self, _label: Label<'_>) -> String {
@@ -107,5 +108,7 @@ mod tests {
             "e\u{301}e\u{301}e\u{301}"
         );
         assert_eq!(s.shorten("Hello world - again"), "Hello world");
+        assert_eq!(s.shorten("my_long_holiday_name"), "my_long");
+        assert_eq!(s.shorten("my.long.name.of.a.trip"), "my.long.name");
     }
 }

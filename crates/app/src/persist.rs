@@ -1,6 +1,7 @@
 //! Settings, workspace and the per-user folders.
 
 use std::collections::HashMap;
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
@@ -197,6 +198,9 @@ pub struct Workspace {
     /// The recipe's text when it was last opened or saved.
     #[serde(default)]
     pub recipe_saved: Option<String>,
+    /// The text of its file when it was last read or written.
+    #[serde(default)]
+    pub recipe_on_disk: Option<String>,
     #[serde(default)]
     pub dirty: bool,
     #[serde(default)]
@@ -288,6 +292,19 @@ pub fn load_settings(d: &Dirs) -> Loaded<(Settings, Checks)> {
 
 pub fn settings_text(settings: &Settings, checks: Checks) -> io::Result<String> {
     toml::to_string(&SettingsFile { settings: settings.clone(), checks }).map_err(io::Error::other)
+}
+
+/// Takes the lock of the window that keeps the workspace: held until the file
+/// is closed, at the latest when the app ends. `None` while another window
+/// holds it.
+pub fn lock_workspace(d: &Dirs) -> io::Result<Option<File>> {
+    std::fs::create_dir_all(&d.data)?;
+    let file = OpenOptions::new().create(true).truncate(false).write(true).open(d.data.join("workspace.lock"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
 }
 
 /// The saved workspace. One with a recipe that can't be read counts as

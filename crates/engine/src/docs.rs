@@ -1,5 +1,5 @@
 //! Reference documentation generated from the registries, so it can never
-//! drift from the code (CI regenerates and compares it).
+//! drift from the code (`tests/docs.rs` compares it).
 
 use std::fmt::Write;
 
@@ -15,11 +15,11 @@ pub fn reference_markdown() -> String {
         s,
         "| Form | Meaning |\n|---|---|\n\
 | `{{token}}` | A token's value, e.g. `{{stem}}` |\n\
-| `{{token\\|filter}}` | Filters, applied left to right: `{{title\\|trim\\|title}}` |\n\
-| `{{token:02}}` | Zero-padded number (`:2`, `:02`, `:002` are equivalent) |\n\
-| `{{token:%Y-%m-%d}}` | Date format |\n\
-| `{{a ?? b ?? 'text'}}` | First value that is not missing |\n\
-| `{{token[0..8]}}` | Characters 0 to 7; negative numbers count from the end |\n\
+| `{{token\\|filter}}` | Filters, applied left to right: `{{stem\\|trim\\|title}}` |\n\
+| `{{audio.track:02}}` | Zero-padded number (`:2`, `:02`, `:002` are equivalent) |\n\
+| `{{modified:%Y-%m-%d}}` | Date format; names of months and weekdays (`%B`, `%A`) are English |\n\
+| `{{audio.title ?? stem ?? 'text'}}` | First value that is not missing. A format is for the values: `{{exif.date ?? 'undated':%Y}}` gives the year or the word |\n\
+| `{{hash.crc32[0..4]}}` | Characters 0 to 3; negative numbers count from the end |\n\
 | `{{$param}}` | A recipe parameter |\n\
 | `{{n}}`, `{{n.name}}`, `{{n:auto}}` | Counters; `:auto` pads to the largest number |\n\
 | `{{{{`, `}}}}` | Literal `{{` and `}}` |\n"
@@ -56,9 +56,9 @@ pub fn reference_markdown() -> String {
         "`when` on a step runs the step only for files where the condition holds; `[filter] when` keeps only \
          those files. Values are written like template expressions, without braces.\n\n\
 | Form | Meaning |\n|---|---|\n\
-| `a == b`, `a != b` | Equal / not equal. Text ignores case, numbers compare as numbers |\n\
+| `ext == 'jpg'`, `ext != 'jpg'` | Equal / not equal. Text ignores case, numbers compare as numbers |\n\
 | `<`, `<=`, `>`, `>=` | Order: numbers, dates (`exif.date >= '2024-01-01'`), else text. A date without a time stands for the whole day: `== '2024-07-14'` is true all that day and `<= '2024-07-14'` includes it. With a time (`'2024-07-14 10:30'`) it is exact to the minute, or to the second when seconds are written. A year (`'2024'`) or a month (`'2024-07'`) alone stands for all of it. Other text compared with a date token is an error. |\n\
-| `a ~ 'regex'` | Regular expression search (`(?i)` for case-insensitive) |\n\
+| `stem ~ 'regex'` | Regular expression search (`(?i)` for case-insensitive). Write `\\\\` for a backslash: `'\\\\d'` finds a digit |\n\
 | `ext in ['jpg', 'png']` | One of a list |\n\
 | `exists(audio.album)` | The token has a value |\n\
 | `not`, `and`, `or`, `( )` | Combine conditions |\n\
@@ -72,4 +72,39 @@ pub fn reference_markdown() -> String {
          checked on the original name, before the steps run."
     );
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::steps::{CheckCtx, CondPlace, check_condition, check_template};
+
+    /// The code spans of the first column of the tables below `heading`.
+    fn forms(heading: &str) -> Vec<String> {
+        let text = reference_markdown();
+        let section = text.split("\n## ").find(|s| s.starts_with(heading)).unwrap();
+        let rows = section.lines().filter(|l| l.starts_with("| `"));
+        let first = rows.map(|l| l.replace("\\|", "\u{1}").split('|').nth(1).unwrap().replace('\u{1}', "|"));
+        first.flat_map(|c| c.split('`').skip(1).step_by(2).map(str::to_owned).collect::<Vec<_>>()).collect()
+    }
+
+    #[test]
+    fn every_example_is_valid() {
+        let (params, tables) = (["param".to_owned()], ["artists".to_owned()]);
+        let counters = [None, Some("name".to_owned())];
+        let ctx = CheckCtx { params: &params, counters: &counters, tables: &tables, parts: &[] };
+        let syntax = forms("Syntax").into_iter().filter(|f| f != "{token}" && f != "{token|filter}");
+        let filters = FILTERS.iter().map(|f| f.example.to_owned());
+        let inline = ["{stem}", "{stem|trim|title}", "{exif.date ?? 'undated':%Y}"].map(str::to_owned);
+        for example in syntax.chain(filters).chain(inline) {
+            let escape = example == "{{" || example == "}}";
+            assert!(escape || example.contains('{'), "{example}");
+            assert_eq!(check_template("example", &example, &ctx), [], "{example}");
+        }
+        let conditions = forms("Conditions");
+        assert!(conditions.len() > 8);
+        for example in conditions.iter().filter(|c| c.contains(['\'', '.'])) {
+            assert_eq!(check_condition("example", example, &ctx, CondPlace::Step), [], "{example}");
+        }
+    }
 }

@@ -3,13 +3,15 @@
 //! step, and the saved workspace and the preview job are built from it.
 
 use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use edict_engine::fault::Fault;
+use edict_engine::files::read_text;
 use edict_engine::names::NameRules;
 use edict_engine::plan::ConflictPolicy;
 use edict_engine::recipe::{self, Issue, Recipe, RecipeError};
-use edict_engine::scan::resolve_inputs;
 use serde::{Deserialize, Serialize};
 
 use crate::persist::{EncodedPath, Workspace};
@@ -20,7 +22,7 @@ use crate::worker::{Inputs, Job};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Checks {
-    /// 0 stop, 1 skip, 2 add a number.
+    /// 0 shows a problem, 1 keeps the old name, 2 adds a number.
     pub policy: i32,
     pub portable: bool,
 }
@@ -42,6 +44,11 @@ pub struct Session {
     original: Option<String>,
     /// What [`Session::text`] gave when the recipe was last opened or saved.
     saved: Option<String>,
+    /// The text of the recipe's file when it was last read or written.
+    on_disk: Option<String>,
+    /// What [`Session::text`] gave for a starter just opened: until it is
+    /// changed there is nothing to lose.
+    starter: Option<String>,
     /// Tells the recipes opened one after the other apart.
     document: u64,
     pub checks: Checks,
@@ -50,18 +57,20 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn new(name: &str, checks: Checks) -> Self {
+    pub fn new(checks: Checks) -> Self {
         let mut s = Self {
             inputs: Arc::default(),
             excluded: Arc::default(),
             removed: Arc::default(),
             manual: Arc::default(),
-            recipe: Recipe::new(name),
+            recipe: Recipe::new(""),
             selected_step: -1,
             params: HashMap::new(),
             source: None,
             original: None,
             saved: None,
+            on_disk: None,
+            starter: None,
             document: 0,
             checks,
             generation: 0,
@@ -71,12 +80,11 @@ impl Session {
         s
     }
 
-    /// The session `workspace` holds; with an empty recipe called `untitled`
-    /// when it holds none.
-    pub fn restore(workspace: Workspace, checks: Checks, untitled: &str) -> Self {
-        let mut s = Self::new(untitled, checks);
+    /// The session `workspace` holds; with an empty recipe when it holds none.
+    pub fn restore(workspace: Workspace, checks: Checks) -> Self {
+        let mut s = Self::new(checks);
         let w = workspace;
-        s.inputs = Arc::new(Inputs { paths: resolve_inputs(&w.inputs.paths), ..w.inputs });
+        s.inputs = Arc::new(w.inputs);
         s.excluded = Arc::new(w.excluded.into_iter().collect());
         s.removed = Arc::new(w.removed.into_iter().collect());
         s.manual = Arc::new(w.manual.into_iter().map(|(p, name)| (p.0, name)).collect());
@@ -90,6 +98,7 @@ impl Session {
             s.source = source;
             s.original = w.recipe_original;
             s.saved = if w.dirty { w.recipe_saved } else { s.text().ok() };
+            s.on_disk = w.recipe_on_disk;
         }
         s
     }
@@ -107,6 +116,8 @@ impl Session {
             source,
             original,
             saved,
+            on_disk,
+            starter: _,
             document: _,
             checks: _,
             generation: _,
@@ -121,6 +132,7 @@ impl Session {
             recipe_source: source.clone().map(EncodedPath),
             recipe_original: original.clone(),
             recipe_saved: saved.clone(),
+            recipe_on_disk: on_disk.clone(),
             dirty: self.dirty(),
             params: params.clone(),
         }
@@ -157,7 +169,15 @@ impl Session {
     /// the disk.
     pub fn touch(&mut self, rescan: bool) {
         self.generation += 1;
-        self.scan_epoch += u64::from(rescan);
+        if rescan {
+            self.rescan();
+        }
+    }
+
+    /// Marks what was read from the disk as outdated; the preview still shows
+    /// this state.
+    pub fn rescan(&mut self) {
+        self.scan_epoch += 1;
     }
 
     /// Goes to another state of this session. The counters go on.
@@ -229,16 +249,13 @@ impl Session {
         Arc::make_mut(&mut self.removed).extend(paths.iter().cloned());
     }
 
-    /// Takes the files and folders off the list that no longer exist. Gives
-    /// their number.
-    pub fn drop_missing(&mut self) -> usize {
+    /// Lists each of these files and folders under its path on disk, and takes
+    /// those without one off the list.
+    pub fn relist(&mut self, on_disk: &HashMap<PathBuf, Option<PathBuf>>) {
         let paths = &mut Arc::make_mut(&mut self.inputs).paths;
-        let before = paths.len();
-        paths.retain(|p| p.symlink_metadata().is_ok());
-        before - paths.len()
+        *paths = paths.drain(..).filter_map(|p| on_disk.get(&p).cloned().unwrap_or(Some(p))).collect();
     }
 
-    #[cfg(test)]
     pub fn typed_names(&self) -> &HashMap<PathBuf, String> {
         &self.manual
     }
@@ -253,21 +270,24 @@ impl Session {
     }
 
     /// Follows the files a run or an undo moved. A typed name has done its job
-    /// once a run gave it to its file.
-    pub fn follow(&mut self, moves: &Moves, names_used: bool) {
+    /// once a run gave it to its file: these are returned, by the path the file
+    /// had before.
+    pub fn follow(&mut self, moves: &Moves, names_used: bool) -> HashMap<PathBuf, String> {
         let follow = |paths: &HashSet<PathBuf>| Arc::new(paths.iter().map(|p| moves.follow(p)).collect());
         self.excluded = follow(&self.excluded);
         self.removed = follow(&self.removed);
         for p in &mut Arc::make_mut(&mut self.inputs).paths {
             *p = moves.follow(p);
         }
-        self.manual = Arc::new(
-            self.manual
-                .iter()
-                .filter(|(p, _)| !(names_used && moves.renamed(p)))
-                .map(|(p, name)| (moves.follow(p), name.clone()))
-                .collect(),
-        );
+        let (used, kept): (HashMap<_, _>, HashMap<_, _>) =
+            self.manual.iter().map(|(p, n)| (p.clone(), n.clone())).partition(|(p, _)| names_used && moves.renamed(p));
+        self.manual = Arc::new(kept.into_iter().map(|(p, name)| (moves.follow(&p), name)).collect());
+        used
+    }
+
+    /// Gives a file its typed name back, unless it has a newer one.
+    pub fn restore_name(&mut self, path: PathBuf, name: String) {
+        Arc::make_mut(&mut self.manual).entry(path).or_insert(name);
     }
 
     // Recipe
@@ -275,6 +295,11 @@ impl Session {
     /// The folder the recipe's lookup files are relative to.
     fn base(&self) -> Option<&Path> {
         self.source.as_deref().and_then(Path::parent)
+    }
+
+    /// Tells the recipes opened one after the other apart.
+    pub fn document(&self) -> u64 {
+        self.document
     }
 
     pub fn source(&self) -> Option<&Path> {
@@ -300,9 +325,24 @@ impl Session {
     /// for as long as they are part of the recipe.
     pub fn issues(&self) -> Vec<Issue> {
         self.text().and_then(|text| recipe::parse_with_base(&text, self.base())).map_or_else(
-            |e| vec![Issue { path: String::new(), message: e.to_string(), blocks_run: true }],
+            |e| vec![Issue::blocking("", Fault::NotARecipe(e.to_string()))],
             |l| l.issues.into_iter().filter(|i| i.blocks_run).collect(),
         )
+    }
+
+    /// Whether the recipe has edits that opening another one loses.
+    pub fn unsaved(&self) -> bool {
+        self.dirty() && (self.starter.is_none() || self.starter != self.text().ok())
+    }
+
+    /// Whether the recipe's file is no longer the one it was opened from or
+    /// saved to. A file that is gone is not: a save writes it again.
+    pub fn changed_on_disk(&self) -> bool {
+        let (Some(file), Some(known)) = (&self.source, &self.on_disk) else { return false };
+        match read_text(file) {
+            Ok(text) => text != *known,
+            Err(e) => e.kind() != ErrorKind::NotFound,
+        }
     }
 
     /// Replaces the recipe. One without an `origin` (its text, and its file if
@@ -315,12 +355,14 @@ impl Session {
         self.selected_step = selected_step;
         self.params.clear();
         (self.original, self.source) = origin.map_or((None, None), |(text, file)| (Some(text), file));
-        self.saved = if opened { self.text().ok() } else { None };
+        self.on_disk = self.original.clone().filter(|_| self.source.is_some());
+        let text = self.text().ok();
+        (self.saved, self.starter) = if opened { (text, None) } else { (None, text) };
     }
 
-    /// Opens an empty recipe.
-    pub fn open_new(&mut self, name: &str) {
-        self.open(Recipe::new(name), None, -1);
+    /// Opens an empty recipe. It has no name until it is saved.
+    pub fn open_new(&mut self) {
+        self.open(Recipe::new(""), None, -1);
         self.saved = self.text().ok();
     }
 
@@ -346,8 +388,10 @@ impl Session {
     /// `text` (see [`Session::text`]) was written to `file`.
     pub fn saved_as(&mut self, file: PathBuf, text: String) {
         self.source = Some(file);
+        self.on_disk = Some(text.clone());
         self.original = Some(text);
         self.saved = self.text().ok();
+        self.starter = None;
         self.read_lookups();
     }
 
@@ -364,6 +408,8 @@ impl Session {
         if self.document == other.document {
             self.source.clone_from(&other.source);
             self.saved.clone_from(&other.saved);
+            self.on_disk.clone_from(&other.on_disk);
+            self.starter = None;
         }
     }
 }
@@ -418,7 +464,7 @@ mod tests {
     const TEXT: &str = "schema = 1\nname = \"t\"\n# mine\n[[param]]\nid = \"who\"\n[[step]]\ntype = \"number\"\n";
 
     fn opened(text: &str, file: Option<&str>) -> Session {
-        let mut s = Session::new("Untitled", Checks::default());
+        let mut s = Session::new(Checks::default());
         s.open(recipe::parse(text).unwrap().recipe, Some((text.to_owned(), file.map(PathBuf::from))), -1);
         s
     }
@@ -447,7 +493,7 @@ mod tests {
         let files: Vec<PathBuf> = (0..20_000).map(|i| PathBuf::from(format!("/some/folder/{i}.jpg"))).collect();
         let moves: Vec<_> = files.iter().map(|p| (p.clone(), p.with_extension("jpeg"))).collect();
         let started = std::time::Instant::now();
-        let mut s = Session::new("x", Checks::default());
+        let mut s = Session::new(Checks::default());
         s.add_paths(&files);
         s.add_paths(&files);
         s.exclude(files.iter().cloned());
@@ -461,11 +507,12 @@ mod tests {
     #[test]
     fn typed_names_stay_with_their_files_until_used() {
         let moves = [(PathBuf::from("/d/a"), PathBuf::from("/d/b")), (PathBuf::from("/d"), PathBuf::from("/e"))];
-        let mut s = Session::new("x", Checks::default());
+        let mut s = Session::new(Checks::default());
         s.set_name("/d/a".into(), Some("b".into()));
         s.set_name("/d/other".into(), Some("typed".into()));
         let mut undone = s.clone();
-        s.follow(&Moves::new(&moves), true);
+        let used = s.follow(&Moves::new(&moves), true);
+        assert_eq!(used, HashMap::from([(PathBuf::from("/d/a"), "b".to_owned())]));
         assert_eq!(*s.typed_names(), HashMap::from([(PathBuf::from("/e/other"), "typed".to_owned())]));
         undone.follow(&Moves::new(&moves), false);
         assert_eq!(undone.typed_names().get(Path::new("/e/b")).map(String::as_str), Some("b"));
@@ -512,11 +559,13 @@ mod tests {
             source,
             original,
             saved,
+            on_disk,
+            starter: _,  // a new start asks
             document: _, // tells states of one run of the app apart
             checks,
             generation: _,
             scan_epoch: _,
-        } = Session::restore(loaded.value, s.checks, "Untitled");
+        } = Session::restore(loaded.value, s.checks);
         assert_eq!(inputs, s.inputs);
         assert_eq!(excluded, s.excluded);
         assert_eq!(removed, s.removed);
@@ -527,6 +576,7 @@ mod tests {
         assert_eq!(source, s.source);
         assert_eq!(original, s.original);
         assert_eq!(saved, s.saved);
+        assert_eq!(on_disk, s.on_disk);
         assert_eq!(checks, s.checks, "comes with the settings");
     }
 
@@ -541,7 +591,7 @@ mod tests {
                 r##"{{"inputs":{{"paths":[{path}],"recursive":true,"hidden":false}},"excluded":[{path}],"manual":[[{path},"n.txt"]],
                 "recipe_text":"schema = 1\nname = \"t\"\n","recipe_source":"/r/t.toml","recipe_original":"# c\nschema = 1\nname = \"t\"\n","dirty":{dirty},"params":{{"a":"b"}}}}"##
             );
-            let s = Session::restore(serde_json::from_str(&json).unwrap(), Checks::default(), "Untitled");
+            let s = Session::restore(serde_json::from_str(&json).unwrap(), Checks::default());
             assert_eq!(s.inputs().paths, std::slice::from_ref(&file));
             assert!(s.inputs().recursive && s.is_excluded(&file));
             assert_eq!(s.typed_names()[&file], "n.txt");
@@ -573,7 +623,7 @@ mod tests {
 
     #[test]
     fn files_taken_off_come_back_when_added_again() {
-        let mut s = Session::new("x", Checks::default());
+        let mut s = Session::new(Checks::default());
         s.add_paths(&["/d".into(), "/f".into(), "/f".into()]);
         assert_eq!(s.inputs().paths.len(), 2);
         s.remove(&["/d/a".into(), "/d/b".into(), "/f".into()]);

@@ -7,22 +7,27 @@ import "fonts/IBMPlexMono-Medium.ttf";
 import "fonts/IBMPlexMono-SemiBold.ttf";
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Strings } from "strings.slint";
-import { Button, TextField, Toggle, Modal, Pressable, SectionTitle, SidePanel, Splitter, Segmented, Select, DiffPart, Tip, WindowSize } from "components.slint";
-import { WorkbenchPage, Inspect, FlowRow, PinRow, CompanionRow } from "workbench.slint";
-import { PreviewPane, Files, PreviewRow, Goals, GoalCard, NameHint, Names, Selection } from "preview.slint";
+import { Command, Strings } from "strings.slint";
+import { Button, TextField, Modal, Pressable, SectionTitle, SidePanel, Splitter, Segmented, Select, DiffPart, Tip, WindowSize } from "components.slint";
+import { TopBar } from "topbar.slint";
+import { Toast, ToastAction } from "toast.slint";
+import { RenameBar } from "renamebar.slint";
+import { Inspect, FlowRow, PinRow, CompanionRow } from "inspect.slint";
+import { WorkbenchPage } from "workbench.slint";
+import { Choice, Files, PreviewRow, Goals, GoalCard, NameHint, Names, Selection, SelectionAction } from "files.slint";
+import { PreviewPane } from "preview.slint";
 import { Details, DetailsPanel, FileValue } from "inspector.slint";
-import { Palette, PalettePanel, PaletteItem } from "palette.slint";
+import { Palette, PalettePanel, PaletteGroup, PaletteItem } from "palette.slint";
 import { Example, ExamplePanel, ExampleProposal } from "example.slint";
 import { Problems, ProblemsPanel, ProblemGroup, FixOffer, CoverageNote } from "problems.slint";
 import { Fields, StepForm, SentencePart, OptionsForm, OptionSection, Conditions, CondRow, Field, Span, TokenChip, TokenSearch } from "fields.slint";
-import { RecipePanel, CurrentRecipe, Library, Groups, StepCard, ParamField, LibraryItem } from "recipe.slint";
+import { RecipePanel, CurrentRecipe, Library, Groups, GroupAction, StepCard, ParamField, LibraryItem } from "recipe.slint";
 
-import { Util } from "strings.slint";
+import { Util } from "util.slint";
 import { Dates, DateParts, MonthGrid } from "datepick.slint";
-export { CurrentRecipe, Library, LibraryItem, Fields, Files, Inspect, Theme, Strings, Util, Dates, DateParts, MonthGrid, TokenSearch, Selection, Tip, Groups, Example, ExampleProposal, Palette, PaletteItem, NameHint, OptionsForm, OptionSection, Conditions, CondRow, Details, FileValue, Names, CoverageNote, Problems, ProblemGroup, FixOffer, StepForm, SentencePart, Goals, GoalCard, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
+export { Choice, Command, GroupAction, PaletteGroup, SelectionAction, ToastAction, CurrentRecipe, Library, LibraryItem, Fields, Files, Inspect, Theme, Strings, Util, Dates, DateParts, MonthGrid, TokenSearch, Selection, Tip, Groups, Example, ExampleProposal, Palette, PaletteItem, NameHint, OptionsForm, OptionSection, Conditions, CondRow, Details, FileValue, Names, CoverageNote, Problems, ProblemGroup, FixOffer, StepForm, SentencePart, Goals, GoalCard, PreviewRow, StepCard, Field, ParamField, Span, TokenChip, DiffPart, FlowRow, PinRow, CompanionRow }
 
-export struct HistoryRow { id: string, time: string, is-undo: bool, renames: int, status: string, undone: bool, can-undo: bool }
+export struct HistoryRow { id: string, time: string, recipe: string, is-undo: bool, renames: int, status: string, undone: bool, can-undo: bool }
 
 // A block of settings: one framed card, its rows divided by hairlines.
 component SettingGroup inherits Rectangle {
@@ -84,11 +89,14 @@ export component AppWindow inherits Window {
     // Smallest widths of the preview and the docked recipe panel.
     property <length> min-preview: 420px;
     property <length> min-recipe: 320px;
+    // A wide window shows the panel no wider than this until it is dragged.
+    property <length> max-recipe: 520px;
+    property <float> default-ratio: 0.34;
     property <length> top-bar: 52px;
     property <length> bottom-bar: 56px;
     property <length> recipe-width: root.narrow
         ? min(440px, root.width * 0.92)
-        : max(root.min-recipe, min(root.width * root.recipe-ratio, root.width - root.min-preview - 7px));
+        : max(root.min-recipe, min(root.width * root.recipe-ratio, root.recipe-ratio == root.default-ratio ? root.max-recipe : root.width, root.width - root.min-preview - 7px));
 
     // Mode: 0 Rename (all files), 1 Inspect (one file, step by step)
     in-out property <int> mode;
@@ -99,21 +107,30 @@ export component AppWindow inherits Window {
     in property <int> rename-action;
     in property <bool> can-rename;
     callback rename();
+    // A run is done and nothing changed since: how many files it was about
+    // (what it did is rename-action), 0 otherwise. can-rename is false then.
+    in property <int> finished-count;
+    callback rename-again();
+    callback undo-last-run();
     callback undo-edit();
     callback redo-edit();
 
     // Overlays
     in property <string> confirm-text;
+    // The question is about replacing a file, not about losing edits.
+    in property <bool> confirm-replace;
     callback confirm-done(bool);
     in property <string> prompt-title;
     in-out property <string> prompt-value;
     callback prompt-done(bool);
     in property <string> toast;
-    in property <bool> toast-undo;
-    // The toast offers to take back an edit (a fix), not a rename run.
-    in property <bool> toast-edit;
-    callback toast-action();
+    in property <ToastAction> toast-action;
+    callback follow-example();
     callback toast-dismiss();
+    // It is under the pointer or has the focus: it must not go away by itself.
+    out property <bool> toast-held;
+    callback toast-held-changed();
+    changed toast-held => { root.toast-held-changed(); }
     in property <bool> running;
     in property <float> progress;
     in property <string> progress-text;
@@ -121,11 +138,18 @@ export component AppWindow inherits Window {
     in property <string> failure;
     callback failure-choice(int);
     in property <string> recovery;
+    // Files are missing: the interrupted run can't simply go on.
+    in property <bool> recovery-stuck;
     callback recovery-choice(int);
     // What a run or an undo could not put back.
     in-out property <string> report;
+    // The run whose files were replaced since, when the report is about its undo.
+    in property <string> replaced-undo;
+    callback rename-back-anyway(string);
     in property <bool> history-open;
     in property <[HistoryRow]> history;
+    // What of it can't be read.
+    in property <string> history-note;
     callback open-history();
     callback close-history();
     callback undo-run(string);
@@ -159,11 +183,18 @@ export component AppWindow inherits Window {
     // The toast has the focus, which would end with it.
     property <bool> toast-focus;
     changed toast => {
-        if root.toast == "" && root.toast-focus {
-            root.toast-focus = false;
-            root.focus-page();
+        if root.toast == "" {
+            root.toast-held = false;
+            if root.toast-focus {
+                root.toast-focus = false;
+                root.focus-page();
+            }
         }
     }
+    // The part of the page left of the divider: messages stay clear of the settings.
+    property <length> main-pane: root.narrow ? root.width
+        : root.mode == 0 ? root.width - root.recipe-width
+        : root.width * (1 - Inspect.ratio);
     // The Inspect page exists only in its mode and watches this count.
     property <int> page-calls;
     function focus-page() {
@@ -200,75 +231,31 @@ export component AppWindow inherits Window {
             width: parent.width;
             height: parent.height;
             // Top bar
-            top := Rectangle {
+            TopBar {
                 height: root.top-bar;
-                background: Theme.surface;
-                border-width: 1px;
-                border-color: Theme.border;
-                // How long the labels are differs between languages: without
-                // room for all of them, buttons with an icon show only that.
-                labels := Text {
-                    visible: false;
-                    font-size: Theme.fs;
-                    font-weight: 600;
-                    text: @tr("Rename") + @tr("Inspect") + @tr("Add files…") + @tr("Add folder…") + @tr("Subfolders") + @tr("Clear") + @tr("Commands  Ctrl+K") + @tr("History") + @tr("Settings");
-                }
-                property <bool> icons: root.narrow || root.width < labels.preferred-width + 530px;
-                property <bool> commands: !root.narrow && root.width >= labels.preferred-width + 230px;
-                HorizontalLayout {
-                    padding-left: Theme.s4;
-                    padding-right: Theme.s4;
-                    spacing: Theme.s2;
-                    VerticalLayout { alignment: center; Image { width: 24px; height: 24px; source: @image-url("../assets/logo.svg"); accessible-role: none; } }
-                    if !root.narrow: Text { text: "Edict"; font-size: Theme.fs-lg; font-weight: 700; color: Theme.text; vertical-alignment: center; }
-                    Rectangle { width: Theme.s3; }
-                    VerticalLayout {
-                        alignment: center;
-                        Segmented {
-                            labels: [@tr("Rename"), @tr("Inspect")];
-                            current: root.mode;
-                            selected(i) => { if i != root.mode { root.mode = i; root.mode-changed(i); } }
-                        }
-                    }
-                    Rectangle { width: Theme.s2; }
-                    HorizontalLayout {
-                    alignment: start;
-                    spacing: Theme.s2;
-                    VerticalLayout { alignment: center; Button { text: @tr("Add files…"); icon: @image-url("icons/file-plus.svg"); icon-only: top.icons; clicked => { Files.add-files(); } } }
-                    VerticalLayout { alignment: center; Button { text: @tr("Add folder…"); icon: @image-url("icons/folder-plus.svg"); icon-only: top.icons; clicked => { Files.add-folder(); } } }
-                    HorizontalLayout {
-                        spacing: Theme.s2;
-                        VerticalLayout { alignment: center; Toggle { checked: Files.recursive; label: @tr("Include subfolders"); toggled(v) => { Files.recursive-changed(v); } } }
-                        Text { text: @tr("Subfolders"); color: Theme.text-muted; vertical-alignment: center; }
-                    }
-                    if Files.has-items: VerticalLayout { alignment: center; Button { text: @tr("Clear"); variant: 2; clicked => { root.focus-page(); Files.clear(); } } }
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    if root.narrow && root.mode == 0: VerticalLayout {
-                        alignment: center;
-                        Button {
-                            text: @tr("Recipe ({})", CurrentRecipe.steps.length) + (CurrentRecipe.dirty ? " •" : "");
-                            variant: root.recipe-open ? 1 : 0;
-                            clicked => { root.recipe-open = !root.recipe-open; root.recipe-open-changed(root.recipe-open); }
-                        }
-                    }
-                    if top.commands: VerticalLayout { alignment: center; Button { text: @tr("Commands  Ctrl+K"); variant: 2; clicked => { Palette.open = true; Palette.selected = 0; Palette.search(""); } } }
-                    VerticalLayout { alignment: center; Button { text: @tr("History"); icon: @image-url("icons/history.svg"); variant: 2; icon-only: top.icons; clicked => { root.open-history(); } } }
-                    VerticalLayout { alignment: center; Button { text: @tr("Settings"); icon: @image-url("icons/settings.svg"); variant: 2; icon-only: top.icons; clicked => { root.open-settings(); } } }
-                }
+                narrow: root.narrow;
+                mode <=> root.mode;
+                mode-changed(m) => { root.mode-changed(m); }
+                recipe-open: root.recipe-open;
+                recipe-toggled => { root.recipe-open = !root.recipe-open; root.recipe-open-changed(root.recipe-open); }
+                open-history => { root.open-history(); }
+                open-settings => { root.open-settings(); }
+                cleared => { root.focus-page(); }
             }
             HorizontalLayout {
                 vertical-stretch: 1;
                 preview-pane := PreviewPane {
+                    finished: root.finished-count > 0;
                     visible: root.mode == 0;
                     horizontal-stretch: 1;
                 }
                 if !root.narrow: Splitter {
                     visible: root.mode == 0;
                     total: root.width;
+                    pane: root.recipe-width;
                     min-left: root.min-preview;
                     min-right: root.min-recipe;
-                    default-ratio: 0.34;
+                    default-ratio: root.default-ratio;
                     ratio <=> root.recipe-ratio;
                     committed(r) => { root.layout-changed(r); }
                 }
@@ -277,45 +264,15 @@ export component AppWindow inherits Window {
                 Rectangle { width: root.narrow ? 0px : root.recipe-width; }
             }
             // Bottom bar
-            Rectangle {
+            RenameBar {
                 height: root.bottom-bar;
-                background: Theme.surface;
-                border-width: 1px;
-                border-color: Theme.border;
-                HorizontalLayout {
-                    padding-left: Theme.s4;
-                    padding-right: Theme.s4;
-                    spacing: Theme.s3;
-                    if root.mode == 1 && Files.count-problems > 0: VerticalLayout {
-                        alignment: center;
-                        Button { text: @tr("Next problem"); compact: true; clicked => { Inspect.next-problem(); } }
-                    }
-                    Text {
-                        property <string> blocked: Inspect.text-error != "" ? Inspect.text-error : CurrentRecipe.issues.length > 0 ? CurrentRecipe.issues[0] : "";
-                        text: self.blocked != "" ? self.blocked : root.mode == 1 && Inspect.stop-at >= 0 ? @tr("Clear “stop here” to rename")
-                            : Files.has-items ? Strings.summary(Files.count-changes, Files.count-problems, Files.count-unchanged) : "";
-                        color: self.blocked != "" || Files.count-problems > 0 ? Theme.danger : Theme.text-muted;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        overflow: elide;
-                        // With problems, a click opens the panel with their fixes.
-                        if self.blocked == "" && Files.count-problems > 0 && root.mode == 0: Pressable {
-                            label: @tr("Problems");
-                            inset: true;
-                            border-radius: Theme.r-sm;
-                            clicked => { Problems.open = true; Problems.opened(); }
-                        }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        Button {
-                            text: Strings.rename-button(Files.count-changes, root.rename-action);
-                            variant: 1;
-                            enabled: root.can-rename;
-                            clicked => { root.rename(); }
-                        }
-                    }
-                }
+                mode: root.mode;
+                can-rename: root.can-rename;
+                action: root.rename-action;
+                finished-count: root.finished-count;
+                rename => { root.rename(); }
+                rename-again => { root.focus-page(); root.rename-again(); }
+                undo-last-run => { root.focus-page(); root.undo-last-run(); }
             }
         }
         if root.mode == 1: Rectangle {
@@ -352,24 +309,23 @@ export component AppWindow inherits Window {
         }
 
         // Toast
-        if root.toast != "": Rectangle {
-            x: (root.width - self.width) / 2;
+        if root.toast != "": Toast {
+            x: (root.main-pane - self.width) / 2;
             y: root.height - root.bottom-bar - self.height - 12px;
-            width: trow.preferred-width + 32px;
-            height: 44px;
-            border-radius: 22px;
-            background: Theme.inverse-bg;
-            drop-shadow-blur: 18px;
-            drop-shadow-color: Theme.shadow;
-            trow := HorizontalLayout {
-                padding-left: 18px;
-                padding-right: 8px;
-                spacing: Theme.s3;
-                Text { text: root.toast; color: Theme.inverse-text; vertical-alignment: center; }
-                if root.toast-undo: VerticalLayout { alignment: center; Button { changed has-focus => { root.toast-focus = self.has-focus; } text: @tr("Undo"); compact: true; variant: 1; clicked => { root.toast-action(); } } }
-                if root.toast-edit: VerticalLayout { alignment: center; Button { changed has-focus => { root.toast-focus = self.has-focus; } text: @tr("Undo"); compact: true; variant: 1; clicked => { root.undo-edit(); } } }
-                VerticalLayout { alignment: center; Button { label: @tr("Dismiss"); changed has-focus => { root.toast-focus = self.has-focus; } icon: @image-url("icons/x.svg"); compact: true; variant: 2; clicked => { root.toast-dismiss(); } } }
+            room: root.main-pane - 32px;
+            text: root.toast;
+            action-text: root.toast-action == ToastAction.none ? ""
+                : root.toast-action == ToastAction.follow-example ? @tr("Show how")
+                : root.toast-action == ToastAction.undo-last-run ? @tr("Undo the last rename")
+                : @tr("Undo");
+            action => {
+                if root.toast-action == ToastAction.follow-example { root.follow-example(); }
+                else if root.toast-action == ToastAction.undo-edit { root.undo-edit(); }
+                else { root.undo-last-run(); }
             }
+            dismissed => { root.toast-dismiss(); }
+            changed focused => { root.toast-focus = self.focused; }
+            changed held => { root.toast-held = self.held; }
         }
 
         // Everything known about the selected file
@@ -384,7 +340,8 @@ export component AppWindow inherits Window {
             panel-width: root.narrow ? root.width : max(320px, min(root.width * 0.38, 640px));
             closed => { root.close-history(); }
             Text { text: @tr("Every run is recorded before anything changes, so it can be undone later — also from the command line."); color: Theme.text-muted; wrap: word-wrap; }
-            if root.history.length == 0: Text { text: @tr("No renames yet."); color: Theme.text-faint; }
+            if root.history-note != "": Text { text: root.history-note; color: Theme.danger; wrap: word-wrap; }
+            if root.history.length == 0 && root.history-note == "": Text { text: @tr("No renames yet."); color: Theme.text-faint; }
             ListView {
                 accessible-label: @tr("History");
                 for h in root.history: Rectangle {
@@ -400,7 +357,7 @@ export component AppWindow inherits Window {
                                 font-weight: 600;
                                 color: h.undone ? Theme.text-faint : Theme.text;
                             }
-                            Text { text: h.time + " · " + h.status + (h.undone ? " · " + @tr("undone") : ""); color: Theme.text-muted; font-size: Theme.fs-sm; }
+                            Text { overflow: elide; text: h.time + (h.recipe != "" ? " · " + h.recipe : "") + " · " + Strings.run-status(h.status) + (h.undone ? " · " + @tr("undone") : ""); color: Theme.text-muted; font-size: Theme.fs-sm; }
                         }
                         if h.can-undo: VerticalLayout {
                             alignment: center;
@@ -440,7 +397,7 @@ export component AppWindow inherits Window {
             }
             SettingRow {
                 label: @tr("Density");
-                hint: @tr("How much room lists and cards take. Ctrl+Alt+↑/↓ changes it anywhere.");
+                hint: @tr("How much room lists and cards take. {}+Alt+↑/↓ changes it anywhere.", Strings.ctrl);
                 divider: true;
                 Segmented {
                     labels: [@tr("Compact"), @tr("Comfortable"), @tr("Spacious")];
@@ -526,12 +483,12 @@ export component AppWindow inherits Window {
             alignment: end;
             spacing: Theme.s2;
             Button { text: @tr("Keep editing"); clicked => { root.confirm-done(false); } }
-            Button { text: @tr("Discard"); variant: 3; clicked => { root.confirm-done(true); } }
+            Button { text: root.confirm-replace ? @tr("Replace file") : @tr("Discard"); variant: 3; clicked => { root.confirm-done(true); } }
         }
     }
 
     // Progress
-    if root.running && root.failure == "": Modal {
+    if root.running && root.failure == "" && root.confirm-text == "": Modal {
         Text { text: @tr("Renaming…"); font-size: Theme.fs-lg; font-weight: 600; color: Theme.text; }
         Rectangle {
             height: 8px;
@@ -544,7 +501,7 @@ export component AppWindow inherits Window {
     }
 
     // Failure during a run
-    if root.failure != "": Modal {
+    if root.failure != "" && root.confirm-text == "": Modal {
         Text { text: @tr("A rename failed"); font-size: Theme.fs-lg; font-weight: 600; color: Theme.text; }
         Text { text: root.failure; color: Theme.text; wrap: word-wrap; }
         Text { text: @tr("Nothing has been overwritten. Choose how to continue:"); color: Theme.text-muted; wrap: word-wrap; }
@@ -561,12 +518,18 @@ export component AppWindow inherits Window {
     if root.recovery != "": Modal {
         Text { text: @tr("A previous rename was interrupted"); font-size: Theme.fs-lg; font-weight: 600; color: Theme.text; }
         Text { text: root.recovery; color: Theme.text; wrap: word-wrap; }
-        Text { text: @tr("Finish it, or put every file back where it was."); color: Theme.text-muted; wrap: word-wrap; }
+        Text {
+            text: root.recovery-stuck ? @tr("Nothing changes until you choose. Files left out keep the name they have now.") : @tr("Finish it, or put every file back where it was.");
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
         HorizontalLayout {
             alignment: end;
             spacing: Theme.s2;
-            Button { text: @tr("Roll back"); clicked => { root.recovery-choice(1); } }
-            Button { text: @tr("Finish the rename"); variant: 1; clicked => { root.recovery-choice(0); } }
+            if !root.recovery-stuck: Button { text: @tr("Roll back"); clicked => { root.recovery-choice(1); } }
+            if !root.recovery-stuck: Button { text: @tr("Finish the rename"); variant: 1; clicked => { root.recovery-choice(0); } }
+            if root.recovery-stuck: Button { text: @tr("Finish without these files"); clicked => { root.recovery-choice(3); } }
+            if root.recovery-stuck: Button { text: @tr("Try again"); variant: 1; clicked => { root.recovery-choice(2); } }
         }
     }
 
@@ -574,7 +537,12 @@ export component AppWindow inherits Window {
         Text { text: @tr("Not everything could be put back"); font-size: Theme.fs-lg; font-weight: 600; color: Theme.text; }
         Text { text: root.report; color: Theme.text; wrap: word-wrap; }
         Text { text: @tr("These items stay as they are. Nothing has been overwritten."); color: Theme.text-muted; wrap: word-wrap; }
-        HorizontalLayout { alignment: end; Button { text: @tr("Close"); variant: 1; clicked => { root.report = ""; } } }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.s2;
+            if root.replaced-undo != "": Button { text: @tr("Rename back anyway"); clicked => { root.report = ""; root.rename-back-anyway(root.replaced-undo); } }
+            Button { text: @tr("Close"); variant: 1; clicked => { root.report = ""; } }
+        }
     }
 
     // The hint for whatever the pointer rests on, above everything else.
@@ -586,7 +554,7 @@ export component AppWindow inherits Window {
         width: tip-text.preferred-width + 16px;
         height: 26px;
         x: max(4px, min(root.width - self.width - 4px, Tip.x - self.width / 2));
-        y: Tip.y - self.height - 6px < 4px ? Tip.y + 30px : Tip.y - self.height - 6px;
+        y: Tip.y - self.height - 6px < 4px ? Tip.y + 38px : Tip.y - self.height - 6px;
         border-radius: Theme.r-sm;
         background: Theme.inverse-bg;
         opacity: Tip.text != "" ? 1 : 0;

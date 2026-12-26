@@ -1,14 +1,28 @@
 schema = 1
 name = "Clean up names"
-description = "Removes [tags], {extras} and (copies), turns underscores into spaces, and makes names plain ASCII and safe everywhere."
+description = "Removes [tags], {extras} and “Copy of”, turns underscores and dots between words into spaces, and makes names safe on every system. Text in (round brackets) and version numbers stay."
 tags = ["clean-up"]
+
+# What file managers add to copies. A number alone, as in "photo (2)", stays:
+# often it is all that tells the files apart.
+[[step]]
+type = "replace"
+find = '(?i)^(copy of |kopie von |copie de |copia d[ei] |cópia de )|( [-—] (copy|kopie|copia|cópia|copie|kopia|kopija|копия|コピー)| copy| \((another |\d+(st|nd|rd|th) )?copy\))( ?\(\d{1,3}\))*$'
+replace = ""
+regex = true
+
+# Dots separate words only in names without spaces: Show.Name.S01E01.
+[[step]]
+type = "clean"
+square = false
+curly = false
+separators = "."
+when = "not (stem ~ ' ')"
 
 [[step]]
 type = "clean"
-round = true
 separators = "_"
 
 [[step]]
 type = "sanitize"
 target = "portable"
-ascii = true

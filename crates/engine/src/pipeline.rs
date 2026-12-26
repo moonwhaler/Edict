@@ -10,12 +10,14 @@ use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
 use rayon::prelude::*;
 
+use crate::fault::Fault;
+use crate::lookup::Tables;
 use crate::model::{Item, ItemKind, NameParts};
 use crate::names::{NameRules, check_dir_component, check_name, check_path_len};
 use crate::plan::Candidate;
 use crate::problem::Problem;
 use crate::recipe::Recipe;
-use crate::steps::{Batch, CounterTable, EvalCtx, StepConfig, StepError};
+use crate::steps::{Batch, CounterTable, EvalCtx, StepConfig};
 use crate::template::Condition;
 use crate::tokens::ItemTokens;
 
@@ -28,8 +30,10 @@ pub use trace::{StepTrace, Trace, TraceState, trace_item};
 pub struct Evaluation {
     pub order: Vec<usize>,
     pub candidates: Vec<Candidate>,
-    /// Counter values, kept so one item can be traced again later.
+    /// Counter values and lookup tables, kept so one item can be traced again
+    /// later.
     pub counters: CounterTable,
+    pub tables: Tables,
     /// Per recipe step: how many items its condition (`when`) left out.
     pub skipped: Vec<usize>,
 }
@@ -44,7 +48,7 @@ pub fn evaluate(items: &[Item], recipe: &Recipe, batch: &Batch) -> Evaluation {
 /// [`evaluate`] that stops early, returning `None`, once `cancel` is set.
 pub fn evaluate_cancellable(items: &[Item], recipe: &Recipe, batch: &Batch, cancel: &AtomicBool) -> Option<Evaluation> {
     let cancelled = || cancel.load(AtomicOrdering::Relaxed);
-    let tokens: Vec<ItemTokens<'_>> = items.iter().map(|i| batch.tokens(i)).collect();
+    let tokens: Vec<ItemTokens<'_>> = items.par_iter().map(|i| batch.tokens(i)).collect();
     let tables = recipe.tables();
     let order = numbering::order(&tokens, &recipe.order.by, batch);
     if cancelled() {
@@ -85,7 +89,7 @@ pub fn evaluate_cancellable(items: &[Item], recipe: &Recipe, batch: &Batch, canc
     }
     resolve_companions(items, &order, &mut candidates, batch.rules);
     let skipped = skipped.into_iter().map(std::sync::atomic::AtomicUsize::into_inner).collect();
-    Some(Evaluation { order, candidates, counters, skipped })
+    Some(Evaluation { order, candidates, counters, tables, skipped })
 }
 
 /// Gives every companion its target from its primary's target, and marks
@@ -93,6 +97,9 @@ pub fn evaluate_cancellable(items: &[Item], recipe: &Recipe, batch: &Batch, canc
 fn resolve_companions(items: &[Item], order: &[usize], cands: &mut [Candidate], rules: NameRules) {
     use crate::companions::{Role, companion_target};
     use crate::plan::Grouping;
+    if items.iter().all(|i| i.group.is_none()) {
+        return;
+    }
     let pos: std::collections::HashMap<&std::path::Path, usize> =
         order.iter().enumerate().map(|(p, &i)| (items[i].path.as_path(), p)).collect();
     for (p, &i) in order.iter().enumerate() {
@@ -123,7 +130,7 @@ struct CompiledStep<'a> {
     /// Index in the recipe's steps (disabled steps are left out of the list).
     index: usize,
     step: &'a StepConfig,
-    when: Result<Option<Condition>, String>,
+    when: Result<Option<Condition>, Fault>,
 }
 
 /// Enabled steps with their conditions parsed once for the whole batch.
@@ -137,16 +144,16 @@ fn compile_steps(steps: &[StepConfig]) -> Vec<CompiledStep<'_>> {
             step,
             when: match step.when().filter(|w| !w.trim().is_empty()) {
                 None => Ok(None),
-                Some(w) => Condition::parse(w).map(Some).map_err(|e| format!("condition: {}", e.message)),
+                Some(w) => Condition::parse(w).map(Some).map_err(|e| Fault::Condition(Box::new(e.fault))),
             },
         })
         .collect()
 }
 
-fn step_problem(e: StepError, step: usize) -> Vec<Problem> {
+fn step_problem(e: Fault, step: usize) -> Vec<Problem> {
     vec![match e {
-        StepError::Missing(token) => Problem::MissingValue { token, step: Some(step) },
-        StepError::Other(message) => Problem::Step { message, step: Some(step) },
+        Fault::Missing(token) => Problem::MissingValue { token, step: Some(step) },
+        message => Problem::Step { message, step: Some(step) },
     }]
 }
 
@@ -167,16 +174,16 @@ fn run_steps(
 ) -> Result<(), Vec<Problem>> {
     for cs in steps {
         let sctx = EvalCtx { step: cs.index, ..*ctx };
-        let fail = |e: StepError, seen: &mut dyn FnMut(usize, Seen<'_>)| {
+        let fail = |e: Fault, seen: &mut dyn FnMut(usize, Seen<'_>)| {
             let p = step_problem(e, cs.index);
             seen(cs.index, Seen::Failed(&p));
             Err(p)
         };
         let Some(step) = cs.step.as_step() else {
-            return fail(StepError::Other("unknown step type".into()), seen);
+            return fail(Fault::UnknownStep(cs.step.unknown_type().unwrap_or_default().to_owned()), seen);
         };
         let applies = match (cs.step, &cs.when) {
-            (_, Err(message)) => Err(StepError::Other(message.clone())),
+            (_, Err(fault)) => Err(fault.clone()),
             // Decided when the numbers were given.
             (StepConfig::Number(_), Ok(_)) => ctx.counters.numbers(cs.index, ctx.index),
             (_, Ok(None)) => Ok(true),

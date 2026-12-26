@@ -33,11 +33,7 @@ fn change_condition(c: &Ctx, key: &str, typing: bool, change: impl FnOnce(&mut c
     };
     if done {
         c.st.borrow_mut().history.typing = typing;
-        c.recipe_changed();
-        if filter {
-            // The filter decides which items exist: scan again.
-            c.changed(true);
-        }
+        c.edited(Change::Setting);
     }
 }
 
@@ -53,78 +49,99 @@ fn move_step(c: &Ctx, from: i32, slot: i32) {
         st.selected_step = recipe_edit::follow_move(st.selected_step, from, to);
         st.wb.step_moved(from, to);
     }
-    c.recipe_changed();
+    c.edited(Change::Recipe);
 }
 
-/// An edit of one of the recipe's settings.
-fn edit_option(c: &Ctx, key: &str, e: Edit) {
-    // Two settings shown with the recipe belong to the app, not the file.
-    match (key, &e) {
-        ("run.policy", Edit::Choice(i)) => c.st.borrow_mut().checks.policy = *i as i32,
-        ("run.portable", Edit::Switch(v)) => c.st.borrow_mut().checks.portable = *v,
-        _ => {}
-    }
-    if key.starts_with("run.") {
-        c.checks_changed();
-        return;
-    }
-    if recipe_edit::apply_option(&mut c.st.borrow_mut().recipe, key, e).is_ok() {
-        c.recipe_changed();
-        // The filter decides which items exist: scan again.
-        if key.starts_with("filter.") {
-            c.changed(true);
+/// Two settings shown with the recipe belong to the app, not the file.
+fn edit_check(c: &Ctx, key: &str, e: Edit) {
+    {
+        let mut st = c.st.borrow_mut();
+        match (key, e) {
+            ("run.policy", Edit::Choice(i)) => st.checks.policy = i as i32,
+            ("run.portable", Edit::Switch(v)) => st.checks.portable = v,
+            _ => return,
         }
     }
+    c.edited(Change::Checks);
 }
 
-/// An edit of one of the selected step's settings.
-fn edit_step(c: &Ctx, key: &str, e: Edit) {
-    let i = c.st.borrow().selected_step;
-    if i < 0 {
+/// An edit made in either form: of one of the recipe's settings when the key
+/// has a dot, else of one of the selected step's. `typing`: with the keyboard,
+/// one letter after the other.
+pub(super) fn edit_field(c: &Ctx, key: &str, e: Edit, typing: bool) {
+    if key.starts_with("run.") {
+        return edit_check(c, key, e);
+    }
+    let of_step = !key.contains('.');
+    let step = if of_step { c.st.borrow().selected_step } else { -1 };
+    if of_step && step < 0 {
         return;
     }
     let typed = match &e {
         Edit::Text(t) => Some(t.clone()),
         _ => None,
     };
-    {
+    let place = (step, key.to_owned());
+    let result = {
         let mut st = c.st.borrow_mut();
-        if recipe_edit::apply(&mut st.recipe, i as usize, key, e).is_err() {
-            return;
+        if of_step {
+            recipe_edit::apply(&mut st.recipe, step as usize, key, e)
+        } else {
+            recipe_edit::apply_option(&mut st.recipe, key, e)
         }
-        st.history.typing = typed.is_some();
-        if matches!(key, "format" | "custom_format") {
-            st.typed_format = typed;
+    };
+    match (result, typed) {
+        (Ok(()), typed) => {
+            {
+                let mut st = c.st.borrow_mut();
+                st.refused.remove(&place);
+                st.history.typing = typing;
+                if matches!(key, "format" | "custom_format") {
+                    st.typed_format = typed;
+                }
+            }
+            c.edited(Change::Setting);
         }
+        (Err(why), Some(text)) if typing => {
+            {
+                let mut st = c.st.borrow_mut();
+                st.refused.insert(place, text, why);
+                st.history.refused_last = true;
+            }
+            c.leave_finished();
+            c.refresh_recipe();
+            c.refresh_can_rename();
+        }
+        // Picked, not typed: the setting stays as it was.
+        (Err(why), _) => c.toast(why.text().into()),
     }
-    c.recipe_changed();
-}
-
-/// An edit made in either form; the recipe's settings have a dot in their key.
-fn edit_field(c: &Ctx, key: &str, e: Edit) {
-    if key.contains('.') { edit_option(c, key, e) } else { edit_step(c, key, e) }
 }
 
 fn wire_fields(ui: &AppWindow, ctx: &Ctx) {
     let fields = ui.global::<Fields>();
-    on!(ctx, fields.on_edited, |c, key, text| edit_field(&c, &key, Edit::Text(text.to_string())));
-    on!(ctx, fields.on_toggled, |c, key, on| edit_field(&c, &key, Edit::Switch(on)));
-    on!(ctx, fields.on_chosen, |c, key, i| edit_field(&c, &key, Edit::Choice(i.max(0) as usize)));
+    on!(ctx, fields.on_edited, |c, key, text| edit_field(&c, &key, Edit::Text(text.to_string()), true));
+    on!(ctx, fields.on_toggled, |c, key, on| edit_field(&c, &key, Edit::Switch(on), false));
+    on!(ctx, fields.on_chosen, |c, key, i| edit_field(&c, &key, Edit::Choice(i.max(0) as usize), false));
     on!(ctx, fields.on_pick, |c, key| {
         // The lookup table is a file; everything else picked here a folder.
-        let picked = if key == "lookup.file" {
-            rfd::FileDialog::new().add_filter("CSV", &["csv", "tsv", "txt"]).pick_file()
-        } else {
-            rfd::FileDialog::new().pick_folder()
+        let table = key == "lookup.file";
+        let recipe = c.st.borrow().document();
+        let done = move |c: &Ctx, picked: rfd::FileHandle| {
+            // Another recipe may have been opened behind the dialog.
+            if c.st.borrow().document() == recipe {
+                edit_field(c, &key, Edit::Text(picked.path().display().to_string()), false);
+            }
         };
-        if let Some(path) = picked {
-            edit_field(&c, &key, Edit::Text(path.display().to_string()));
+        if table {
+            c.pick(rfd::AsyncFileDialog::new().add_filter("CSV", &["csv", "tsv", "txt"]).pick_file(), done);
+        } else {
+            c.pick(rfd::AsyncFileDialog::new().pick_folder(), done);
         }
     });
     on!(ctx, fields.on_insert, |c, key, token| {
         let i = c.st.borrow().selected_step;
         if i >= 0 && recipe_edit::insert_token(&mut c.st.borrow_mut().recipe, i as usize, &key, &token).is_ok() {
-            c.recipe_changed();
+            c.edited(Change::Setting);
         }
     });
 }
@@ -186,7 +203,7 @@ fn wire_conditions(ui: &AppWindow, ctx: &Ctx) {
 fn ask_name(c: &Ctx) {
     let Some(ui) = c.ui() else { return };
     c.st.borrow_mut().prompt = Some(Prompt::SaveAs);
-    ui.set_prompt_value(c.st.borrow().recipe.name.clone().into());
+    ui.set_prompt_value(shown_name(&ui.global::<Strings>(), &c.st.borrow()));
     ui.set_prompt_title(ui.global::<Strings>().invoke_save_as_title());
 }
 
@@ -200,7 +217,10 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
 
     // Recipe and library
     on!(ctx, recipe.on_open, |c, i| {
-        c.discard_guard(Pending::Load(i as usize));
+        let entry = c.st.borrow().library.get(i as usize).cloned();
+        if let Some(entry) = entry {
+            c.discard_guard(Pending::Load(Box::new(entry)));
+        }
     });
     on!(ctx, recipe.on_new, |c| {
         c.discard_guard(Pending::New);
@@ -228,7 +248,7 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
         }
         let path = c.st.borrow().source().map(Path::to_path_buf);
         match path {
-            Some(p) => c.save(p),
+            Some(p) => c.save_to_source(p),
             None => ask_name(&c),
         }
     });
@@ -273,7 +293,7 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
                 let step = c.st.borrow().recipe.steps.get(i).cloned();
                 if let Some(step) = step {
                     if let Err(e) = library::save_preset(&dirs.1, value.trim(), &step) {
-                        c.toast(e.into(), false);
+                        c.not_saved(value.trim(), &e);
                     }
                     c.reload_library();
                     c.refresh_recipe();
@@ -313,7 +333,7 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
     });
     on!(ctx, recipe.on_toggle_step, |c, i, v| {
         recipe_edit::set_enabled(&mut c.st.borrow_mut().recipe, i as usize, v);
-        c.recipe_changed();
+        c.edited(Change::Recipe);
     });
     on!(ctx, recipe.on_move_step_to, |c, from, slot| {
         move_step(&c, from, slot);
@@ -330,7 +350,7 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
             }
             st.selected_step = -1;
         }
-        c.recipe_changed();
+        c.edited(Change::Recipe);
     });
     on!(ctx, recipe.on_duplicate_step, |c, i| {
         {
@@ -341,7 +361,7 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
                 st.selected_step = i + 1;
             }
         }
-        c.recipe_changed();
+        c.edited(Change::Recipe);
     });
     on!(ctx, library.on_add_step, |c, kind| {
         if let Some(step) = recipe_edit::new_step(&kind) {
@@ -349,7 +369,7 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
             st.recipe.steps.push(step);
             st.selected_step = st.recipe.steps.len() as i32 - 1;
         }
-        c.recipe_changed();
+        c.edited(Change::Recipe);
     });
     on!(ctx, library.on_add_preset, |c, i| {
         {
@@ -359,7 +379,7 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
                 st.selected_step = st.recipe.steps.len() as i32 - 1;
             }
         }
-        c.recipe_changed();
+        c.edited(Change::Recipe);
     });
     on!(ctx, recipe.on_param_edited, |c, id, v| {
         {
@@ -367,7 +387,6 @@ pub(super) fn wire_recipe(ui: &AppWindow, ctx: &Ctx) {
             st.set_param(id.to_string(), v.to_string());
             st.history.typing = true;
         }
-        c.checkpoint();
-        c.changed(false);
+        c.edited(Change::Files);
     });
 }

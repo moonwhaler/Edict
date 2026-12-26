@@ -1,0 +1,109 @@
+import { Theme } from "theme.slint";
+import { Button, DotsButton, MenuFrame, MenuRow } from "components.slint";
+import { Choice } from "files.slint";
+
+// One line above the list: a title and buttons. It never grows and cuts no
+// text: the title goes first when there is no room, then buttons, and a menu
+// has all of them.
+export component Strip inherits Rectangle {
+    in property <string> title;
+    // The title says something the buttons don't: it always shows.
+    in property <bool> titled;
+    in property <[Choice]> choices;
+    callback chosen(int);
+    // One more button, at the end, that always shows.
+    in property <string> pinned;
+    in property <image> pinned-icon;
+    callback pinned-clicked();
+    in property <string> close-label;
+    callback closed();
+
+    property <length> gap: Theme.s2;
+    property <length> closer: 26px + root.gap + 6px;
+    property <length> pin: root.pinned != "" ? pin-room.preferred-width + root.gap : 0px;
+    property <length> name: Theme.s3 + caption.preferred-width + root.gap;
+    property <length> room: root.width - root.closer - root.pin;
+    property <bool> shows-title: root.titled || root.choices.length == 0 || root.name + every.preferred-width <= root.room;
+    property <length> start: root.shows-title ? root.name : 7px;
+    property <bool> crowded: every.preferred-width > root.room - root.start;
+    property <length> shelf: root.room - root.start - (root.crowded ? 28px + root.gap : 0px);
+
+    height: 40px;
+    border-radius: Theme.r-md;
+    background: Theme.surface-2;
+    caption := Text {
+        visible: root.shows-title;
+        x: Theme.s3;
+        width: min(self.preferred-width, root.room - self.x);
+        text: root.title;
+        color: root.titled ? Theme.text : Theme.text-muted;
+        font-size: Theme.fs;
+        font-weight: root.titled ? 600 : 400;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    every := HorizontalLayout {
+        x: root.start;
+        width: self.preferred-width;
+        spacing: root.gap;
+        for c[i] in root.choices: slot := VerticalLayout {
+            alignment: center;
+            Button {
+                property <bool> fits: slot.x + slot.width <= root.shelf + 0.5px;
+                visible: self.fits;
+                tab-stop: self.fits;
+                text: c.text;
+                icon: c.icon;
+                compact: true;
+                clicked => { root.chosen(i); }
+            }
+        }
+    }
+    more := DotsButton {
+        visible: root.crowded;
+        tab-stop: root.crowded;
+        x: root.room - self.width - root.gap;
+        label: @tr("More");
+        clicked => { menu.show(); }
+    }
+    menu := PopupWindow {
+        x: max(0px, more.x + more.width - self.width);
+        y: root.height;
+        width: min(340px, root.width);
+        frame := MenuFrame {
+            property <bool> up;
+            by-key: more.by-key;
+            opened => { self.up = true; }
+            for c[i] in root.choices: MenuRow {
+                property <bool> first: i == 0 && frame.up;
+                changed first => { self.focus(); }
+                text: c.text;
+                icon: c.icon;
+                clicked => { root.chosen(i); menu.close(); }
+            }
+        }
+    }
+    pin-room := HorizontalLayout {
+        visible: false;
+        Button { text: root.pinned; label: ""; icon: root.pinned-icon; compact: true; enabled: false; accessible-role: none; }
+    }
+    if root.pinned != "": Button {
+        x: root.room;
+        width: root.pin - root.gap;
+        height: 26px;
+        text: root.pinned;
+        icon: root.pinned-icon;
+        compact: true;
+        clicked => { root.pinned-clicked(); }
+    }
+    Button {
+        x: root.width - 26px - 7px;
+        width: 26px;
+        height: 26px;
+        label: root.close-label;
+        icon: @image-url("icons/x.svg");
+        compact: true;
+        variant: 2;
+        clicked => { root.closed(); }
+    }
+}

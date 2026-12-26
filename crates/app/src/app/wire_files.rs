@@ -1,13 +1,24 @@
 //! Callbacks: files.
 
+use rfd::AsyncFileDialog;
+
 use super::*;
 
-fn pick_files() -> Vec<PathBuf> {
-    rfd::FileDialog::new().pick_files().unwrap_or_default()
-}
-
-fn pick_folders() -> Vec<PathBuf> {
-    rfd::FileDialog::new().pick_folders().unwrap_or_default()
+impl Ctx {
+    /// Adds the files and folders pasted text names. Says so when some or all
+    /// of it leads nowhere.
+    pub(super) fn paste_text(&self, text: &str) {
+        let Some(ui) = self.ui() else { return };
+        let strings = ui.global::<Strings>();
+        let (found, missing): (Vec<PathBuf>, Vec<PathBuf>) =
+            crate::pasted::paths(text).into_iter().partition(|p| p.exists());
+        if !missing.is_empty() {
+            self.toast(strings.invoke_paste_missing(missing.len() as i32));
+        } else if found.is_empty() {
+            self.toast(strings.invoke_paste_empty());
+        }
+        self.add_paths(found);
+    }
 }
 
 pub(super) fn wire_files(ui: &AppWindow, ctx: &Ctx) {
@@ -16,42 +27,35 @@ pub(super) fn wire_files(ui: &AppWindow, ctx: &Ctx) {
 
     // Intake
     on!(ctx, files.on_add_files, |c| {
-        c.add_paths(pick_files());
+        c.pick(AsyncFileDialog::new().pick_files(), |c, picked| c.add_paths(dialogs::paths(picked)));
     });
     on!(ctx, files.on_add_folder, |c| {
-        c.add_paths(pick_folders());
+        c.pick(AsyncFileDialog::new().pick_folders(), |c, picked| c.add_paths(dialogs::paths(picked)));
     });
     on!(ctx, files.on_paste_paths, |c| {
         let text = arboard::Clipboard::new().and_then(|mut cb| cb.get_text()).unwrap_or_default();
-        let paths = text
-            .lines()
-            .map(|l| l.trim().trim_start_matches("file://"))
-            .filter(|l| !l.is_empty())
-            .map(PathBuf::from)
-            .filter(|p| p.exists())
-            .collect();
-        c.add_paths(paths);
+        c.paste_text(&text);
     });
     on!(ctx, files.on_open_recent, |c, i| {
         let path = c.st.borrow().settings.recent.get(i as usize).cloned();
-        if let Some(p) = path.filter(|p| p.exists()) {
-            c.add_paths(vec![p]);
+        let (Some(path), Some(ui)) = (path, c.ui()) else { return };
+        if path.exists() {
+            c.add_paths(vec![path]);
+        } else {
+            c.toast(ui.global::<Strings>().invoke_folder_gone(path.display().to_string().into()));
         }
     });
     on!(ctx, files.on_clear, |c| {
         c.st.borrow_mut().clear_files();
-        c.model.clear();
-        c.checkpoint();
-        c.changed(true);
-        c.show_counts();
+        c.reset_preview();
+        c.edited(Change::Listing);
     });
     on!(ctx, files.on_recursive_changed, |c, v| {
         c.st.borrow_mut().set_recursive(v);
         if let Some(ui) = c.ui() {
             ui.global::<Files>().set_recursive(v);
         }
-        c.checkpoint();
-        c.changed(true);
+        c.edited(Change::Listing);
     });
     {
         use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
@@ -59,12 +63,13 @@ pub(super) fn wire_files(ui: &AppWindow, ctx: &Ctx) {
         ui.window().on_winit_window_event(move |_, event| {
             match event {
                 winit::event::WindowEvent::DroppedFile(path) => {
-                    c.add_paths(vec![path.clone()]);
+                    c.drop_path(path.clone());
                     EventResult::PreventDefault
                 }
                 // Files may have changed while the window was in the background.
                 winit::event::WindowEvent::Focused(true) => {
-                    c.changed(true);
+                    c.rescan();
+                    c.reload_library();
                     EventResult::Propagate
                 }
                 _ => EventResult::Propagate,
@@ -74,7 +79,7 @@ pub(super) fn wire_files(ui: &AppWindow, ctx: &Ctx) {
 
     // Preview table
     on!(ctx, files.on_filter_changed, |c, f| {
-        c.model.set_filter(f);
+        c.change_rows(|model| model.set_filter(f));
         if let Some(ui) = c.ui() {
             ui.global::<Files>().set_filter(f);
         }
@@ -94,8 +99,7 @@ pub(super) fn wire_files(ui: &AppWindow, ctx: &Ctx) {
                 st.exclude([path]);
             }
         }
-        c.checkpoint();
-        c.changed(false);
+        c.edited(Change::Files);
     });
     on!(ctx, files.on_cancel_preview, |c| {
         c.worker.cancel();

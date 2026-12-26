@@ -13,15 +13,29 @@ use edict_engine::exec::{self, Executor, Stop};
 use edict_engine::fs::RealFs;
 use edict_engine::journal::{EndStatus, Journal, RunKind};
 use edict_engine::plan::Op;
-use edict_engine::recover;
+use edict_engine::recover::{self, Obstacle};
 use edict_engine::store::Store;
 
+use crate::messages::{Code, Notice};
 use crate::persist::KEEP_DAYS;
 
 pub enum Work {
-    Run { ops: Vec<Op>, recipe: Option<serde_json::Value> },
-    Undo { run_id: String },
-    Recover { resume: bool },
+    Run {
+        ops: Vec<Op>,
+        recipe: Option<serde_json::Value>,
+    },
+    Undo {
+        run_id: String,
+    },
+    /// An undo that also renames files that were replaced since the run.
+    UndoReplaced {
+        run_id: String,
+    },
+    Recover {
+        resume: bool,
+    },
+    /// Finishes an interrupted run without the files that can't be found.
+    FinishWithout,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,12 +52,14 @@ pub struct Outcome {
     pub status: EndStatus,
     pub done: usize,
     pub skipped: usize,
-    pub error: Option<String>,
+    pub error: Option<Notice>,
     /// Renames and moves that took effect, in order (to update paths the app
     /// holds).
     pub moves: Vec<(PathBuf, PathBuf)>,
     /// What stays as it is although it was to be undone: (what, why).
-    pub not_reverted: Vec<(String, String)>,
+    pub not_reverted: Vec<(String, Notice)>,
+    /// The run whose undo left files alone because they were replaced since.
+    pub replaced: Option<String>,
 }
 
 impl Outcome {
@@ -65,7 +81,7 @@ impl Outcome {
 #[derive(Debug, Clone)]
 pub enum Event {
     Progress { done: usize, total: usize },
-    Failed { what: String, error: String, changed: bool },
+    Failed { what: String, error: Notice },
     Done(Outcome),
 }
 
@@ -97,7 +113,7 @@ pub fn start(store_dir: PathBuf, keep_runs: usize, work: Work, on_event: impl Fn
         .name("rename".into())
         .spawn(move || {
             let kind = match &work {
-                Work::Undo { .. } => RunKind::Undo,
+                Work::Undo { .. } | Work::UndoReplaced { .. } => RunKind::Undo,
                 _ => RunKind::Run,
             };
             // The store's lock is released before "done" is reported, so a
@@ -116,6 +132,7 @@ pub fn start(store_dir: PathBuf, keep_runs: usize, work: Work, on_event: impl Fn
                     error: Some(e),
                     moves: Vec::new(),
                     not_reverted: Vec::new(),
+                    replaced: None,
                 })),
             }
         })
@@ -130,10 +147,12 @@ fn prune(dir: &Path, keep_runs: usize) {
 }
 
 /// An interrupted run: how many of its changes were applied, of how many.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Interrupted {
     pub applied: usize,
     pub total: usize,
+    /// What keeps it from simply being finished or rolled back.
+    pub obstacle: Option<Obstacle>,
 }
 
 /// Deletes old journals and looks for an interrupted run. A run in progress in
@@ -143,9 +162,11 @@ pub fn check(dir: &Path, keep_runs: usize) -> Option<Interrupted> {
     let store = Store::open(dir).ok()?;
     let _lock = store.lock().ok()?;
     let journal = store.incomplete().ok()?.into_iter().next()?;
-    let applied =
-        recover::analyse(&RealFs, &journal).map_or(0, |s| s.iter().filter(|s| **s == exec::OpStatus::Done).count());
-    Some(Interrupted { applied, total: journal.ops.len() })
+    let total = journal.ops.len();
+    Some(match recover::analyse(&RealFs, &journal) {
+        Ok(found) => Interrupted { applied: found.done(), total, obstacle: found.obstacle },
+        Err(_) => Interrupted { applied: 0, total, obstacle: None },
+    })
 }
 
 /// Runs the work while holding the store's lock. `None` when the app went away
@@ -156,32 +177,40 @@ fn locked(
     cancel: &AtomicBool,
     choices: &Receiver<Choice>,
     on_event: &dyn Fn(Event),
-) -> Result<Option<Outcome>, String> {
-    let store = Store::open(dir).map_err(|e| e.to_string())?;
-    let _lock = store.lock().map_err(|e| e.to_string())?;
+) -> Result<Option<Outcome>, Notice> {
+    let store = Store::open(dir)?;
+    let _lock = store.lock()?;
     match work {
         Work::Run { ops, recipe } => {
-            if !store.incomplete().map_err(|e| e.to_string())?.is_empty() {
-                return Err("an interrupted rename must be finished or rolled back first".into());
+            if !store.incomplete()?.is_empty() {
+                return Err(Code::InterruptedFirst.into());
             }
             let header = exec::header(&store, RunKind::Run, None, recipe, &ops);
-            let mut ex = Executor::begin(&RealFs, &store, header, ops).map_err(|e| e.to_string())?;
-            drive(&mut ex, RunKind::Run, cancel, Some(choices), on_event)
+            let mut ex = Executor::begin(&RealFs, &store, header, ops)?;
+            drive(&mut ex, RunKind::Run, cancel, OnFailure::Ask(choices), on_event)
         }
-        Work::Undo { run_id } => {
-            if !store.incomplete().map_err(|e| e.to_string())?.is_empty() {
-                return Err("an interrupted rename must be finished or rolled back first".into());
+        Work::Undo { ref run_id } | Work::UndoReplaced { ref run_id } => {
+            if !store.incomplete()?.is_empty() {
+                return Err(Code::InterruptedFirst.into());
             }
-            let ops = store.undo_ops(&run_id).map_err(|e| e.to_string())?;
-            let header = exec::header(&store, RunKind::Undo, Some(run_id), None, &ops);
-            let mut ex = Executor::begin(&RealFs, &store, header, ops).map_err(|e| e.to_string())?;
+            let mut ops = store.undo_ops(run_id)?;
+            if matches!(work, Work::UndoReplaced { .. }) {
+                recover::accept_replaced(&RealFs, &mut ops)?;
+            }
+            let header = exec::header(&store, RunKind::Undo, Some(run_id.clone()), None, &ops);
+            let mut ex = Executor::begin(&RealFs, &store, header, ops)?;
             // Files changed since the run are skipped and reported, never forced.
-            drive(&mut ex, RunKind::Undo, cancel, None, on_event)
+            drive(&mut ex, RunKind::Undo, cancel, OnFailure::Skip { undoing: run_id }, on_event)
         }
-        Work::Recover { resume } => {
+        Work::Recover { .. } | Work::FinishWithout => {
+            let how = match work {
+                Work::Recover { resume: false } => How::RollBack,
+                Work::FinishWithout => How::FinishWithout,
+                _ => How::Finish,
+            };
             let mut all: Option<Outcome> = None;
-            for journal in store.incomplete().map_err(|e| e.to_string())? {
-                all = match (recover(&journal, resume, cancel, choices, on_event), all) {
+            for journal in store.incomplete()? {
+                all = match (recover(&journal, how, cancel, choices, on_event), all) {
                     (Ok(Some(outcome)), Some(earlier)) => Some(earlier.then(outcome)),
                     (Ok(Some(outcome)), None) => Some(outcome),
                     (Ok(None), _) => return Ok(None),
@@ -190,36 +219,46 @@ fn locked(
                     (Err(e), None) => return Err(e),
                 };
             }
-            all.map(Some).ok_or_else(|| "there is no interrupted rename".into())
+            all.map(Some).ok_or_else(|| Code::NotInterrupted.into())
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum How {
+    Finish,
+    FinishWithout,
+    RollBack,
 }
 
 /// Finishes an interrupted run or rolls it back. One whose rollback had begun
 /// can only go back.
 fn recover(
     journal: &Journal,
-    resume: bool,
+    how: How,
     cancel: &AtomicBool,
     choices: &Receiver<Choice>,
     on_event: &dyn Fn(Event),
-) -> Result<Option<Outcome>, String> {
+) -> Result<Option<Outcome>, Notice> {
     let kind = journal.header.kind;
-    let status = recover::analyse(&RealFs, journal).map_err(|e| e.to_string())?;
-    let mut ex = Executor::resume(&RealFs, journal, status).map_err(|e| e.to_string())?;
-    if resume && !journal.rolled_back {
-        return drive(&mut ex, kind, cancel, Some(choices), on_event);
+    let mut found = recover::analyse(&RealFs, journal)?;
+    if how == How::FinishWithout {
+        found = found.leave_out();
+    }
+    let mut ex = Executor::resume(&RealFs, journal, found)?;
+    if how != How::RollBack && !journal.rolled_back {
+        return drive(&mut ex, kind, cancel, OnFailure::Ask(choices), on_event);
     }
     let not_reverted = reasons(ex.rollback());
     finish(&mut ex, kind, not_reverted).map(Some)
 }
 
-fn reasons(issues: Vec<exec::Issue>) -> Vec<(String, String)> {
-    issues.into_iter().map(|i| (describe(&i.op), i.error.to_string())).collect()
+fn reasons(issues: Vec<exec::Issue>) -> Vec<(String, Notice)> {
+    issues.into_iter().map(|i| (describe(&i.op), i.error.into())).collect()
 }
 
-fn finish(ex: &mut Executor<'_>, kind: RunKind, not_reverted: Vec<(String, String)>) -> Result<Outcome, String> {
-    let s = ex.finish().map_err(|e| e.to_string())?;
+fn finish(ex: &mut Executor<'_>, kind: RunKind, not_reverted: Vec<(String, Notice)>) -> Result<Outcome, Notice> {
+    let s = ex.finish()?;
     let moves = ex
         .ops()
         .iter()
@@ -240,19 +279,30 @@ fn finish(ex: &mut Executor<'_>, kind: RunKind, not_reverted: Vec<(String, Strin
         error: None,
         moves,
         not_reverted,
+        replaced: None,
     })
 }
 
-/// Runs to the end. `choices` = None skips failures automatically (undo).
+/// What happens when a file can't be renamed.
+enum OnFailure<'a> {
+    Ask(&'a Receiver<Choice>),
+    /// Undoing a run leaves the file alone and goes on.
+    Skip {
+        undoing: &'a str,
+    },
+}
+
+/// Runs to the end.
 fn drive(
     ex: &mut Executor<'_>,
     kind: RunKind,
     cancel: &AtomicBool,
-    choices: Option<&Receiver<Choice>>,
+    on_failure: OnFailure<'_>,
     on_event: &dyn Fn(Event),
-) -> Result<Option<Outcome>, String> {
+) -> Result<Option<Outcome>, Notice> {
     let mut last = Instant::now();
     let mut not_reverted = Vec::new();
+    let mut replaced = None;
     loop {
         let stop = ex.run(cancel, &mut |done, total| {
             if last.elapsed() >= Duration::from_millis(50) || done == total {
@@ -267,13 +317,18 @@ fn drive(
                 break;
             }
             Stop::Failed { index, error } => {
-                let Some(choices) = choices else {
-                    not_reverted.push((describe(&ex.ops()[index]), error.to_string()));
-                    not_reverted.extend(reasons(ex.skip(&error.to_string())));
-                    continue;
+                let choices = match on_failure {
+                    OnFailure::Ask(choices) => choices,
+                    OnFailure::Skip { undoing } => {
+                        if exec::is_replaced(&error) {
+                            replaced = Some(undoing.to_owned());
+                        }
+                        not_reverted.push((describe(&ex.ops()[index]), (&error).into()));
+                        not_reverted.extend(reasons(ex.skip(&error.to_string())));
+                        continue;
+                    }
                 };
-                let changed = error.kind() == std::io::ErrorKind::InvalidData;
-                on_event(Event::Failed { what: describe(&ex.ops()[index]), error: error.to_string(), changed });
+                on_event(Event::Failed { what: describe(&ex.ops()[index]), error: (&error).into() });
                 match choices.recv() {
                     Ok(Choice::Retry) => continue,
                     Ok(Choice::Skip) => {
@@ -289,7 +344,7 @@ fn drive(
             }
         }
     }
-    finish(ex, kind, not_reverted).map(Some)
+    Ok(Some(Outcome { replaced, ..finish(ex, kind, not_reverted)? }))
 }
 
 #[cfg(test)]
@@ -380,7 +435,7 @@ mod tests {
         let lock = store.lock().unwrap();
         assert_eq!(check(&data, 50), None);
         drop(lock);
-        assert_eq!(check(&data, 50), Some(Interrupted { applied: 0, total: 1 }));
+        assert_eq!(check(&data, 50), Some(Interrupted { applied: 0, total: 1, obstacle: None }));
     }
 
     #[test]

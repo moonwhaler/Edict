@@ -14,12 +14,14 @@ const ICON_SVG: &str = include_str!("../assets/logo.svg");
 const ICON_PNG: &[u8] = include_bytes!("../assets/icons/edict-256.png");
 
 /// A path as the `Exec` line wants it: quoted, with what the quotes don't
-/// protect escaped, and `%` doubled.
+/// protect escaped, and `%` doubled. Backslashes are doubled once more, since
+/// a desktop entry unescapes every value before it looks at the quotes.
 fn exec_path(exe: &Path) -> String {
     let mut out = String::from("\"");
     for c in exe.to_string_lossy().chars() {
         match c {
-            '"' | '`' | '$' | '\\' => out.extend(['\\', c]),
+            '\\' => out.push_str(r"\\\\"),
+            '"' | '`' | '$' => out.extend(['\\', '\\', c]),
             '%' => out.push_str("%%"),
             c => out.push(c),
         }
@@ -90,13 +92,15 @@ mod tests {
     #[test]
     fn the_entry_names_the_program_and_the_icon_and_can_be_removed() {
         let dir = tempfile::tempdir().unwrap();
-        let exe = Path::new("/opt/my apps/50% \"off\"/edict-app");
+        let exe = Path::new(r#"/opt/my apps/50% "off" $1 a\b/edict-app"#);
         let written = install(dir.path(), exe).unwrap();
         assert_eq!(written.len(), 3);
         let text = std::fs::read_to_string(dir.path().join("applications/edict.desktop")).unwrap();
         assert!(text.starts_with("[Desktop Entry]\nType=Application\nName=Edict\n"), "{text}");
-        assert!(text.contains("\nExec=\"/opt/my apps/50%% \\\"off\\\"/edict-app\" %F\n"), "{text}");
+        let exec = r#"Exec="/opt/my apps/50%% \\"off\\" \\$1 a\\\\b/edict-app" %F"#;
+        assert!(text.lines().any(|l| l == exec), "{text}");
         assert!(text.contains("\nIcon=edict\n") && text.contains("\nStartupWMClass=edict\n"));
+        assert!(text.contains("\nMimeType=image/jpeg;"), "offered for photos: {text}");
         assert!(dir.path().join("icons/hicolor/scalable/apps/edict.svg").exists());
         assert_eq!(uninstall(dir.path()).unwrap(), written);
         assert!(uninstall(dir.path()).unwrap().is_empty());

@@ -9,7 +9,7 @@ use super::tests::{center, fields, key, preview_now, setup};
 use super::*;
 use crate::StepForm;
 
-fn press(ui: &AppWindow, k: Key) {
+pub(super) fn press(ui: &AppWindow, k: Key) {
     key(ui, &SharedString::from(k));
 }
 
@@ -22,7 +22,7 @@ pub(super) fn with(ui: &AppWindow, modifier: Key, k: &str) {
 }
 
 /// Lets a popup or panel finish opening.
-fn settle() {
+pub(super) fn settle() {
     mock_elapsed_time(Duration::from_millis(50));
 }
 
@@ -50,12 +50,12 @@ fn ringed(ui: &AppWindow) -> Option<ElementHandle> {
         .filter(|e| off(e) < 13.0)
 }
 
-fn focus(ui: &AppWindow) -> String {
+pub(super) fn focus(ui: &AppWindow) -> String {
     ringed(ui).and_then(|e| e.accessible_label()).unwrap_or_default().into()
 }
 
 /// Presses Tab until `label` has the ring.
-fn tab_to(ui: &AppWindow, label: &str) {
+pub(super) fn tab_to(ui: &AppWindow, label: &str) {
     let mut seen = Vec::new();
     for _ in 0..120 {
         key(ui, "\t");
@@ -105,7 +105,7 @@ fn tab_goes_round_the_whole_window_and_back() {
         there.push(focus(&ui));
     }
     let again = there.iter().skip(1).position(|l| *l == there[0]).expect("Tab comes round") + 1;
-    for label in ["Rename", "Inspect", "Include subfolders", "Settings", "All", "Number files", "Add step", "New"] {
+    for label in ["Rename", "Inspect", "Include subfolders", "Settings", "Number files", "Add step", "New"] {
         assert!(there[..again].iter().any(|l| l == label), "{label} in {there:?}");
     }
     let here = there.len() - 1;
@@ -441,7 +441,7 @@ fn inspect_works_by_keyboard() {
     assert_eq!(ui.global::<Inspect>().get_stop_at(), -1, "single-key shortcuts work from a button");
 
     // Pin, show and unpin.
-    tab_to(&ui, "📌 Pin");
+    tab_to(&ui, "Pin");
     press(&ui, Key::Return);
     let pinned = ui.global::<Inspect>().get_original();
     assert_eq!(ui.global::<Inspect>().get_pins().row_count(), 1);
@@ -527,7 +527,7 @@ fn every_control_has_a_label() {
     ui.global::<Inspect>().invoke_pin();
     ui.invoke_mode_changed(0);
     ui.set_toast("Done".into());
-    ui.set_toast_undo(true);
+    ui.set_toast_action(ToastAction::UndoRun);
     let all: Vec<String> = ui.global::<Library>().get_items().iter().map(|i| i.kind.to_string()).collect();
     for kind in &all {
         ui.global::<Library>().invoke_add_step(kind.as_str().into());

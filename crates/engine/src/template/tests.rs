@@ -46,7 +46,7 @@ impl Lookup for L {
     }
 }
 
-fn r(t: &str) -> Result<String, EvalError> {
+fn r(t: &str) -> Result<String, Fault> {
     Template::parse(t).unwrap().render(&L::new())
 }
 
@@ -79,17 +79,36 @@ fn renders() {
 
 #[test]
 fn missing_values_are_errors_not_empty_text() {
-    assert_eq!(r("{album}").unwrap_err(), EvalError::Missing { name: "album".into() });
-    assert_eq!(r("{album ?? nothing}").unwrap_err(), EvalError::Missing { name: "album".into() });
+    assert_eq!(r("{album}").unwrap_err(), Fault::Missing("album".into()));
+    assert_eq!(r("{album ?? nothing}").unwrap_err(), Fault::Missing("album".into()));
+}
+
+#[test]
+fn a_written_fallback_needs_no_format() {
+    assert_eq!(r("{nothing ?? 'undated':%Y}").unwrap(), "undated");
+    assert_eq!(r("{nothing ?? '':02}").unwrap(), "");
+    assert_eq!(r("{nothing ?? 'x'|upper:auto}").unwrap(), "X");
+    assert_eq!(r("{nothing ?? '7':02}").unwrap(), "07", "a number still gets its zeros");
+    assert_eq!(r("{modified ?? 'undated':%Y}").unwrap(), "2024");
+    assert!(r("{'undated':%Y}").is_err() && r("{nothing ?? title:%Y}").is_err());
+}
+
+#[test]
+fn accents_match_however_they_are_spelled() {
+    assert!(c("'Cafe\u{301}' ~ 'é'").unwrap() && c("'Café' ~ 'e\u{301}'").unwrap());
+    assert!(c("'CAFE\u{301}' == 'café'").unwrap() && c("'Cafe\u{301}' in ['café']").unwrap());
+    assert!(c("'Cafe\u{301}' <= 'café'").unwrap());
+    assert_eq!(r("{'Cafe\u{301}'|replace('é', 'e')}").unwrap(), "Cafe");
+    assert_eq!(r("{'Cafe\u{301}'|remove('é')}").unwrap(), "Caf");
 }
 
 #[test]
 fn runtime_errors() {
-    assert!(matches!(r("{title:02}"), Err(EvalError::Format { .. })));
-    assert!(matches!(r("{title:%Y}"), Err(EvalError::Format { .. })));
-    assert!(matches!(r("{title:auto}"), Err(EvalError::Format { .. })));
-    assert!(matches!(r("{$nope}"), Err(EvalError::UnknownParam { .. })));
-    assert!(matches!(r("{n.other}"), Err(EvalError::UnknownCounter { .. })));
+    assert!(matches!(r("{title:02}"), Err(Fault::CannotPad(_))));
+    assert!(matches!(r("{title:%Y}"), Err(Fault::NotADate(_))));
+    assert!(matches!(r("{title:auto}"), Err(Fault::AutoWithoutCounter)));
+    assert!(matches!(r("{$nope}"), Err(Fault::UnknownParam(_))));
+    assert!(matches!(r("{n.other}"), Err(Fault::UnknownCounter(_))));
 }
 
 #[test]
@@ -99,16 +118,16 @@ fn parse_errors_have_spans() {
     let e = err("x}");
     assert_eq!(e.span, 1..2);
     let e = err("{title|}");
-    assert!(e.message.contains("filter name"), "{e:?}");
+    assert!(e.to_string().contains("filter name"), "{e:?}");
     let e = err("{title:xyz}");
     assert_eq!(e.span, 7..10);
     let e = err("{}");
-    assert!(e.message.contains("empty"));
+    assert!(e.to_string().contains("empty"));
     let e = err("{a b}");
     assert_eq!(e.span, 3..4);
     let e = err("{'open}");
-    assert!(e.message.contains("unclosed") || e.message.contains("unterminated"), "{e:?}");
-    assert!(err("{n.a.b}").message.contains("counters"));
+    assert!(e.to_string().contains("unclosed") || e.to_string().contains("unterminated"), "{e:?}");
+    assert!(err("{n.a.b}").to_string().contains("counters"));
 }
 
 #[test]
@@ -126,8 +145,8 @@ fn filter_checks() {
     let t = Template::parse("{a|lower|nope|replace('x')|lpad(3)}").unwrap();
     let errs = t.check_filters();
     assert_eq!(errs.len(), 2);
-    assert!(errs[0].message.contains("unknown filter"));
-    assert!(errs[1].message.contains("replace(find, with)"));
+    assert!(errs[0].to_string().contains("unknown filter"));
+    assert!(errs[1].to_string().contains("replace(find, with)"));
 }
 
 #[test]
@@ -169,7 +188,7 @@ mod props {
     }
 }
 
-fn c(src: &str) -> Result<bool, EvalError> {
+fn c(src: &str) -> Result<bool, Fault> {
     Condition::parse(src).unwrap_or_else(|e| panic!("{src}: {e:?}")).eval(&L::new())
 }
 
@@ -205,13 +224,13 @@ fn conditions_evaluate() {
     assert!(!c("modified > '2024' or modified < '2024-03' or modified == '2023' or modified == '2024-04'").unwrap());
     assert!(c("modified > '2023' and modified < '2024-04' and modified == 2024 and modified > 2023").unwrap());
     assert!(!c("modified == '2024-13'").unwrap());
-    assert!(matches!(c("album == 'x'"), Err(EvalError::Missing { .. })));
+    assert!(matches!(c("album == 'x'"), Err(Fault::Missing(_))));
 }
 
 #[test]
 fn text_that_is_no_date_has_no_order() {
     for when in ["modified >= '2024-7-1'", "modified <= '01.07.2024'", "'soon' > modified"] {
-        assert!(matches!(c(when), Err(EvalError::Format { .. })), "{when}");
+        assert!(matches!(c(when), Err(Fault::UnreadableDate(_))), "{when}");
     }
 }
 
@@ -221,7 +240,7 @@ fn unreadable_dates_are_found_before_running() {
     let params = [("since".to_owned(), Value::Str("1.7.2024".into()))].into();
     let found = |src: &str| -> Vec<String> {
         let c = Condition::parse(src).unwrap();
-        c.unreadable_dates(&params).into_iter().map(|e| format!("{} @{}", e.message, e.span.start)).collect()
+        c.unreadable_dates(&params).into_iter().map(|e| format!("{} @{}", e, e.span.start)).collect()
     };
     assert_eq!(found("modified >= '2024-7-1'"), ["unreadable date \"2024-7-1\", write it like 2024-07-31 @12"]);
     assert_eq!(found("not ('x' < exif.date|utc) or modified in ['2024', 'y']").len(), 2);
@@ -241,7 +260,7 @@ fn unreadable_dates_are_found_before_running() {
 
 #[test]
 fn condition_errors() {
-    let e = |s: &str| Condition::parse(s).unwrap_err().message;
+    let e = |s: &str| Condition::parse(s).unwrap_err().to_string();
     assert!(e("ext = 'jpg'").contains("=="));
     assert!(e("ext in 'jpg'").contains("list"));
     assert!(e("ext == ").contains("expected"));

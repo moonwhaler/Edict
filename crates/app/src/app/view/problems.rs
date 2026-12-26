@@ -6,7 +6,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::list;
 use crate::app::Ctx;
-use crate::{FixOffer, ProblemGroup, Problems, Strings, recipe_edit};
+use crate::messages::Notice;
+use crate::{FixOffer, ProblemGroup, Problems, Strings};
 
 impl Ctx {
     /// Groups the preview's problems by cause and lists the fixes for each.
@@ -32,21 +33,12 @@ impl Ctx {
                 Cause::UnsafeName => ("unsafe", String::new()),
                 Cause::NameTooLong => ("long", String::new()),
                 Cause::PathTooLong => ("path", String::new()),
-                Cause::Missing { token, step } => {
-                    let info =
-                        step.and_then(|s| st.recipe.steps.get(s)).is_some_and(|s| recipe_edit::kind_of(s) == "info");
-                    let name = if info {
-                        strings.invoke_choice_label_for("field".into(), token.as_str().into()).to_string()
-                    } else {
-                        token.clone()
-                    };
-                    ("missing", name)
-                }
+                Cause::Missing { token, .. } => ("missing", token.clone()),
                 Cause::EmptyName => ("empty", String::new()),
                 Cause::Folder => ("folder", String::new()),
                 Cause::NotEnoughSpace => ("space", String::new()),
                 Cause::Gone => ("gone", String::new()),
-                Cause::Step { message, .. } => ("step", message.clone()),
+                Cause::Step { message, .. } => ("step", Notice::from(message).text()),
                 Cause::Group => ("group", String::new()),
                 Cause::Other => ("other", String::new()),
             };

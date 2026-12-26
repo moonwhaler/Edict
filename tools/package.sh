@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the release packages into dist/.
+# Builds the release packages into dist/, after tools/check.sh passed.
 #
 #   tools/package.sh [linux] [appimage] [windows]    (all three without arguments)
 #
@@ -10,6 +10,8 @@
 # windows   edict-VERSION-windows-x86_64.zip. Needs rustup's cargo
 #           ($CARGO_WINDOWS, default ~/.cargo/bin/cargo) with the
 #           x86_64-pc-windows-gnu target, and mingw-w64-gcc.
+#
+# All need cargo-about for the licence notices (see tools/licences.sh).
 set -eu
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
@@ -17,6 +19,9 @@ rust=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
 work=target/package
 mkdir -p dist "$work"
 [ $# -gt 0 ] || set -- linux appimage windows
+PATH=$PATH:$HOME/.cargo/bin
+command -v cargo-about >/dev/null || { echo "cargo-about is needed: cargo install cargo-about" >&2; exit 1; }
+tools/check.sh
 
 linux_bins=target/linux-compat/release
 build_linux() {
@@ -59,12 +64,10 @@ windows() {
     bins=target/windows/$target/release
     name=edict-$version-windows-x86_64
     rm -rf "${work:?}/$name"
-    mkdir -p "$work/$name/docs" "$work/$name/licences"
+    mkdir -p "$work/$name/docs"
     cp "$bins/edict-app.exe" "$bins/edict.exe" README.md CHANGELOG.md "$work/$name/"
     cp docs/*.md "$work/$name/docs/"
-    cp LICENSE "$work/$name/licences/LICENSE"
-    cp crates/app/ui/fonts/OFL.txt "$work/$name/licences/IBM-Plex-OFL.txt"
-    cp crates/app/ui/icons/LICENSE.txt "$work/$name/licences/Lucide-ISC.txt"
+    tools/licences.sh "$PWD/$work/$name/licences" "$target"
     rm -f "dist/$name.zip"
     (cd "$work" && zip -qr "$OLDPWD/dist/$name.zip" "$name")
 }

@@ -1,16 +1,18 @@
 import { Theme } from "theme.slint";
-import { Strings } from "strings.slint";
-import { Pressable, TextField } from "components.slint";
+import { Command, Strings } from "strings.slint";
+import { Pressable, Spoken, TextField } from "components.slint";
 
 // Ctrl+K: every action, step, goal and saved recipe, found by typing.
 // Rust fills `results` for the typed text and runs the chosen one.
-export struct PaletteItem { id: string, title: string, group: string }
+export enum PaletteGroup { command, step, goal, recipe }
+// `command` is what a command does; `id` tells which step, goal or recipe.
+export struct PaletteItem { group: PaletteGroup, command: Command, id: string, title: string }
 export global Palette {
     in-out property <bool> open;
     in property <[PaletteItem]> results;
     in-out property <int> selected;
     callback search(string);
-    callback run(string);
+    callback run(PaletteItem);
 }
 
 export component PalettePanel inherits Rectangle {
@@ -47,27 +49,30 @@ export component PalettePanel inherits Rectangle {
                 edited(t) => { Palette.selected = 0; Palette.search(t); }
                 accepted => {
                     if Palette.selected >= 0 && Palette.selected < Palette.results.length {
-                        Palette.run(Palette.results[Palette.selected].id);
+                        Palette.run(Palette.results[Palette.selected]);
                     }
                 }
                 cancelled => { Palette.open = false; return accept; }
                 nav(d) => { Palette.selected = max(0, min(Palette.results.length - 1, Palette.selected + d)); }
             }
+            Spoken { text: Palette.selected >= 0 && Palette.selected < Palette.results.length ? Palette.results[Palette.selected].title : ""; }
             if Palette.results.length == 0: Text { text: @tr("Nothing matches"); color: Theme.text-muted; font-size: Theme.fs-sm; }
             for r[i] in Palette.results: Pressable {
                 label: r.title;
+                accessible-role: list-item;
+                accessible-item-selected: i == Palette.selected;
                 // ↑ and ↓ go through them from the field.
                 tab-stop: false;
                 height: 32px;
                 border-radius: Theme.r-sm;
                 background: i == Palette.selected ? Theme.accent-soft : self.has-hover ? Theme.surface-2 : transparent;
-                clicked => { Palette.run(r.id); }
+                clicked => { Palette.run(r); }
                 HorizontalLayout {
                     padding-left: 10px;
                     padding-right: 10px;
                     spacing: Theme.s3;
                     Text { text: r.title; color: Theme.text; font-size: Theme.fs-md; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-role: none; }
-                    Text { text: Strings.palette-group(r.group); color: Theme.text-faint; font-size: Theme.fs-sm; vertical-alignment: center; accessible-role: none; }
+                    Text { text: r.group == PaletteGroup.command ? @tr("Command") : r.group == PaletteGroup.step ? @tr("Step") : r.group == PaletteGroup.goal ? @tr("Goal") : @tr("Recipe"); color: Theme.text-faint; font-size: Theme.fs-sm; vertical-alignment: center; accessible-role: none; }
                 }
             }
             Text { text: @tr("↑ ↓ to choose, Enter to run, Esc to close"); color: Theme.text-faint; font-size: Theme.fs-sm; }

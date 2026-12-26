@@ -21,12 +21,17 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
     if !language.is_empty() {
         let _ = slint::select_bundled_translation(language);
     }
-    let loaded = dirs.as_ref().map(persist::load_workspace).unwrap_or_default();
-    let damaged = loaded.damaged.or(bad_settings);
-    let untitled = ui.global::<Strings>().invoke_untitled();
-    let mut session = Session::restore(loaded.value, checks, &untitled);
+    // Without a folder to save in, or on a drive without locks, this window
+    // counts as the only one.
+    let session_lock = dirs.as_ref().map_or(Err(std::io::ErrorKind::NotFound.into()), persist::lock_workspace);
+    let second = matches!(session_lock, Ok(None));
+    let loaded = dirs.as_ref().filter(|_| !second).map(persist::load_workspace).unwrap_or_default();
+    let damaged: Vec<PathBuf> = loaded.damaged.into_iter().chain(bad_settings).collect();
+    let mut session = Session::restore(loaded.value, checks);
+    let mut before = None;
     if !args.is_empty() {
         // "Open with": these files instead of the last session's.
+        before = Some(session.clone()).filter(|s| !s.inputs().paths.is_empty());
         session.replace_paths(&resolve_inputs(&args));
     }
     let mode = settings.layout.mode;
@@ -35,6 +40,7 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         dirs,
         settings,
         goals_dismissed: false,
+        hints_dismissed: false,
         typed_format: None,
         library: Vec::new(),
         presets: Vec::new(),
@@ -43,11 +49,16 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         likes: Vec::new(),
         prompt: None,
         pending: None,
+        dialog_open: false,
+        dropped: Vec::new(),
         options_open: false,
         run: None,
         recovery: false,
         last_run: None,
+        undoing: None,
+        finished: false,
         restored: args.is_empty(),
+        session_lock,
         save_failure_shown: false,
         close_after_run: false,
         trace: None,
@@ -55,6 +66,7 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         wb: crate::workbench::Workbench::new(),
         pending_text: None,
         from_text: false,
+        refused: refused::Refused::default(),
         history: undo::History::default(),
         problem_groups: Vec::new(),
         example: by_example::Panel::default(),
@@ -84,13 +96,15 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
             |t| on_ui(move |c| c.on_trace(t)),
         )),
         trials: Rc::new(Worker::spawn_with_progress(caches.clone(), |p| on_ui(move |c| c.on_trial(p)), |_| {}, |_| {})),
-        saver: Rc::new(Saver::spawn(|e| on_ui(move |c| c.save_failed(&e.to_string())))),
+        saver: Rc::new(Saver::spawn(|e| on_ui(move |c| c.save_failed(e)))),
         #[cfg(test)]
         caches,
         debounce: Rc::new(Timer::default()),
         save_timer: Rc::new(Timer::default()),
         toast_timer: Rc::new(Timer::default()),
+        rename_timer: Rc::new(Timer::default()),
         text_timer: Rc::new(Timer::default()),
+        drop_timer: Rc::new(Timer::default()),
     };
     background::APP.with(|app| *app.borrow_mut() = Some(ctx.clone()));
 
@@ -106,7 +120,9 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
         ui.global::<Files>().set_drop_supported(drop_supported());
         let l = &s.settings.layout;
         ui.set_recipe_ratio(l.recipe_ratio);
-        ui.set_recipe_open(l.recipe_open_narrow);
+        // An empty window starts with what goes in it, not with the panel over it.
+        let empty = s.inputs().paths.is_empty() && s.recipe.steps.is_empty();
+        ui.set_recipe_open(l.recipe_open_narrow && !empty);
         ui.global::<Inspect>().set_ratio(l.workbench_ratio);
         ui.set_mode(l.mode);
         if let Some((w, h)) = l.window {
@@ -123,12 +139,14 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
     ctx.refresh_recipe();
     ctx.show_recent();
     ctx.show_counts();
-    if let Some(file) = damaged {
-        ctx.toast(ui.global::<Strings>().invoke_damaged_file(file.display().to_string().into()), false);
-    } else if !st.borrow().settings.layout.workbench_hint_seen && st.borrow().dirs.is_some() {
-        st.borrow_mut().settings.layout.workbench_hint_seen = true;
-        ctx.save_settings();
-        ctx.toast(ui.global::<Strings>().invoke_workbench_hint(), false);
+    let strings = ui.global::<Strings>();
+    if !damaged.is_empty() {
+        let files: Vec<String> = damaged.iter().map(|f| f.display().to_string()).collect();
+        ctx.toast(strings.invoke_damaged_files(files.len() as i32, files.join(", ").into()));
+    } else if second {
+        ctx.toast(strings.invoke_second_window());
+    } else if before.is_some() {
+        ctx.toast_with(strings.invoke_list_replaced(), ToastAction::UndoEdit);
     }
     ctx.changed(true);
     ctx.check_store(None);
@@ -141,6 +159,9 @@ pub fn install(ui: &AppWindow, args: Vec<PathBuf>, dirs: Option<Dirs>) -> Result
     wire_problems::wire_problems(ui, &ctx);
     wire_run::wire_run(ui, &ctx);
     ctx.reset_history();
+    if let Some(before) = before {
+        ctx.add_step(before);
+    }
     Ok(App {
         #[cfg(test)]
         ctx,

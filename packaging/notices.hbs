@@ -1,0 +1,27 @@
+THIRD-PARTY SOFTWARE IN EDICT
+
+The programs contain the Rust packages below, each under the licence it is
+listed with. The licence texts follow the list.
+
+They also contain the Rust standard library, Copyright (c) The Rust Project
+Contributors, used under the MIT licence, and the app contains the fonts IBM
+Plex Sans and IBM Plex Mono (IBM-Plex-OFL.txt) and icons from Lucide
+(Lucide-ISC.txt). Place names come from GeoNames (https://www.geonames.org),
+used under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+
+{{#each crates}}
+{{{package.name}}} {{{package.version}}}: {{{license}}}
+{{#if package.authors}}    by {{#each package.authors}}{{{this}}}{{#unless @last}}, {{/unless}}{{/each}}
+{{/if}}
+{{#if package.repository}}    {{{package.repository}}}
+{{/if}}
+{{/each}}
+{{#each licenses}}
+
+================================================================================
+{{{name}}}
+Used by:{{#each used_by}} {{{crate.name}}} {{{crate.version}}}{{#unless @last}},{{/unless}}{{/each}}
+--------------------------------------------------------------------------------
+
+{{{text}}}
+{{/each}}

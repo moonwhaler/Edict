@@ -97,6 +97,7 @@ impl NameParts {
 /// - directories never have an extension (`My.Album.2020` is all stem)
 /// - `.bashrc` has no extension, `.config.json` has `json`
 /// - known compound extensions (`tar.gz`, ...) count as one
+/// - text with a space is no extension (`Dr. Smith Notes` is all stem)
 pub fn split_name(name: &str, kind: ItemKind) -> (String, Option<String>) {
     if kind == ItemKind::Dir {
         return (name.to_owned(), None);
@@ -115,7 +116,9 @@ pub fn split_name(name: &str, kind: ItemKind) -> (String, Option<String>) {
         }
     }
     match name.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => (stem.to_owned(), Some(ext.to_owned())),
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() && !ext.contains(char::is_whitespace) => {
+            (stem.to_owned(), Some(ext.to_owned()))
+        }
         _ => (name.to_owned(), None),
     }
 }
@@ -139,6 +142,8 @@ mod tests {
         assert_eq!(s("noext"), ("noext".into(), None));
         assert_eq!(s("trailing."), ("trailing.".into(), None));
         assert_eq!(s(".tar.gz"), (".tar".into(), Some("gz".into())));
+        assert_eq!(s("Dr. Smith Notes"), ("Dr. Smith Notes".into(), None));
+        assert_eq!(s("Dr. Smith Notes.pdf"), ("Dr. Smith Notes".into(), Some("pdf".into())));
         assert_eq!(split_name("My.Album.2020", ItemKind::Dir), ("My.Album.2020".into(), None));
     }
 

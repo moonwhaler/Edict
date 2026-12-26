@@ -225,57 +225,102 @@ pub const SAME: i32 = 0;
 pub const INSERTED: i32 = 3;
 pub const REMOVED: i32 = 4;
 
+/// The shortest run of characters in the middle of two names that counts as
+/// kept. Shorter ones are there by chance and tear one change into pieces.
+const SHORTEST_RUN: usize = 3;
+
+/// Changed parts longer than this (both lengths multiplied) are not searched
+/// for runs they share.
+const SEARCH_LIMIT: usize = 256 * 256;
+
 /// What changed from `before` to `after`, by grapheme. With
 /// `show_removed = false` only the new name is returned (insertions marked).
 pub fn diff(before: &str, after: &str, show_removed: bool) -> Vec<(String, i32)> {
     let a: Vec<&str> = before.graphemes(true).collect();
     let b: Vec<&str> = after.graphemes(true).collect();
-    let mut ops: Vec<(i32, &str)> = Vec::new();
-    if a.len() > 256 || b.len() > 256 {
-        // Long names: common prefix and suffix only.
-        let pre = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-        let suf = a[pre..].iter().rev().zip(b[pre..].iter().rev()).take_while(|(x, y)| x == y).count();
-        ops.extend(b[..pre].iter().map(|g| (SAME, *g)));
-        ops.extend(a[pre..a.len() - suf].iter().map(|g| (REMOVED, *g)));
-        ops.extend(b[pre..b.len() - suf].iter().map(|g| (INSERTED, *g)));
-        ops.extend(b[b.len() - suf..].iter().map(|g| (SAME, *g)));
-    } else {
-        // Longest common subsequence table.
-        let (n, m) = (a.len(), b.len());
-        let mut t = vec![vec![0u16; m + 1]; n + 1];
-        for i in (0..n).rev() {
-            for j in (0..m).rev() {
-                t[i][j] = if a[i] == b[j] { t[i + 1][j + 1] + 1 } else { t[i + 1][j].max(t[i][j + 1]) };
-            }
-        }
-        let (mut i, mut j) = (0, 0);
-        while i < n && j < m {
-            if a[i] == b[j] {
-                ops.push((SAME, b[j]));
-                i += 1;
-                j += 1;
-            } else if t[i + 1][j] >= t[i][j + 1] {
-                ops.push((REMOVED, a[i]));
-                i += 1;
-            } else {
-                ops.push((INSERTED, b[j]));
-                j += 1;
-            }
-        }
-        ops.extend(a[i..].iter().map(|g| (REMOVED, *g)));
-        ops.extend(b[j..].iter().map(|g| (INSERTED, *g)));
-    }
+    let (start, end) = shared_ends(&a, &b);
+    let mut spans = Vec::new();
+    add(&mut spans, SAME, &a[..start]);
+    changes(&a[start..a.len() - end], &b[start..b.len() - end], &mut spans);
+    add(&mut spans, SAME, &a[a.len() - end..]);
+    if show_removed { spans } else { without(spans, REMOVED) }
+}
+
+/// The spans that are not of `kind`: one of the two names a diff is about.
+pub fn without(spans: Vec<(String, i32)>, kind: i32) -> Vec<(String, i32)> {
     let mut out: Vec<(String, i32)> = Vec::new();
-    for (k, g) in ops {
-        if k == REMOVED && !show_removed {
-            continue;
-        }
+    for (text, k) in spans.into_iter().filter(|(_, k)| *k != kind) {
         match out.last_mut() {
-            Some((s, kind)) if *kind == k => s.push_str(g),
-            _ => out.push((g.to_owned(), k)),
+            Some((last, same)) if *same == k => last.push_str(&text),
+            _ => out.push((text, k)),
         }
     }
     out
+}
+
+fn add(spans: &mut Vec<(String, i32)>, kind: i32, graphemes: &[&str]) {
+    if !graphemes.is_empty() {
+        spans.push((graphemes.concat(), kind));
+    }
+}
+
+/// How much of two names is the same at the start and at the end.
+fn shared_ends(a: &[&str], b: &[&str]) -> (usize, usize) {
+    let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let end = a.iter().rev().zip(b.iter().rev()).take_while(|(x, y)| x == y).count();
+    let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
+    if start + end <= short.len() {
+        return (start, end);
+    }
+    // One name is the other with text put in beside text like it ("2 a" and
+    // "2026-12-26 2 a"): of the places it can be, take the one where it is
+    // whole words.
+    let (early, late) = ((short.len() - end, end), (start, short.len() - start));
+    let fit = |(start, end): (usize, usize)| gap_at(long, start) + gap_at(long, long.len() - end);
+    if fit(late) > fit(early) { late } else { early }
+}
+
+/// How clearly a word of `name` starts or ends at `at`.
+fn gap_at(name: &[&str], at: usize) -> u8 {
+    let kind = |g: &str| g.chars().next().filter(|c| c.is_alphanumeric()).map(char::is_numeric);
+    if at == 0 || at == name.len() {
+        return 2;
+    }
+    match (kind(name[at - 1]), kind(name[at])) {
+        (Some(before), Some(after)) => u8::from(before != after),
+        _ => 2,
+    }
+}
+
+/// The changes between two parts: around the longest run both have.
+fn changes(a: &[&str], b: &[&str], spans: &mut Vec<(String, i32)>) {
+    let Some((i, j, len)) = longest_run(a, b) else {
+        add(spans, REMOVED, a);
+        add(spans, INSERTED, b);
+        return;
+    };
+    changes(&a[..i], &b[..j], spans);
+    add(spans, SAME, &a[i..i + len]);
+    changes(&a[i + len..], &b[j + len..], spans);
+}
+
+/// Where the longest run both parts have is in each, and its length.
+fn longest_run(a: &[&str], b: &[&str]) -> Option<(usize, usize, usize)> {
+    if a.len() * b.len() > SEARCH_LIMIT {
+        return None;
+    }
+    let mut best = (0, 0, SHORTEST_RUN - 1);
+    // The length of the run that ends at the last grapheme of `a` and at each of `b`.
+    let mut runs = vec![0; b.len() + 1];
+    for (i, x) in a.iter().enumerate() {
+        for (j, y) in b.iter().enumerate().rev() {
+            runs[j + 1] = if x == y { runs[j] + 1 } else { 0 };
+            if runs[j + 1] > best.2 {
+                best = (i + 1 - runs[j + 1], j + 1 - runs[j + 1], runs[j + 1]);
+            }
+        }
+    }
+    (best.2 >= SHORTEST_RUN).then_some(best)
 }
 
 /// Only what changed, for a step card: "+ text" for insertions, "− text"
@@ -427,9 +472,40 @@ mod tests {
         assert_eq!(s("IMG_0042", "Img_0042"), "MG → mg");
         assert_eq!(s("a [HD]", "a"), "− ␣[HD]");
         assert_eq!(s("same", "same"), "");
-        assert_eq!(s("a1b2c3d4", "aXbXcXdX"), "1 → X   2 → X   3 → X  … +1 more");
+        assert_eq!(s("aaa1bbb2ccc3ddd4", "aaaXbbbXcccXdddX"), "1 → X   2 → X   3 → X  … +1 more");
         let kinds: Vec<i32> = change_summary(&diff("x", "x1", true)).into_iter().map(|(_, k)| k).collect();
         assert_eq!(kinds, [SAME, INSERTED]);
+    }
+
+    #[test]
+    fn a_change_is_one_piece() {
+        let s = |a: &str, b: &str| -> String {
+            diff(a, b, true)
+                .into_iter()
+                .map(|(t, kind)| match kind {
+                    INSERTED => format!("[+{t}]"),
+                    REMOVED => format!("[-{t}]"),
+                    _ => t,
+                })
+                .collect()
+        };
+        assert_eq!(s("04 lisbon.jpg", "2026-12-26 04 lisbon.jpg"), "[+2026-12-26 ]04 lisbon.jpg");
+        assert_eq!(s("2 lisbon.jpg", "2026-12-26 2 lisbon.jpg"), "[+2026-12-26 ]2 lisbon.jpg");
+        assert_eq!(s("IMG_0042.jpg", "IMG_0042 2026-12-26.jpg"), "IMG_0042[+ 2026-12-26].jpg");
+        assert_eq!(s("x1.jpg", "x1 1.jpg"), "x1[+ 1].jpg");
+        assert_eq!(s("IMG_0042.jpg", "Img 0042.jpg"), "I[-MG_][+mg ]0042.jpg");
+        assert_eq!(s("holiday photo", "Holiday Photo"), "[-h][+H]oliday [-p][+P]hoto");
+        assert_eq!(
+            s("beach_party_day [HD].jpg", "Beach party day.jpg"),
+            "[-b][+B]each[-_][+ ]party[-_][+ ]day[- [HD]].jpg"
+        );
+        // Letters that are the same by chance don't break a change up.
+        assert_eq!(s("notes", "Rome 001"), "[-notes][+Rome 001]");
+        // What a reader sees as one letter stays one.
+        assert_eq!(s("cafe\u{301}.txt", "cafe.txt"), "caf[-e\u{301}][+e].txt");
+        assert_eq!(s("Москва 1", "Москва 01"), "Москва [+0]1");
+        assert_eq!(s("千と千尋.mkv", "映画 千と千尋.mkv"), "[+映画 ]千と千尋.mkv");
+        assert_eq!(s("", "a"), "[+a]");
     }
 
     #[test]

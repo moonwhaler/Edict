@@ -42,6 +42,7 @@ pub const TOKENS: &[TokenInfo] = &[
     t("orig.name", Str, "Original file name.", "IMG_0042.JPG"),
     t("orig.stem", Str, "Original name without extension.", "IMG_0042"),
     t("orig.ext", Str, "Original extension.", "JPG"),
+    t("orig.episode", Int, "Episode number in the original name (S01E02, 1x02, Show - 02).", "2"),
     t("parent", Str, "Name of the folder the item is in.", "Summer"),
     t("parent2", Str, "Name of the folder above that.", "2024"),
     t("path", Str, "Original path below the root, with /.", "2024/Summer/IMG_0042.JPG"),
@@ -137,7 +138,7 @@ pub const TOKENS: &[TokenInfo] = &[
         Media,
         "best.date",
         DateTime,
-        "The best date there is: media.date, else the file's modification time. Never missing.",
+        "The best date there is: media.date, else the file's modification time. Missing for songs tagged with a year alone.",
         "2024-07-14",
     ),
     m(Media, "best.artist", Str, "audio.albumartist, else audio.artist.", "Miles Davis"),
@@ -250,8 +251,11 @@ impl<'a> ItemTokens<'a> {
                     let found = sources.iter().map(|(f, n)| self.meta_value(*f, n, tz)).find(|v| !v.is_missing());
                     return match found {
                         Some(v) => v,
-                        // The one value every file has.
-                        None if name == "best.date" => self.resolve("modified", current, tz),
+                        // A song tagged with a year alone is known not to be
+                        // from the day its file was written.
+                        None if name == "best.date" && self.meta_value(Audio, "audio.year", tz).is_missing() => {
+                            self.resolve("modified", current, tz)
+                        }
                         None => Value::Missing,
                     };
                 }
@@ -268,6 +272,11 @@ impl<'a> ItemTokens<'a> {
             "orig.name" => self.original.as_ref().map_or(Value::Missing, |p| Value::Str(p.file_name())),
             "orig.stem" => self.original.as_ref().map_or(Value::Missing, |p| s(&p.stem)),
             "orig.ext" => self.original.as_ref().map_or(Value::Missing, |p| s(p.ext.as_deref().unwrap_or(""))),
+            "orig.episode" => self
+                .original
+                .as_ref()
+                .and_then(|p| crate::steps::episode::find(&p.stem))
+                .map_or(Value::Missing, |e| e.episode),
             "parent" => self.component(0),
             "parent2" => self.component(1),
             "path" => self.original.as_ref().map_or(Value::Missing, |p| {

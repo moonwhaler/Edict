@@ -21,15 +21,17 @@ pub(super) fn wire_problems(ui: &AppWindow, ctx: &Ctx) {
             .get_groups()
             .row_data(group.max(0) as usize)
             .map(|g| ui.global::<Strings>().invoke_cause_title(g.cause, g.arg));
-        c.model.show_only(Some(files.into_iter().collect()));
-        c.model.set_filter(0);
+        c.change_rows(|model| {
+            model.show_only(Some(files.into_iter().collect()));
+            model.set_filter(0);
+        });
         ui.global::<Files>().set_filter(0);
         problems.set_showing(title.unwrap_or_default());
         problems.set_open(false);
         c.show_counts();
     });
     on!(ctx, problems.on_show_all, |c| {
-        c.model.show_only(None);
+        c.change_rows(|model| model.show_only(None));
         if let Some(ui) = c.ui() {
             ui.global::<Problems>().set_showing(SharedString::new());
         }
@@ -68,9 +70,9 @@ fn use_value(c: &Ctx, token: &str) {
         }
     }
     ui.global::<Details>().set_open(false);
-    c.recipe_changed();
+    c.edited(Change::Recipe);
     let label = ui.global::<Strings>().invoke_token_label(token.into());
-    c.toast_edit(ui.global::<Strings>().invoke_value_added(label));
+    c.toast_with(ui.global::<Strings>().invoke_value_added(label), ToastAction::UndoEdit);
 }
 
 fn apply(c: &Ctx, group: usize, fix: usize) {
@@ -88,16 +90,29 @@ fn apply(c: &Ctx, group: usize, fix: usize) {
     let step = fixes::apply_to_recipe(&fix, &mut c.st.borrow_mut().recipe);
     if let Some(step) = step {
         c.st.borrow_mut().selected_step = step as i32;
-        c.recipe_changed();
-        c.toast_edit(done);
+        c.edited(Change::Recipe);
+        c.toast_with(done, ToastAction::UndoEdit);
         return;
     }
-    match &fix {
-        Fix::Suffix => c.st.borrow_mut().checks.policy = 2,
-        Fix::PortableOff => c.st.borrow_mut().checks.portable = false,
-        Fix::Exclude => c.st.borrow_mut().exclude(files),
-        Fix::Drop => c.st.borrow_mut().remove(&files),
+    let change = match &fix {
+        Fix::Suffix => {
+            c.st.borrow_mut().checks.policy = 2;
+            Change::Checks
+        }
+        Fix::PortableOff => {
+            c.st.borrow_mut().checks.portable = false;
+            Change::Checks
+        }
+        Fix::Exclude => {
+            c.st.borrow_mut().exclude(files);
+            Change::Files
+        }
+        Fix::Drop => {
+            c.st.borrow_mut().remove(&files);
+            Change::Files
+        }
         Fix::Rescan => {
+            c.worker.meta.clear();
             c.changed(true);
             return;
         }
@@ -109,7 +124,7 @@ fn apply(c: &Ctx, group: usize, fix: usize) {
         }
         // Handled above; reaching here means the recipe refused the edit.
         _ => return,
-    }
-    c.checks_changed();
-    c.toast_edit(done);
+    };
+    c.edited(change);
+    c.toast_with(done, ToastAction::UndoEdit);
 }

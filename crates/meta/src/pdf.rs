@@ -324,16 +324,16 @@ enum Section {
     Stream { runs: Vec<(u64, u64)>, widths: [usize; 3], rows: Vec<u8> },
 }
 
-struct Pdf<'a> {
-    src: &'a mut Source,
+struct Pdf<'a, 'b> {
+    src: &'a mut Source<'b>,
     budget: usize,
     /// Newest first: an update of the file comes before what it replaces.
     sections: Vec<Section>,
 }
 
-impl<'a> Pdf<'a> {
+impl<'a, 'b> Pdf<'a, 'b> {
     /// Opens a file and gives its trailer.
-    fn open(src: &'a mut Source) -> Option<(Self, Dict)> {
+    fn open(src: &'a mut Source<'b>) -> Option<(Self, Dict)> {
         if src.read_at(0, 4)? != b"%PDF" {
             return None;
         }

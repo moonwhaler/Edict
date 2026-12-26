@@ -5,17 +5,22 @@ use serde::{Deserialize, Serialize};
 
 use super::fields::{Field, FieldKind, unset};
 use super::guided::dash;
-use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, choice_value, yes};
+use super::{CheckCtx, EvalCtx, Fault, FieldIssue, Label, NameParts, Step, choice_value, episode, found_date, yes};
+use crate::text;
 use crate::value::Value;
 
 /// What to look for in the name.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum What {
-    /// `S01E02`, `s1e2` or `1x02`: `part.season` and `part.episode`.
+    /// `S01E02`, `1x02`, `Episode 2`, or the number alone (`Show - 02`):
+    /// `part.season`, `part.episode`, `part.last_episode` of a file with
+    /// several (`S01E02-E03`), and the text around them as `part.show` and
+    /// `part.title`. Show and season come from the folders when the name
+    /// doesn't have them (`Show/Season 1/02.mkv`).
     #[default]
     Episode,
-    /// `2024-07-15`, `20240715`, `2024.07.15`: `part.date` (as
+    /// `2024-07-15`, `20240715`, `15.07.2024`: `part.date` (as
     /// 2024-07-15), `part.year`, `part.month`, `part.day`.
     Date,
     /// The first run of digits: `part.number`.
@@ -32,12 +37,6 @@ pub enum What {
     Pattern,
 }
 
-static EPISODE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\bs(?<s1>\d{1,3})[ ._-]?e(?<e1>\d{1,4})\b|\b(?<s2>\d{1,2})x(?<e2>\d{2,4})\b").expect("valid")
-});
-static DATE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?<y>(?:19|20)\d{2})[-._ ]?(?<m>0[1-9]|1[0-2])[-._ ]?(?<d>0[1-9]|[12]\d|3[01])").expect("valid")
-});
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").expect("valid"));
 static BRACKETS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[(?<a>[^\]]*)\]|\((?<b>[^)]*)\)").expect("valid"));
 
@@ -67,7 +66,7 @@ pub struct Extract {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     #[serde(skip)]
-    compiled: OnceLock<Result<Regex, String>>,
+    compiled: OnceLock<Result<Regex, Fault>>,
 }
 
 impl Default for Extract {
@@ -80,7 +79,7 @@ impl Default for Extract {
 pub type Found = (Vec<(String, Value)>, std::ops::Range<usize>);
 
 /// Digits as a number (so `{part.episode:03}` pads); too long for one, as text.
-fn number(s: &str) -> Value {
+pub(super) fn number(s: &str) -> Value {
     s.parse::<i64>().map_or_else(|_| Value::Str(s.to_owned()), Value::Int)
 }
 
@@ -95,18 +94,18 @@ impl Extract {
         Field::new("remove", FieldKind::Switch),
     ];
 
-    fn own(&self) -> Result<&Regex, StepError> {
+    fn own(&self) -> Result<&Regex, Fault> {
         self.compiled
-            .get_or_init(|| Regex::new(&self.pattern).map_err(|e| e.to_string()))
+            .get_or_init(|| Regex::new(&text::nfc(&self.pattern)).map_err(|e| Fault::regex(&e)))
             .as_ref()
-            .map_err(|e| StepError::Other(e.clone()))
+            .map_err(Fault::clone)
     }
 
     /// The names this step can produce, for later steps to use as
     /// `{part.NAME}`.
     pub fn parts(&self) -> Vec<String> {
         let names: &[&str] = match self.what {
-            What::Episode => &["season", "episode"],
+            What::Episode => &["season", "episode", "last_episode", "show", "title"],
             What::Date => &["date", "year", "month", "day"],
             What::FirstNumber | What::LastNumber => &["number"],
             What::Brackets | What::Before | What::After => &["text"],
@@ -121,26 +120,27 @@ impl Extract {
     }
 
     /// What this step finds in `s`, if anything.
-    pub fn find(&self, s: &str) -> Result<Option<Found>, StepError> {
+    pub fn find(&self, s: &str) -> Result<Option<Found>, Fault> {
+        let separator = &*text::nfc(&self.separator);
         let text = |name: &str, v: &str| (name.to_owned(), Value::Str(v.to_owned()));
         Ok(match self.what {
-            What::Episode => EPISODE.captures(s).map(|c| {
-                let pick = |a: &str, b: &str| c.name(a).or(c.name(b)).map_or("", |m| m.as_str());
-                let vars = vec![
-                    ("season".to_owned(), number(pick("s1", "s2"))),
-                    ("episode".to_owned(), number(pick("e1", "e2"))),
-                ];
-                (vars, c.get(0).map_or(0..0, |m| m.range()))
+            What::Episode => episode::find(s).map(|e| {
+                let mut vars: Vec<(String, Value)> = Vec::new();
+                vars.extend(e.season.map(|v| ("season".to_owned(), v)));
+                vars.push(("episode".to_owned(), e.episode));
+                vars.extend(e.last.map(|v| ("last_episode".to_owned(), v)));
+                vars.extend(e.show.map(|v| text("show", &v)));
+                vars.extend(e.title.map(|v| text("title", &v)));
+                (vars, e.range)
             }),
-            What::Date => DATE.captures(s).map(|c| {
-                let (y, m, d) = (&c["y"], &c["m"], &c["d"]);
+            What::Date => found_date::find(s).map(|(d, range)| {
                 let vars = vec![
-                    text("date", &format!("{y}-{m}-{d}")),
-                    ("year".to_owned(), number(y)),
-                    text("month", m),
-                    text("day", d),
+                    text("date", &d.to_string()),
+                    ("year".to_owned(), Value::Int(d.year().into())),
+                    text("month", &format!("{:02}", d.month())),
+                    text("day", &format!("{:02}", d.day())),
                 ];
-                (vars, c.get(0).map_or(0..0, |m| m.range()))
+                (vars, range)
             }),
             What::FirstNumber | What::LastNumber => {
                 let mut all = NUMBER.find_iter(s);
@@ -152,12 +152,10 @@ impl Extract {
                 (vec![text("text", inner.trim())], c.get(0).map_or(0..0, |m| m.range()))
             }),
             What::Before | What::After if self.separator.is_empty() => None,
-            What::Before => {
-                s.find(&self.separator).map(|at| (vec![text("text", s[..at].trim())], 0..at + self.separator.len()))
+            What::Before => s.find(separator).map(|at| (vec![text("text", s[..at].trim())], 0..at + separator.len())),
+            What::After => {
+                s.rfind(separator).map(|at| (vec![text("text", s[at + separator.len()..].trim())], at..s.len()))
             }
-            What::After => s
-                .rfind(&self.separator)
-                .map(|at| (vec![text("text", s[at + self.separator.len()..].trim())], at..s.len())),
             What::Pattern => {
                 let re = self.own()?;
                 re.captures(s).map(|c| {
@@ -178,27 +176,32 @@ fn number_or_text(s: &str) -> Value {
 }
 
 impl Step for Extract {
-    fn apply(&self, _ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
-        let Some((vars, range)) = self.find(&parts.stem)? else { return Ok(()) };
-        parts.vars.extend(vars);
-        if self.remove {
-            parts.stem.replace_range(range, "");
-            parts.stem = parts.stem.split_whitespace().collect::<Vec<_>>().join(" ");
+    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
+        let stem = text::nfc(&parts.stem);
+        let (mut vars, range) = self.find(&stem)?.unwrap_or_default();
+        if self.what == What::Episode {
+            // The folders tell what the name leaves out.
+            let (show, season) = episode::folders(&ctx.item().path);
+            for (name, value) in [("show", show.map(Value::Str)), ("season", season)] {
+                if !vars.iter().any(|(n, _)| n == name) {
+                    vars.extend(value.map(|v| (name.to_owned(), v)));
+                }
+            }
         }
+        if self.remove && !range.is_empty() {
+            parts.stem = text::collapse_whitespace(&format!("{}{}", &stem[..range.start], &stem[range.end..]));
+        }
+        parts.vars.extend(vars);
         Ok(())
     }
 
     fn check(&self, _ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
-        let issue = |field: &str, message: String| vec![FieldIssue { field: field.into(), message }];
+        let issue = |field, fault| vec![FieldIssue::new(field, fault)];
         match self.what {
-            What::Before | What::After if self.separator.is_empty() => {
-                issue("separator", "enter the text that separates the parts".into())
-            }
-            What::Pattern => match Regex::new(&self.pattern) {
-                Err(e) => issue("pattern", e.to_string()),
-                Ok(re) if re.capture_names().flatten().next().is_none() => {
-                    issue("pattern", "name what to keep, like (?<title>.+)".into())
-                }
+            What::Before | What::After if self.separator.is_empty() => issue("separator", Fault::NoSeparator),
+            What::Pattern => match self.own() {
+                Err(e) => issue("pattern", e),
+                Ok(re) if re.capture_names().flatten().next().is_none() => issue("pattern", Fault::NoNamedGroup),
                 Ok(_) => Vec::new(),
             },
             _ => Vec::new(),
@@ -233,12 +236,18 @@ mod tests {
         (name.to_owned(), Value::Str(s.to_owned()))
     }
 
+    /// Only the numbers: `episode` tests the texts around them.
+    fn numbers(s: &str) -> Vec<(String, Value)> {
+        found(What::Episode, s).into_iter().filter(|(_, v)| matches!(v, Value::Int(_))).collect()
+    }
+
     #[test]
     fn finds_season_and_episode() {
         for s in ["Show.S01E02.720p", "show s1e2", "Show - 1x02 - Title", "Show S01.E02", "x S01 E02"] {
-            assert_eq!(found(What::Episode, s), [int("season", 1), int("episode", 2)], "{s}");
+            assert_eq!(numbers(s), [int("season", 1), int("episode", 2)], "{s}");
         }
-        assert_eq!(found(What::Episode, "One Piece S21E1038"), [int("season", 21), int("episode", 1038)]);
+        assert_eq!(numbers("Show S01E02-E03"), [int("season", 1), int("episode", 2), int("last_episode", 3)]);
+        assert_eq!(numbers("One Piece S21E1038"), [int("season", 21), int("episode", 1038)]);
         assert!(found(What::Episode, "1920x1080 sample").is_empty(), "a resolution is not an episode");
         assert!(found(What::Episode, "holiday").is_empty());
     }
@@ -255,6 +264,14 @@ mod tests {
         assert_eq!(found(What::Brackets, "[SubGroup] Show - 01 (720p)"), [text("text", "SubGroup")]);
         assert_eq!(found(What::Before, "Artist - Title - Live"), [text("text", "Artist")]);
         assert_eq!(found(What::After, "Artist - Title - Live"), [text("text", "Live")]);
+    }
+
+    #[test]
+    fn decomposed_names_match_typed_text() {
+        use super::super::testing::run;
+        let after = Extract { what: What::After, separator: "é".into(), remove: true, ..Extract::default() };
+        assert_eq!(run(&after, "/r/Cafe\u{301} x.txt").unwrap(), "Caf.txt");
+        assert_eq!(run(&after, "/r/A\u{308}rger.txt").unwrap(), "A\u{308}rger.txt");
     }
 
     #[test]

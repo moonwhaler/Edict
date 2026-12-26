@@ -5,7 +5,8 @@
 #   tools/package-macos.sh
 #
 # Needs rustup (https://rustup.rs) and the Xcode command line tools
-# (xcode-select --install). Signing:
+# (xcode-select --install), and cargo-about for the licence notices
+# (cargo install cargo-about). Signing:
 #   EDICT_SIGN_ID        a "Developer ID Application: ..." identity from your
 #                        keychain. Without it the app is signed ad hoc: it runs,
 #                        but macOS asks once before opening it (see README).
@@ -30,7 +31,7 @@ for t in $targets; do
 done
 
 rm -rf "$work"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/licences" dist
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
 for bin in edict-app edict; do
     lipo -create -output "$app/Contents/MacOS/$bin" \
         "target/aarch64-apple-darwin/release/$bin" "target/x86_64-apple-darwin/release/$bin"
@@ -46,9 +47,8 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns -o "$app/Contents/Resources/edict.icns" "$set_dir"
 
-cp LICENSE "$app/Contents/Resources/licences/LICENSE"
-cp crates/app/ui/fonts/OFL.txt "$app/Contents/Resources/licences/IBM-Plex-OFL.txt"
-cp crates/app/ui/icons/LICENSE.txt "$app/Contents/Resources/licences/Lucide-ISC.txt"
+# shellcheck disable=SC2086 # two targets, two arguments
+tools/licences.sh "$PWD/$app/Contents/Resources/licences" $targets
 
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use super::{Evaluation, Seen, compile_steps, run_steps};
 use crate::model::{Item, NameParts};
+use crate::problem::Problem;
 use crate::recipe::Recipe;
 use crate::steps::{Batch, EvalCtx};
 
@@ -15,7 +16,7 @@ pub enum TraceState {
     /// The step's condition was false for this file.
     Skipped,
     Disabled,
-    Failed(String),
+    Failed(Vec<Problem>),
     /// An earlier step failed.
     NotReached,
 }
@@ -60,8 +61,7 @@ pub fn trace_item(items: &[Item], eval: &Evaluation, recipe: &Recipe, batch: &Ba
         });
     }
     let tokens = batch.tokens(item);
-    let tables = recipe.tables();
-    let ctx = EvalCtx { tokens: &tokens, index: pos, batch, counters: &eval.counters, tables: &tables, step: 0 };
+    let ctx = EvalCtx { tokens: &tokens, index: pos, batch, counters: &eval.counters, tables: &eval.tables, step: 0 };
     let compiled = compile_steps(&recipe.steps);
     let mut steps: Vec<StepTrace> = recipe
         .steps
@@ -77,7 +77,7 @@ pub fn trace_item(items: &[Item], eval: &Evaluation, recipe: &Recipe, batch: &Ba
         steps[i].state = match seen {
             Seen::Done(p) => TraceState::Done(shown(p)),
             Seen::Skipped => TraceState::Skipped,
-            Seen::Failed(p) => TraceState::Failed(p.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")),
+            Seen::Failed(p) => TraceState::Failed(p.to_vec()),
         };
     });
     Some(Trace { path: item.path.clone(), before, steps, companion_of: None })

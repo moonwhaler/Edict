@@ -7,10 +7,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use edict_engine::metadata::MetaSource;
 use slint::{ComponentHandle, SharedString};
 
+use super::edits::Change;
 use super::{Ctx, file_name, item_at, list};
 use crate::cond_edit::Row;
 use crate::worker::Preview;
-use crate::{Conditions, Selection, Strings};
+use crate::{Conditions, Selection, SelectionAction, Strings};
 
 /// Up to this many files, values read from the files (camera, artist) are
 /// tried too; above it only names, which cost nothing.
@@ -122,49 +123,46 @@ impl Ctx {
     }
 
     /// One of the selection bar's actions.
-    pub(super) fn selection_act(&self, what: &str) {
+    pub(super) fn selection_act(&self, what: SelectionAction) {
         let sel = self.selected_in_order();
         if sel.is_empty() {
             return;
         }
         match what {
-            "exclude" | "include" | "only" => {
-                {
-                    let mut st = self.st.borrow_mut();
-                    match what {
-                        "exclude" => st.exclude(sel),
-                        "include" => st.include(&sel),
-                        _ => {
-                            let rows = self.model.latest();
-                            st.exclude(rows.iter().flat_map(|p| &p.plan.rows).map(|r| r.source.clone()));
-                            st.include(&sel);
-                        }
-                    }
-                }
-                self.checkpoint();
-                self.changed(false);
+            SelectionAction::Exclude => self.st.borrow_mut().exclude(sel),
+            SelectionAction::Include => self.st.borrow_mut().include(&sel),
+            SelectionAction::Only => {
+                let rows = self.model.latest();
+                let mut st = self.st.borrow_mut();
+                st.exclude(rows.iter().flat_map(|p| &p.plan.rows).map(|r| r.source.clone()));
+                st.include(&sel);
             }
-            "drop" => {
+            SelectionAction::Drop => {
                 self.st.borrow_mut().remove(&sel);
                 self.model.deselect(&sel);
-                self.checkpoint();
-                self.changed(false);
             }
-            "inspect" => {
-                self.set_mode(1);
-                {
-                    let mut st = self.st.borrow_mut();
-                    for p in sel.iter().skip(1).take(crate::workbench::MAX_PINS) {
-                        if !st.wb.pins.contains(p) {
-                            st.wb.toggle_pin(p);
-                        }
-                    }
-                }
-                self.wb_show(sel[0].clone());
+            SelectionAction::Inspect => return self.inspect_together(sel),
+            SelectionAction::Clear => {
+                self.model.clear_selection();
+                return self.refresh_selection();
             }
-            "clear" => self.model.clear_selection(),
-            _ => {}
         }
+        self.edited(Change::Files);
+        self.refresh_selection();
+    }
+
+    /// Shows the first of `files` in Inspect and pins the others.
+    fn inspect_together(&self, files: Vec<PathBuf>) {
+        self.set_mode(1);
+        {
+            let mut st = self.st.borrow_mut();
+            for p in files.iter().skip(1).take(crate::workbench::MAX_PINS) {
+                if !st.wb.pins.contains(p) {
+                    st.wb.toggle_pin(p);
+                }
+            }
+        }
+        self.wb_show(files[0].clone());
         self.refresh_selection();
     }
 
@@ -177,7 +175,7 @@ impl Ctx {
             move || crate::opener::launch(&path, reveal),
             move |c, opened| {
                 if let Some(ui) = c.ui().filter(|_| !opened) {
-                    c.toast(ui.global::<Strings>().invoke_open_failed(name.into(), reveal), false);
+                    c.toast(ui.global::<Strings>().invoke_open_failed(name.into(), reveal));
                 }
             },
         );

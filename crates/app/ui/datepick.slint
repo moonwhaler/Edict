@@ -65,7 +65,7 @@ component Quick inherits Pressable {
     border-radius: 12px;
     background: root.has-hover ? Theme.accent-soft : Theme.surface-2;
     animate background { duration: Theme.quick; }
-    Text { text: root.text; font-size: Theme.fs-sm; color: root.has-hover ? Theme.accent : Theme.text; overflow: elide; }
+    Text { text: root.text; font-size: Theme.fs-sm; color: root.has-hover ? Theme.accent-text : Theme.text; overflow: elide; }
 }
 
 // A month or year in the calendar's grid.
@@ -82,7 +82,7 @@ component Cell inherits Pressable {
         text: root.label;
         font-size: Theme.fs;
         font-weight: root.picked || root.current ? 600 : 400;
-        color: root.picked ? Theme.on-accent : root.current ? Theme.accent : Theme.text;
+        color: root.picked ? Theme.on-accent : root.current ? Theme.accent-text : Theme.text;
         overflow: elide;
     }
 }
@@ -337,7 +337,7 @@ export component DateField inherits HorizontalLayout {
                                             text: d;
                                             font-size: Theme.fs;
                                             font-weight: picked || is-today ? 600 : 400;
-                                            color: picked ? Theme.on-accent : is-today ? Theme.accent : side != 0 ? Theme.text-faint : Theme.text;
+                                            color: picked ? Theme.on-accent : is-today ? Theme.accent-text : side != 0 ? Theme.text-faint : Theme.text;
                                         }
                                     }
                                 }

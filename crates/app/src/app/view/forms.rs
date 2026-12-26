@@ -2,12 +2,13 @@
 //! (`StepForm`, `OptionsForm`).
 
 use edict_engine::pipeline::{Trace, TraceState};
-use slint::{ComponentHandle, Model, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::conditions::cond_rows;
+use super::issues::problem_texts;
 use super::{Keep, file_name, keep_rows, list, split_folder, sync};
 use crate::app::{Ctx, State};
-use crate::messages::localize;
+use crate::messages::texts;
 use crate::recipe_edit::{self, FieldView, Form, Kind, Piece};
 use crate::session::Checks;
 use crate::{AppWindow, CondRow, Field, OptionSection, OptionsForm, SentencePart, Span, StepForm, Strings};
@@ -63,7 +64,7 @@ fn to_field(f: FieldView) -> Field {
         choices: list(f.choices.iter().map(|c| SharedString::from(*c))),
         current: i32::try_from(f.current).unwrap_or(-1),
         spans: list(f.spans.into_iter().map(|(text, kind)| Span { text: text.into(), kind })),
-        error: localize(&f.error).into(),
+        error: texts(&f.errors).into(),
     }
 }
 
@@ -83,6 +84,18 @@ fn to_sentence(pieces: Vec<Piece>) -> Vec<SentencePart> {
         .collect()
 }
 
+/// The problems of the fields in a sentence, which has no room for them:
+/// "Start at: Enter a whole number."
+fn sentence_errors(strings: &Strings, sentence: &[Piece]) -> ModelRc<SharedString> {
+    list(
+        sentence
+            .iter()
+            .filter_map(|p| p.field.as_ref())
+            .filter(|f| !f.errors.is_empty())
+            .map(|f| SharedString::from(format!("{}: {}", strings.invoke_field_label(f.key.into()), texts(&f.errors)))),
+    )
+}
+
 /// The selected step's fields, laid out for the step editor.
 pub(super) fn show_step(ui: &AppWindow, st: &State) {
     let strings = ui.global::<Strings>();
@@ -92,14 +105,11 @@ pub(super) fn show_step(ui: &AppWindow, st: &State) {
         if let Some(typed) = &st.typed_format {
             recipe_edit::keep_custom_format(&mut fields, typed);
         }
+        st.refused.show_in(st.selected_step, &mut fields);
         recipe_edit::form(&strings.invoke_sentence(recipe_edit::kind_of(step).into()), fields)
     });
-    let errors =
-        form.sentence.iter().filter_map(|p| p.field.as_ref()).filter(|f| !f.error.is_empty()).map(|f| {
-            SharedString::from(format!("{}: {}", strings.invoke_field_label(f.key.into()), localize(&f.error)))
-        });
     let shown = ui.global::<StepForm>();
-    shown.set_errors(list(errors));
+    shown.set_errors(sentence_errors(&strings, &form.sentence));
     if let Some(m) = sync(&shown.get_sentence(), to_sentence(form.sentence), same_part) {
         shown.set_sentence(m);
     }
@@ -133,7 +143,7 @@ fn check_views(checks: Checks) -> [FieldView; 2] {
         choices: Vec::new(),
         current: 0,
         spans: Vec::new(),
-        error: String::new(),
+        errors: Vec::new(),
         hidden: false,
     };
     let policy = FieldView {
@@ -153,6 +163,7 @@ pub(super) fn show_options(ui: &AppWindow, st: &State) {
     let strings = ui.global::<Strings>();
     let mut views = recipe_edit::options(&st.recipe);
     views.extend(check_views(st.checks));
+    st.refused.show_in(-1, &mut views);
     let value_of = |key: &str| views.iter().find(|f| f.key == key).map(|f| f.value.clone()).unwrap_or_default();
     // The destination only matters when files are moved or copied.
     let in_place = value_of("output.mode") == "rename";
@@ -170,6 +181,7 @@ pub(super) fn show_options(ui: &AppWindow, st: &State) {
             let form = recipe_edit::form(&strings.invoke_option_sentence(id.into()), fields);
             OptionSection {
                 id: id.into(),
+                errors: sentence_errors(&strings, &form.sentence),
                 sentence: list(to_sentence(form.sentence)),
                 blocks: list(to_fields(form.blocks)),
                 more: list(to_fields(form.more)),
@@ -182,7 +194,12 @@ pub(super) fn show_options(ui: &AppWindow, st: &State) {
         e => e,
     };
     let labelled = |key: &str| label(key, &value_of(key));
-    let summary = [files, labelled("order.by"), labelled("output.mode"), labelled("run.policy")].join(" · ");
+    let mut summary = vec![files, labelled("order.by"), labelled("output.mode")];
+    // The usual way needs no mention.
+    if st.checks.policy != 0 {
+        summary.push(labelled("run.policy"));
+    }
+    let summary = summary.join(" · ");
     let shown = ui.global::<OptionsForm>();
     shown.set_open(st.options_open);
     shown.set_summary(summary.into());
@@ -195,8 +212,12 @@ pub(super) fn show_options(ui: &AppWindow, st: &State) {
 /// the name after it (or the problem) for the step at `selected`.
 /// Names are file names only; the fourth value is the new folder when the
 /// step changed it (trace names are "folders/file").
-pub(in crate::app) fn result_line(trace: Option<&Trace>, selected: i32) -> (i32, String, String, String) {
-    let (state, before, after) = result_line_full(trace, selected);
+pub(in crate::app) fn result_line(
+    strings: &Strings,
+    trace: Option<&Trace>,
+    selected: i32,
+) -> (i32, String, String, String) {
+    let (state, before, after) = result_line_full(strings, trace, selected);
     let (bd, bf) = split_folder(&before);
     if state != 1 {
         return (state, bf, after, String::new());
@@ -206,7 +227,7 @@ pub(in crate::app) fn result_line(trace: Option<&Trace>, selected: i32) -> (i32,
     (state, bf, af, folder)
 }
 
-fn result_line_full(trace: Option<&Trace>, selected: i32) -> (i32, String, String) {
+fn result_line_full(strings: &Strings, trace: Option<&Trace>, selected: i32) -> (i32, String, String) {
     let none = (0, String::new(), String::new());
     let (Some(t), Ok(sel)) = (trace, usize::try_from(selected)) else { return none };
     if let Some(p) = &t.companion_of {
@@ -222,7 +243,7 @@ fn result_line_full(trace: Option<&Trace>, selected: i32) -> (i32, String, Strin
         TraceState::Done(n) => (1, before, n.clone()),
         TraceState::Skipped => (2, before, String::new()),
         TraceState::Disabled => (3, before, String::new()),
-        TraceState::Failed(m) => (4, before, m.clone()),
+        TraceState::Failed(problems) => (4, before, problem_texts(strings, problems)),
         TraceState::NotReached => (5, before, String::new()),
     }
 }
@@ -234,7 +255,7 @@ impl Ctx {
         let Some(ui) = self.ui() else { return };
         let shown = ui.global::<StepForm>();
         let st = self.st.borrow();
-        let (state, before, after, folder) = result_line(st.trace.as_ref(), st.selected_step);
+        let (state, before, after, folder) = result_line(&ui.global::<Strings>(), st.trace.as_ref(), st.selected_step);
         shown.set_result_state(state);
         shown.set_result_before(before.into());
         shown.set_result_after(after.into());

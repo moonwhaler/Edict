@@ -14,10 +14,11 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::ops::Range;
 
-use super::eval::{EvalError, Lookup, eval_value};
+use super::eval::{Lookup, eval_value};
 use super::{Expr, FilterCall, Primary, Reference, TemplateError, filters, parser};
+use crate::fault::{Fault, Syntax};
 use crate::value::{Value, ValueKind};
-use crate::{natural, tokens};
+use crate::{natural, text, tokens};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CmpOp {
@@ -69,7 +70,7 @@ impl Condition {
 
     /// Whether the condition holds. A missing value without `??` or
     /// `exists()` is an error, like in templates.
-    pub fn eval(&self, lookup: &dyn Lookup) -> Result<bool, EvalError> {
+    pub fn eval(&self, lookup: &dyn Lookup) -> Result<bool, Fault> {
         eval_cond(&self.root, lookup)
     }
 
@@ -121,7 +122,7 @@ impl Condition {
                 };
                 for (text, span) in texts.iter().filter_map(|t| written_text(t, params)) {
                     if date_text(text).is_none() {
-                        out.push(TemplateError::new(unreadable_date(text).to_string(), span));
+                        out.push(TemplateError::new(Fault::UnreadableDate(text.to_owned()), span));
                     }
                 }
             }
@@ -157,10 +158,6 @@ fn written_text<'a>(e: &'a Expr, params: &'a HashMap<String, Value>) -> Option<(
     Some((text, p.span.clone()))
 }
 
-fn unreadable_date(text: &str) -> EvalError {
-    EvalError::Format { message: format!("unreadable date \"{text}\", write it like 2024-07-31") }
-}
-
 fn expr_refs(e: &Expr, out: &mut Vec<Reference>) {
     for p in &e.alts {
         if matches!(p.primary, Primary::Token(_) | Primary::Param(_) | Primary::Counter(_)) {
@@ -194,7 +191,7 @@ fn nodes<'a>(c: &'a CondExpr, f: &mut dyn FnMut(&'a CondExpr)) {
     }
 }
 
-fn eval_cond(c: &CondExpr, l: &dyn Lookup) -> Result<bool, EvalError> {
+fn eval_cond(c: &CondExpr, l: &dyn Lookup) -> Result<bool, Fault> {
     Ok(match c {
         CondExpr::Or(v) => {
             for c in v {
@@ -226,15 +223,14 @@ fn eval_cond(c: &CondExpr, l: &dyn Lookup) -> Result<bool, EvalError> {
                     false
                 }
                 (CmpOp::Match, _) => {
-                    let text = a.to_string();
+                    let value = a.to_string();
+                    let value = text::nfc(&value);
                     match regex {
-                        Some(r) => r.is_match(&text),
+                        Some(r) => r.is_match(&value),
                         None => {
                             let pattern = operand(rhs, l)?.to_string();
-                            let r = regex::Regex::new(&pattern).map_err(|e| EvalError::Format {
-                                message: format!("invalid regular expression: {e}"),
-                            })?;
-                            r.is_match(&text)
+                            let r = regex::Regex::new(&text::nfc(&pattern)).map_err(|e| Fault::regex(&e))?;
+                            r.is_match(&value)
                         }
                     }
                 }
@@ -255,12 +251,12 @@ fn eval_cond(c: &CondExpr, l: &dyn Lookup) -> Result<bool, EvalError> {
     })
 }
 
-fn operand(o: &Operand, l: &dyn Lookup) -> Result<Value, EvalError> {
+fn operand(o: &Operand, l: &dyn Lookup) -> Result<Value, Fault> {
     match o {
         Operand::Expr(e) => eval_value(e, l),
         Operand::Exists(name, _) => Ok(Value::Int(i64::from(!l.token(name).is_missing()))),
         Operand::Group(c) => Ok(Value::Int(i64::from(eval_cond(c, l)?))),
-        Operand::List(_) => Err(EvalError::Format { message: "a list can only follow in".into() }),
+        Operand::List(_) => Err(Syntax::ListAsValue.into()),
     }
 }
 
@@ -313,9 +309,9 @@ fn date_text(s: &str) -> Option<DateText> {
 
 /// Where a file's date stands against a written one. A day compares by
 /// day, so `== '2024-07-14'` is true all that day and `<=` includes it.
-fn date_cmp(x: &jiff::ZonedDateTime, s: &str) -> Result<Ordering, EvalError> {
+fn date_cmp(x: &jiff::ZonedDateTime, s: &str) -> Result<Ordering, Fault> {
     let at = x.datetime();
-    Ok(match date_text(s).ok_or_else(|| unreadable_date(s))? {
+    Ok(match date_text(s).ok_or_else(|| Fault::UnreadableDate(s.to_owned()))? {
         DateText::Year(y) => at.year().cmp(&y),
         DateText::Month(y, m) => (at.year(), at.month()).cmp(&(y, m)),
         DateText::Day(d) => at.date().cmp(&d),
@@ -326,8 +322,13 @@ fn date_cmp(x: &jiff::ZonedDateTime, s: &str) -> Result<Ordering, EvalError> {
     })
 }
 
+/// A value as text for comparing: without case, and accents in one spelling.
+fn written_alike(v: &Value) -> String {
+    text::nfc(&v.to_string()).to_lowercase()
+}
+
 /// Order of two values. A date and text that is not a date have none.
-fn compare(a: &Value, b: &Value) -> Result<Ordering, EvalError> {
+fn compare(a: &Value, b: &Value) -> Result<Ordering, Fault> {
     Ok(match (a, b) {
         (Value::DateTime(x), Value::DateTime(y)) => x.timestamp().cmp(&y.timestamp()),
         (Value::DateTime(x), Value::Str(s)) => date_cmp(x, s)?,
@@ -339,7 +340,7 @@ fn compare(a: &Value, b: &Value) -> Result<Ordering, EvalError> {
             let numeric = matches!(a, Value::Int(_) | Value::Float(_)) || matches!(b, Value::Int(_) | Value::Float(_));
             match (numeric, number(a), number(b)) {
                 (true, Some(x), Some(y)) => x.total_cmp(&y),
-                _ => natural::compare(&a.to_string().to_lowercase(), &b.to_string().to_lowercase()),
+                _ => natural::compare(&written_alike(a), &written_alike(b)),
             }
         }
     })
@@ -355,7 +356,7 @@ fn equal(a: &Value, b: &Value) -> bool {
             let numeric = matches!(a, Value::Int(_) | Value::Float(_)) || matches!(b, Value::Int(_) | Value::Float(_));
             match (numeric, number(a), number(b)) {
                 (true, Some(x), Some(y)) => x == y,
-                _ => a.to_string().to_lowercase() == b.to_string().to_lowercase(),
+                _ => written_alike(a) == written_alike(b),
             }
         }
     }

@@ -1,5 +1,5 @@
-//! CI performance gate: instruction counts under Callgrind (gungraun), which
-//! are stable on shared runners where wall-clock time is not. Single-threaded
+//! Performance gate: instruction counts under Callgrind (gungraun), which are
+//! stable on a busy machine where wall-clock time is not. Single-threaded
 //! (RAYON_NUM_THREADS=1) so scheduling does not add noise.
 //!
 //! The hard limit was calibrated with `perf stat -e instructions:u` (see

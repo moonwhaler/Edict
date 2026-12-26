@@ -139,7 +139,7 @@ fn extracted_parts_feed_later_steps() {
     );
     // A name without the piece: the step that needs it says so.
     assert!(targets_at(&r, &["trailer.mkv"])[0].contains("MissingValue { token: \"part.season\""));
-    // Unknown tokens are still caught; part names are free.
+    // Unknown tokens are still caught.
     let bad = format!("{HEAD}[[step]]\ntype = \"set\"\ntext = \"{{prat.x}}\"\n");
     assert!(!parse(&bad).unwrap().runnable());
 }
@@ -198,7 +198,7 @@ fn folders_step() {
     let r = format!("{HEAD}[[step]]\ntype = \"folders\"\nby = \"extension\"\n");
     assert_eq!(
         targets_at(&r, &["old/a.JPG", "b"]),
-        ["jpg/a.JPG", "ERR [MissingValue { token: \"{ext|lower}\", step: Some(0) }]"]
+        ["jpg/a.JPG", "ERR [MissingValue { token: \"ext\", step: Some(0) }]"]
     );
     let r = format!("{HEAD}[[step]]\ntype = \"folders\"\nby = \"first_letter\"\n");
     assert_eq!(targets_at(&r, &["holiday.jpg"]), ["H/holiday.jpg"]);
@@ -271,7 +271,7 @@ fn trace_shows_every_step() {
     assert_eq!(states[0], TraceState::Done("A.txt".into()));
     assert_eq!(states[1], TraceState::Disabled);
     assert_eq!(states[2], TraceState::Skipped);
-    assert!(matches!(&states[3], TraceState::Failed(m) if m.contains("artist")), "{:?}", states[3]);
+    assert!(matches!(&states[3], TraceState::Failed(p) if p[0].to_string().contains("artist")), "{:?}", states[3]);
     assert_eq!(states[4], TraceState::NotReached);
     assert!(trace_item(&items, &eval, &l.recipe, &batch, std::path::Path::new("/r/none")).is_none());
 }
@@ -279,7 +279,14 @@ fn trace_shows_every_step() {
 #[test]
 fn unknown_tokens_get_a_suggestion() {
     let l = parse(&format!("{HEAD}[[step]]\ntype = \"template\"\npattern = \"{{stme}}\"\n")).unwrap();
-    assert!(l.issues[0].message.contains("did you mean \"stem\""), "{:?}", l.issues);
+    assert!(l.issues[0].message.to_string().contains("did you mean \"stem\""), "{:?}", l.issues);
+    // A name without its family: the value of any file, else the first one.
+    for (name, meant) in
+        [("title", "audio.title"), ("date", "media.date"), ("width", "media.width"), ("Track", "audio.track")]
+    {
+        let l = parse(&format!("{HEAD}[[step]]\ntype = \"template\"\npattern = \"{{{name}}}\"\n")).unwrap();
+        assert!(l.issues[0].message.to_string().contains(&format!("did you mean \"{meant}\"")), "{:?}", l.issues);
+    }
 }
 
 #[test]
@@ -429,7 +436,7 @@ fn music_starter_uses_tags() {
     assert_eq!(t, vec!["AC_DC/Back in Black/01 Song 1.mp3", "AC_DC/Back in Black/2-02 Song 2.mp3"]);
 }
 
-fn prepared(items: Vec<Item>, recipe: &Recipe, batch: &Batch) -> Result<Prepared, String> {
+fn prepared(items: Vec<Item>, recipe: &Recipe, batch: &Batch) -> Result<Prepared, crate::recipe::Issue> {
     let (removed, cancel) = (Default::default(), AtomicBool::new(false));
     prepare(items, recipe, batch, &removed, &cancel, &|_, _| {}).map(Option::unwrap)
 }
@@ -449,7 +456,7 @@ fn a_parameter_that_is_no_date_stops_the_filter() {
     let run = |since: &str| {
         let params = [("since".to_owned(), Value::Str(since.into()))].into();
         let batch = Batch { params, ..Default::default() };
-        prepared(vec![item.clone()], &l.recipe, &batch).map(|p| p.items.len())
+        prepared(vec![item.clone()], &l.recipe, &batch).map(|p| p.items.len()).map_err(|e| e.to_string())
     };
     assert_eq!(run("2001-01-01"), Ok(1));
     assert_eq!(run("2999-01-01"), Ok(0));

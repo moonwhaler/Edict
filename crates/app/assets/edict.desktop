@@ -25,6 +25,7 @@ Exec=edict-app %F
 Icon=edict
 Terminal=false
 Categories=Utility;FileTools;
+MimeType=image/jpeg;image/png;image/heif;image/tiff;image/webp;image/x-adobe-dng;image/x-canon-cr2;image/x-canon-cr3;image/x-nikon-nef;image/x-sony-arw;image/x-fuji-raf;image/x-olympus-orf;image/x-panasonic-rw2;audio/mpeg;audio/flac;audio/mp4;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;video/mp4;video/quicktime;video/x-matroska;application/pdf;application/epub+zip;
 Keywords=rename;files;batch;
 Keywords[de]=umbenennen;Dateien;rename;
 Keywords[es]=renombrar;archivos;rename;

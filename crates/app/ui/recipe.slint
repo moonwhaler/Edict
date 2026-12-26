@@ -1,8 +1,9 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Example } from "example.slint";
+import { Example, ExampleEntry } from "example.slint";
 import { Strings } from "strings.slint";
-import { Button, Card, DotsButton, DragCard, MenuFrame, MenuRow, Pressable, SectionTitle, Select, TextField, Toggle } from "components.slint";
+import { Selection } from "files.slint";
+import { Button, Card, DotsButton, DragCard, FoldIcon, Icon, MenuFrame, MenuRow, Pressable, SectionTitle, Select, TextField, Toggle } from "components.slint";
 import { OptionsEditor, OptionsForm, StepEditor, StepForm } from "fields.slint";
 
 // group: the named block the step belongs to ("" for none). head: it is the
@@ -21,10 +22,12 @@ export struct StepCard {
     hidden: bool,
     above: string,
 }
-// Actions on a group (by the index of any step in it) or on a step's place
-// in one: fold, rename, up, down, duplicate, ungroup, delete; group, join, leave.
+// What can be done with a group (by the index of any step in it), or with a
+// step's place in one: group starts a new group with it, join adds it to the
+// one above, leave takes it out.
+export enum GroupAction { fold, rename, up, down, duplicate, ungroup, delete, group, join, leave }
 export global Groups {
-    callback action(int, string);
+    callback action(int, GroupAction);
     callback toggled(int, bool);
 }
 // A value the recipe asks for before it runs.
@@ -82,11 +85,13 @@ component GroupHeader inherits Rectangle {
             horizontal-stretch: 1;
             border-radius: Theme.r-sm;
             background: self.has-hover ? Theme.surface-2 : transparent;
-            clicked => { Groups.action(root.index, "fold"); }
+            accessible-expandable: true;
+            accessible-expanded: !root.card.hidden;
+            clicked => { Groups.action(root.index, GroupAction.fold); }
             HorizontalLayout {
                 padding-left: 4px;
                 spacing: 6px;
-                Text { text: root.card.hidden ? "▸" : "▾"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+                FoldIcon { open: !root.card.hidden; }
                 Text { text: root.card.group; font-weight: 600; color: root.card.group-on ? Theme.text : Theme.text-muted; vertical-alignment: center; accessible-role: none; }
                 Text {
                     text: root.card.hidden ? root.card.group-summary : @tr("{n} step" | "{n} steps" % root.card.members);
@@ -110,18 +115,20 @@ component GroupHeader inherits Rectangle {
                 MenuFrame {
                     by-key: dots.by-key;
                     opened => { first.focus(); }
-                    first := MenuRow { text: @tr("Rename group…"); clicked => { gmenu.close(); Groups.action(root.index, "rename"); } }
-                    MenuRow { text: @tr("Move group up"); clicked => { gmenu.close(); Groups.action(root.index, "up"); } }
-                    MenuRow { text: @tr("Move group down"); clicked => { gmenu.close(); Groups.action(root.index, "down"); } }
-                    MenuRow { text: @tr("Duplicate group"); clicked => { gmenu.close(); Groups.action(root.index, "duplicate"); } }
-                    MenuRow { text: @tr("Ungroup (keep the steps)"); clicked => { gmenu.close(); Groups.action(root.index, "ungroup"); } }
-                    MenuRow { text: @tr("Delete group and steps"); danger: true; clicked => { gmenu.close(); Groups.action(root.index, "delete"); } }
+                    first := MenuRow { text: @tr("Rename group…"); clicked => { gmenu.close(); Groups.action(root.index, GroupAction.rename); } }
+                    MenuRow { text: @tr("Move group up"); clicked => { gmenu.close(); Groups.action(root.index, GroupAction.up); } }
+                    MenuRow { text: @tr("Move group down"); clicked => { gmenu.close(); Groups.action(root.index, GroupAction.down); } }
+                    MenuRow { text: @tr("Duplicate group"); clicked => { gmenu.close(); Groups.action(root.index, GroupAction.duplicate); } }
+                    MenuRow { text: @tr("Ungroup (keep the steps)"); clicked => { gmenu.close(); Groups.action(root.index, GroupAction.ungroup); } }
+                    MenuRow { text: @tr("Delete group and steps"); danger: true; clicked => { gmenu.close(); Groups.action(root.index, GroupAction.delete); } }
                 }
             }
         }
     }
 }
 
+// A step: its number, name and summary, its switch and its menu. Selected, it
+// is the upper part of a card that goes on with the step's settings.
 component StepCardView inherits DragCard {
     in property <StepCard> card;
     in property <int> index;
@@ -144,21 +151,25 @@ component StepCardView inherits DragCard {
     }
     height: Theme.card-h;
     border-radius: Theme.r-md;
+    border-bottom-left-radius: root.selected ? 0px : self.border-radius;
+    border-bottom-right-radius: root.selected ? 0px : self.border-radius;
     background: root.lifted ? transparent
         : root.selected ? Theme.accent-soft
         : root.hover && root.card.enabled ? Theme.surface-2
         : root.card.enabled ? Theme.surface : Theme.bg;
-    border-width: 1px;
-    border-color: root.lifted ? Theme.accent : root.selected || root.ghost ? Theme.accent : Theme.border;
+    border-width: root.selected ? 0px : 1px;
+    border-color: root.lifted || root.ghost ? Theme.accent : Theme.border;
     drop-shadow-blur: root.ghost ? 24px : 0px;
     drop-shadow-offset-y: root.ghost ? 8px : 0px;
     drop-shadow-color: Theme.shadow;
     animate background, border-color { duration: Theme.quick; }
     content := HorizontalLayout {
-        padding: Theme.s3;
+        padding-top: Theme.card-pad;
+        padding-bottom: Theme.card-pad;
         padding-left: 4px;
+        padding-right: Theme.s3;
         spacing: Theme.s3;
-        opacity: root.lifted ? 0 : root.card.enabled ? 1 : 0.55;
+        opacity: root.lifted ? 0 : 1;
         animate opacity { duration: Theme.quick; }
         VerticalLayout {
             alignment: center;
@@ -189,10 +200,7 @@ component StepCardView inherits DragCard {
             spacing: 2px;
             HorizontalLayout {
                 spacing: 6px;
-                VerticalLayout {
-                    alignment: center;
-                    Image { width: 14px; height: 14px; source: Strings.step-icon(root.card.kind); colorize: root.card.enabled ? Theme.text-muted : Theme.text-faint; }
-                }
+                Icon { source: Strings.step-icon(root.card.kind); tint: root.card.enabled ? Theme.text-muted : Theme.text-faint; }
                 Text {
                     text: Strings.step-title(root.card.kind);
                     font-size: Theme.fs-md;
@@ -236,15 +244,59 @@ component StepCardView inherits DragCard {
                     first := MenuRow { text: root.card.enabled ? @tr("Turn off") : @tr("Turn on"); clicked => { menu.close(); CurrentRecipe.toggle-step(root.index, !root.card.enabled); } }
                     MenuRow { text: @tr("Move up"); enabled: root.index > 0; clicked => { menu.close(); CurrentRecipe.move-step(root.index, -1); } }
                     MenuRow { text: @tr("Move down"); enabled: root.index + 1 < CurrentRecipe.steps.length; clicked => { menu.close(); CurrentRecipe.move-step(root.index, 1); } }
-                    MenuRow { text: @tr("Duplicate") + "   Ctrl+D"; clicked => { menu.close(); CurrentRecipe.duplicate-step(root.index); } }
-                    if root.card.group == "": MenuRow { text: @tr("Put in a new group…"); clicked => { menu.close(); Groups.action(root.index, "group"); } }
-                    if root.card.group == "" && root.card.above != "": MenuRow { text: @tr("Add to “{}”", root.card.above); clicked => { menu.close(); Groups.action(root.index, "join"); } }
-                    if root.card.group != "": MenuRow { text: @tr("Take out of the group"); clicked => { menu.close(); Groups.action(root.index, "leave"); } }
+                    MenuRow { text: @tr("Duplicate") + "   " + Strings.ctrl + "+D"; clicked => { menu.close(); CurrentRecipe.duplicate-step(root.index); } }
+                    if root.card.group == "": MenuRow { text: @tr("Put in a new group…"); clicked => { menu.close(); Groups.action(root.index, GroupAction.group); } }
+                    if root.card.group == "" && root.card.above != "": MenuRow { text: @tr("Add to “{}”", root.card.above); clicked => { menu.close(); Groups.action(root.index, GroupAction.join); } }
+                    if root.card.group != "": MenuRow { text: @tr("Take out of the group"); clicked => { menu.close(); Groups.action(root.index, GroupAction.leave); } }
                     MenuRow { text: @tr("Save as preset…"); clicked => { menu.close(); CurrentRecipe.save-preset(root.index); } }
                     MenuRow { text: @tr("Inspect this step"); clicked => { menu.close(); CurrentRecipe.inspect-step(root.index); } }
                     MenuRow { text: @tr("Delete"); danger: true; clicked => { menu.close(); CurrentRecipe.delete-step(root.index); } }
                 }
             }
+        }
+    }
+}
+
+// What the selected step does to one file.
+component StepResult inherits Rectangle {
+    property <int> state: StepForm.result-state;
+    border-radius: Theme.r-sm;
+    background: root.state == 4 ? Theme.danger-soft : transparent;
+    Rectangle { x: 0; width: 2px; background: root.state == 4 ? Theme.danger : Theme.border; }
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: root.state == 4 ? 6px : 0px;
+        padding-bottom: self.padding-top;
+        spacing: 2px;
+        Text {
+            text: Selection.count > 0 ? @tr("For the selected file") : @tr("Example: first file");
+            font-size: 11px;
+            font-weight: 600;
+            color: Theme.text-faint;
+        }
+        Text { text: StepForm.result-before; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "→"; font-size: Theme.fs-sm; color: Theme.accent-text; vertical-alignment: center; }
+            Text {
+                horizontal-stretch: 1;
+                text: root.state == 1 || root.state == 4 ? StepForm.result-after
+                    : root.state == 2 ? @tr("unchanged (the condition doesn't match)")
+                    : root.state == 3 ? @tr("unchanged (step turned off)")
+                    : root.state == 5 ? @tr("not reached (an earlier step has a problem)")
+                    : @tr("named like {}", StepForm.result-after);
+                font-size: Theme.fs-sm;
+                font-weight: root.state == 1 ? 600 : 400;
+                color: root.state == 1 ? Theme.text : root.state == 4 ? Theme.danger : Theme.text-muted;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+        if root.state == 1 && StepForm.result-folder != "": HorizontalLayout {
+            spacing: 6px;
+            Icon { source: @image-url("icons/folder.svg"); size: 12px; tint: Theme.ok; }
+            Text { text: StepForm.result-folder; font-size: Theme.fs-sm; color: Theme.ok; overflow: elide; horizontal-stretch: 1; }
         }
     }
 }
@@ -311,7 +363,7 @@ export component StepLibrary inherits Rectangle {
                             padding-left: 10px;
                             padding-right: 10px;
                             spacing: Theme.s3;
-                            VerticalLayout { alignment: center; Image { width: 15px; height: 15px; source: Strings.step-icon(item.kind); colorize: Theme.text-muted; } }
+                            Icon { source: Strings.step-icon(item.kind); size: 15px; }
                             Text { text: Strings.step-title(item.kind); font-size: Theme.fs; font-weight: 600; color: Theme.text; vertical-alignment: center; }
                             Text { text: Strings.step-example(item.kind); font-family: Theme.mono; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; }
                         }
@@ -319,7 +371,7 @@ export component StepLibrary inherits Rectangle {
                 }
                 if !Library.filtered && Library.presets.length > 0: Rectangle { height: 1px; background: Theme.border; }
                 if !Library.filtered: VerticalLayout {
-                    for p[pi] in Library.presets: MenuRow { text: "★ " + p; clicked => { Library.add-preset(pi); root.added(); } }
+                    for p[pi] in Library.presets: MenuRow { text: p; icon: @image-url("icons/star.svg"); clicked => { Library.add-preset(pi); root.added(); } }
                 }
             }
         }
@@ -411,12 +463,14 @@ export component RecipePanel inherits Rectangle {
                     height: 28px;
                     border-radius: Theme.r-sm;
                     background: self.has-hover ? Theme.surface-2 : transparent;
+                    accessible-expandable: true;
+                    accessible-expanded: OptionsForm.open;
                     clicked => { OptionsForm.toggle(); }
                     HorizontalLayout {
                         padding-left: 6px;
                         padding-right: 6px;
                         spacing: 6px;
-                        Text { text: OptionsForm.open ? "▾" : "▸"; color: Theme.text-muted; font-size: Theme.fs-sm; vertical-alignment: center; }
+                        FoldIcon { open: OptionsForm.open; }
                         // What the recipe works on and how it writes, at a glance.
                         Text { text: OptionsForm.summary; color: Theme.text-muted; font-size: Theme.fs; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                     }
@@ -430,13 +484,14 @@ export component RecipePanel inherits Rectangle {
                     }
                 }
                 SectionTitle { text: @tr("STEPS"); }
-                // The goal cards beside the list are the way to start; no second list here.
+                // The goal cards in the empty list are the way to start; no second list here.
                 if root.steps.length == 0: Text {
-                    text: @tr("No steps yet. Pick a goal on the left, or add a step.");
+                    text: @tr("No steps yet. Pick a goal, add a step, or let Edict work it out:");
                     color: Theme.text-muted;
                     font-size: Theme.fs;
                     wrap: word-wrap;
                 }
+                if root.steps.length == 0: ExampleEntry { }
                 for s[i] in root.steps: row := Rectangle {
                     // A folded group's steps take no room; its first step still
                     // shows the group's header.
@@ -466,73 +521,44 @@ export component RecipePanel inherits Rectangle {
                         if s.head: GroupHeader { card: s; index: i; changed holds-focus => { root.card-focus(self.holds-focus); } }
                         if row.shown: HorizontalLayout {
                             padding-left: s.head ? 14px : 0px;
-                            card := StepCardView {
-                                card: s;
-                                index: i;
-                                selected: i == CurrentRecipe.selected;
-                                lifted: i == root.drag-from;
-                                changed holds-focus => { root.card-focus(self.holds-focus); }
-                                select => { if !card.by-key { keys.focus(); } CurrentRecipe.select-step(i == CurrentRecipe.selected ? -1 : i); }
-                                drag-start(grab, x, w) => {
-                                    keys.focus();
-                                    root.grab-y = grab;
-                                    root.ghost-x = x;
-                                    root.ghost-w = w;
-                                    root.drop-slot = i;
-                                    root.drag-from = i;
-                                }
-                                drag-move(y) => { root.drag-y = y; }
-                                drag-end(commit) => { if root.drag-from >= 0 { root.end-drag(commit); } }
-                            }
-                        }
-                        if i == CurrentRecipe.selected && row.shown: Card {
-                            height: editor.preferred-height;
-                            editor := VerticalLayout {
-                                padding: Theme.s3;
-                                spacing: Theme.s3;
-                                Text { text: Strings.step-hint(s.kind); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
-                                if StepForm.result-state != 0: Rectangle {
-                                    border-radius: Theme.r-sm;
-                                    background: StepForm.result-state == 4 ? Theme.danger-soft : Theme.surface-2;
-                                    VerticalLayout {
-                                        padding-left: 10px;
-                                        padding-right: 10px;
-                                        padding-top: 7px;
-                                        padding-bottom: 8px;
-                                        spacing: 2px;
-                                        Text {
-                                            text: @tr("For the selected file");
-                                            font-size: 11px;
-                                            font-weight: 600;
-                                            color: Theme.text-faint;
+                            Rectangle {
+                                property <bool> open: i == CurrentRecipe.selected;
+                                border-radius: Theme.r-md;
+                                background: self.open ? Theme.surface : transparent;
+                                VerticalLayout {
+                                    card := StepCardView {
+                                        card: s;
+                                        index: i;
+                                        selected: i == CurrentRecipe.selected;
+                                        lifted: i == root.drag-from;
+                                        changed holds-focus => { root.card-focus(self.holds-focus); }
+                                        select => { if !card.by-key { keys.focus(); } CurrentRecipe.select-step(i == CurrentRecipe.selected ? -1 : i); }
+                                        drag-start(grab, x, w) => {
+                                            keys.focus();
+                                            root.grab-y = grab;
+                                            root.ghost-x = x;
+                                            root.ghost-w = w;
+                                            root.drop-slot = i;
+                                            root.drag-from = i;
                                         }
-                                        Text { text: StepForm.result-before; font-size: Theme.fs-sm; color: Theme.text-muted; overflow: elide; }
-                                        HorizontalLayout {
-                                            spacing: 6px;
-                                            Text { text: "→"; font-size: Theme.fs-sm; color: Theme.accent; vertical-alignment: center; }
-                                            Text {
-                                                horizontal-stretch: 1;
-                                                text: StepForm.result-state == 1 || StepForm.result-state == 4 ? StepForm.result-after
-                                                    : StepForm.result-state == 2 ? @tr("unchanged (the condition doesn't match)")
-                                                    : StepForm.result-state == 3 ? @tr("unchanged (step turned off)")
-                                                    : StepForm.result-state == 5 ? @tr("not reached (an earlier step has a problem)")
-                                                    : @tr("named like {}", StepForm.result-after);
-                                                font-size: Theme.fs-sm;
-                                                font-weight: StepForm.result-state == 1 ? 600 : 400;
-                                                color: StepForm.result-state == 1 ? Theme.text : StepForm.result-state == 4 ? Theme.danger : Theme.text-muted;
-                                                overflow: elide;
-                                                vertical-alignment: center;
-                                            }
-                                        }
-                                        if StepForm.result-state == 1 && StepForm.result-folder != "": Text {
-                                            text: "📁 " + StepForm.result-folder;
-                                            font-size: Theme.fs-sm;
-                                            color: Theme.ok;
-                                            overflow: elide;
-                                        }
+                                        drag-move(y) => { root.drag-y = y; }
+                                        drag-end(commit) => { if root.drag-from >= 0 { root.end-drag(commit); } }
+                                    }
+                                    if i == CurrentRecipe.selected: Rectangle { height: 1px; background: Theme.border; }
+                                    if i == CurrentRecipe.selected: VerticalLayout {
+                                        padding: Theme.s3;
+                                        spacing: Theme.s3;
+                                        Text { text: Strings.step-hint(s.kind); color: Theme.text-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
+                                        if StepForm.result-state != 0: StepResult { }
+                                        StepEditor { }
                                     }
                                 }
-                                StepEditor { }
+                                // Over the header's tint, which would hide it.
+                                if self.open: Rectangle {
+                                    border-radius: Theme.r-md;
+                                    border-width: 1px;
+                                    border-color: Theme.accent;
+                                }
                             }
                         }
                     }
@@ -549,9 +575,9 @@ export component RecipePanel inherits Rectangle {
                     }
                 }
                 // Instead of picking steps: show one name as it should be.
-                HorizontalLayout {
+                if root.steps.length > 0: HorizontalLayout {
                     alignment: center;
-                    Button { text: @tr("…or rename by example"); variant: 2; compact: true; clicked => { Example.changed(""); Example.open = true; } }
+                    Button { text: @tr("…or rename by example"); variant: 2; compact: true; clicked => { Example.begin(); } }
                 }
                 Rectangle {
                     height: 34px;

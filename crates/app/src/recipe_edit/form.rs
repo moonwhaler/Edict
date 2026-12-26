@@ -2,6 +2,8 @@
 
 use edict_engine::template::{Condition, Part, Template};
 
+use crate::messages::Notice;
+
 /// How a field is edited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -26,7 +28,8 @@ pub struct FieldView {
     pub choices: Vec<&'static str>,
     pub current: usize,
     pub spans: Vec<(String, i32)>,
-    pub error: String,
+    /// What is wrong with the value.
+    pub errors: Vec<Notice>,
     /// Not relevant for the current settings (e.g. the custom date format
     /// while a preset is chosen).
     pub hidden: bool,
@@ -178,7 +181,7 @@ mod tests {
             choices: Vec::new(),
             current: 0,
             spans: Vec::new(),
-            error: String::new(),
+            errors: Vec::new(),
             hidden,
         }
     }

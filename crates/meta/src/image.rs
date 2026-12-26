@@ -1,22 +1,23 @@
 use std::cell::RefCell;
-use std::io::{self, BufReader, Read, Seek};
+use std::io::{Cursor, Read, Seek};
 
 use chrono::{Datelike, Timelike};
 use edict_engine::metadata::{MetaRecord, MetaValue};
 use edict_engine::value::Value;
 use nom_exif::{EntryValue, Exif, ExifDateTime, ExifTag, MediaKind, MediaParser, MediaSource, TrackInfoTag};
 
-use crate::READ_CAP;
-use crate::source::{Capped, Source};
+use crate::source::Source;
+use crate::{READ_CAP, picture};
 
 thread_local! {
     // The parser recycles its buffer; one per worker thread.
     static PARSER: RefCell<MediaParser> = RefCell::new(MediaParser::new());
 }
 
-fn open(src: &mut Source) -> Option<MediaSource<Capped<&mut Source>>> {
-    src.rewind().ok()?;
-    MediaSource::seekable(Capped::new(src, READ_CAP)).ok()
+/// Hands a file to the parser.
+fn open<'a, 'b>(src: &'a mut Source<'b>) -> Option<MediaSource<&'a mut Source<'b>>> {
+    src.restart(READ_CAP);
+    MediaSource::seekable(src).ok()
 }
 
 fn naive(dt: &chrono::NaiveDateTime) -> Option<jiff::civil::DateTime> {
@@ -73,60 +74,34 @@ fn exposure(v: &EntryValue) -> Option<MetaValue> {
     Some(MetaValue::Value(Value::Str(s)))
 }
 
-/// Most bytes searched for an XMP packet (it sits near the start).
-const XMP_CAP: u64 = 4 * 1024 * 1024;
+/// Most bytes searched for an XMP packet in files whose layout isn't walked
+/// (it sits near the start).
+const XMP_CAP: usize = 4 * 1024 * 1024;
 
-/// The part of an image that can hold XMP and IPTC.
-fn embedded(src: &mut Source) -> io::Result<Vec<u8>> {
-    let mut magic = [0u8; 2];
+/// The part of an image that can hold XMP and IPTC. Picture data is left out:
+/// a packet in there belongs to another picture.
+fn embedded(src: &mut Source) -> Option<Vec<u8>> {
+    src.restart(READ_CAP);
+    if let Some(described) = picture::without_pixels(src) {
+        return Some(described);
+    }
+    if src.read_at(0, 2)? != [0xFF, 0xD8] {
+        return src.read_at(0, XMP_CAP);
+    }
     let mut out = Vec::new();
-    src.rewind()?;
-    let mut r = BufReader::new(Capped::new(src, XMP_CAP));
-    r.read_exact(&mut magic)?;
-    if magic == [0xFF, 0xD8] {
-        // A file that ends early keeps the segments before its end.
-        let _ = jpeg_segments(&mut r, &mut out);
-    } else {
-        out.extend(magic);
-        r.read_to_end(&mut out)?;
-    }
-    Ok(out)
-}
-
-/// Collects a JPEG's APP1 (XMP) and APP13 (IPTC) segments, up to its picture
-/// data.
-fn jpeg_segments(r: &mut BufReader<impl Read + Seek>, out: &mut Vec<u8>) -> io::Result<()> {
-    let byte = |r: &mut BufReader<_>| {
-        let mut b = [0u8; 1];
-        r.read_exact(&mut b).map(|()| b[0])
-    };
-    while byte(r)? == 0xFF {
-        let mut marker = byte(r)?;
-        while marker == 0xFF {
-            marker = byte(r)?;
-        }
-        match marker {
-            // Start of picture data, end of image.
-            0xDA | 0xD9 => break,
-            // Markers without a body.
-            0x01 | 0xD0..=0xD7 => continue,
-            _ => {}
-        }
-        let len = u16::from_be_bytes([byte(r)?, byte(r)?]).saturating_sub(2);
-        if matches!(marker, 0xE1 | 0xED) {
-            r.by_ref().take(u64::from(len)).read_to_end(out)?;
-        } else {
-            r.seek_relative(i64::from(len))?;
+    for s in picture::jpeg_segments(src) {
+        if matches!(s.marker, 0xE1 | 0xED) {
+            out.extend(src.read_at(s.at, s.len)?);
         }
     }
-    Ok(())
+    Some(out)
 }
 
 /// What an image says about itself in XMP, else in IPTC (title, caption,
 /// keywords, rating, creator), and its place: as written in the file, else
 /// the nearest city to its GPS position.
 pub fn read_xmp(src: &mut Source) -> Option<MetaRecord> {
-    let bytes = embedded(src).ok()?;
+    let bytes = embedded(src)?;
     let mut r = MetaRecord::new();
     let mut xmp = crate::xmp::packet(&bytes).map(crate::xmp::parse).unwrap_or_default();
     // Older IPTC records fill in what XMP doesn't say.
@@ -174,14 +149,33 @@ pub fn read_xmp(src: &mut Source) -> Option<MetaRecord> {
     Some(r)
 }
 
-/// EXIF of an image (JPEG, HEIC, PNG, TIFF, CR3, RAF, ...).
-pub fn read_exif(src: &mut Source) -> Option<MetaRecord> {
-    let ms = open(src)?;
+fn parse_exif<R: Read + Seek>(ms: MediaSource<R>) -> Option<Exif> {
     if ms.kind() != MediaKind::Image {
         return None;
     }
-    let iter = PARSER.with(|p| p.borrow_mut().parse_exif(ms)).ok()?;
-    let exif: Exif = iter.into();
+    Some(PARSER.with(|p| p.borrow_mut().parse_exif(ms)).ok()?.into())
+}
+
+/// EXIF of an image (JPEG, HEIC, PNG, TIFF, CR3, RAF, ...), and its size also
+/// where EXIF doesn't state it.
+pub fn read_exif(src: &mut Source) -> Option<MetaRecord> {
+    src.restart(READ_CAP);
+    let exif = match picture::without_pixels(src) {
+        Some(described) => MediaSource::seekable(Cursor::new(described)).ok().and_then(parse_exif),
+        None => open(src).and_then(parse_exif),
+    };
+    let mut r = exif.map(|e| exif_values(&e)).unwrap_or_default();
+    if !(r.contains_key("exif.width") && r.contains_key("exif.height")) {
+        src.restart(READ_CAP);
+        if let Some((width @ 1.., height @ 1..)) = picture::size(src) {
+            r.insert("exif.width", MetaValue::Value(Value::Int(width.into())));
+            r.insert("exif.height", MetaValue::Value(Value::Int(height.into())));
+        }
+    }
+    Some(r)
+}
+
+fn exif_values(exif: &Exif) -> MetaRecord {
     let mut r = MetaRecord::new();
     let mut put = |k: &'static str, v: Option<MetaValue>| {
         if let Some(v) = v {
@@ -207,7 +201,7 @@ pub fn read_exif(src: &mut Source) -> Option<MetaRecord> {
         put("exif.gps.lat", f(gps.latitude_decimal()));
         put("exif.gps.lon", f(gps.longitude_decimal()));
     }
-    Some(r)
+    r
 }
 
 /// When a video was recorded. Container headers store UTC, and zero when the

@@ -1,0 +1,46 @@
+import { Theme } from "theme.slint";
+import { Button } from "components.slint";
+
+// What the button of a message does: takes back the run it is about, the last
+// run after an edit was asked for, or an edit (a fix); or names the other files
+// like the one named by hand.
+export enum ToastAction { none, undo-run, undo-last-run, undo-edit, follow-example }
+
+// A short message over the lower edge of the page, with a button when there is
+// something to do about it.
+export component Toast inherits Rectangle {
+    in property <string> text;
+    // What the button says. Empty: there is none.
+    in property <string> action-text;
+    // The room it may take.
+    in property <length> room;
+    callback action();
+    callback dismissed();
+    out property <bool> focused;
+    // Someone is reading or about to press something: it stays.
+    out property <bool> held: over.has-hover || root.focused;
+    width: min(root.room, message.preferred-width + (root.action-text != "" ? action-room.preferred-width + Theme.s3 : 0px) + 88px);
+    height: row.preferred-height;
+    border-radius: 22px;
+    background: Theme.inverse-bg;
+    drop-shadow-blur: 18px;
+    drop-shadow-color: Theme.shadow;
+    action-room := HorizontalLayout { visible: false; Button { text: root.action-text; compact: true; enabled: false; accessible-role: none; } }
+    // Around the content, so the pointer on a button is still over it.
+    over := TouchArea {
+        row := HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 8px;
+            spacing: Theme.s3;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                padding-top: Theme.s2;
+                padding-bottom: Theme.s2;
+                message := Text { text: root.text; color: Theme.inverse-text; wrap: word-wrap; accessible-live-region: polite; }
+            }
+            if root.action-text != "": VerticalLayout { alignment: center; Button { changed has-focus => { root.focused = self.has-focus; } text: root.action-text; compact: true; variant: 5; clicked => { root.action(); } } }
+            VerticalLayout { alignment: center; padding-top: 9px; padding-bottom: 9px; Button { label: @tr("Dismiss"); changed has-focus => { root.focused = self.has-focus; } icon: @image-url("icons/x.svg"); compact: true; variant: 5; clicked => { root.dismissed(); } } }
+        }
+    }
+}

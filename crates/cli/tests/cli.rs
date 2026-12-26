@@ -205,7 +205,7 @@ fn copy_to_then_undo_and_companions() {
 #[test]
 fn tokens_lists_every_family() {
     let env = Env::new(&["x.txt"]);
-    let o = env.run(&["tokens", "in/x.txt"]);
+    let o = env.run(&["tokens", "in/x.txt", "--all", "--hash"]);
     let s = String::from_utf8_lossy(&o.stdout);
     for h in ["File", "Audio", "Image (EXIF)", "Video", "Hash", "hash.crc32"] {
         assert!(s.contains(h), "{h} missing in {s}");

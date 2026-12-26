@@ -29,6 +29,17 @@ ignore = true
 
 [advisories]
 yanked = "deny"
+# Crates without a maintainer, but without a known defect or a replacement.
+# They come in through the named crates.
+ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "paste, through lofty" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser, through the window frame drawing of winit" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant, through zbus (Slint, accesskit)" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names, through zbus (Slint, accesskit)" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive, through zbus (Slint, accesskit)" },
+    { id = "RUSTSEC-2026-0441", reason = "pin-utils, through the Slint compiler" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono, through Slint and nom-exif" },
+]
 
 [bans]
 multiple-versions = "warn"

@@ -58,7 +58,7 @@ fn a_pipe_in_the_library_is_listed_with_an_error() {
     let root = dir.path().to_path_buf();
     let entries = promptly(move || library::list(&root).unwrap());
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].loaded.as_ref().unwrap_err(), "not a regular file");
+    assert_eq!(entries[0].loaded.as_ref().unwrap_err().to_string(), "not a regular file");
 }
 
 #[test]
@@ -68,5 +68,5 @@ fn a_lookup_file_must_be_a_regular_file() {
     let root = dir.path().to_path_buf();
     let text = "schema = 1\nname = \"x\"\n[[lookup]]\nname = \"a\"\nfile = \"a.csv\"\n";
     let loaded = promptly(move || recipe::parse_with_base(text, Some(&root)).unwrap());
-    assert!(loaded.issues[0].message.ends_with("not a regular file"), "{:?}", loaded.issues);
+    assert!(loaded.issues[0].message.to_string().ends_with("not a regular file"), "{:?}", loaded.issues);
 }

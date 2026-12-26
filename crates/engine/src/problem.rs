@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use crate::fault::{Fault, IoFault};
+
 /// Why a row cannot be renamed. Any problem blocks the run unless a conflict
 /// policy removes or fixes the row first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
@@ -36,7 +38,7 @@ pub enum Problem {
     #[error("source no longer exists")]
     SourceMissing,
     #[error("{message}")]
-    Io { message: String },
+    Io { message: IoFault },
     #[error("missing value: {token}")]
     MissingValue {
         token: String,
@@ -46,7 +48,7 @@ pub enum Problem {
     },
     #[error("{message}")]
     Step {
-        message: String,
+        message: Fault,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         step: Option<usize>,
     },
@@ -67,6 +69,6 @@ impl Problem {
     }
 
     pub(crate) fn io(err: &std::io::Error) -> Self {
-        Problem::Io { message: err.to_string() }
+        Problem::Io { message: err.into() }
     }
 }

@@ -26,6 +26,7 @@ struct State {
     mutations: usize,
     fail_at: Option<usize>,
     space: u64,
+    renumbers: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -103,6 +104,7 @@ impl FakeFs {
                 mutations: 0,
                 fail_at: None,
                 space: u64::MAX,
+                renumbers: false,
             }),
         }
     }
@@ -167,6 +169,27 @@ impl FakeFs {
         let mut st = self.lock();
         let key = st.key(path.as_ref());
         st.mounts.push((key, dev));
+    }
+
+    /// Mounts the drive again, on a filesystem that then gives its files other
+    /// inode numbers.
+    pub fn renumber(&self) {
+        let mut st = self.lock();
+        st.renumbers = true;
+        let first = st.next_ino + 1;
+        st.next_ino += st.entries.len() as u64;
+        for (ino, e) in (first..).zip(st.entries.values_mut()) {
+            e.ino = ino;
+        }
+    }
+
+    /// Gives the file `from` a second name.
+    pub fn hard_link(&self, from: impl AsRef<Path>, to: impl AsRef<Path>) {
+        let mut st = self.lock();
+        let (from, to) = (st.key(from.as_ref()), (st.key(to.as_ref()), to.as_ref()));
+        if let Some(e) = st.entries.get(&from).cloned() {
+            st.entries.insert(to.0, Entry { path: to.1.to_path_buf(), ..e });
+        }
     }
 
     /// The n-th mutating operation from now (0-based) fails once.
@@ -263,7 +286,7 @@ impl Fs for FakeFs {
     fn times(&self, path: &Path) -> io::Result<FileTimes> {
         let st = self.read();
         let e = st.entries.get(&st.key(path)).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        Ok(FileTimes { len: e.len, created: None, modified: None })
+        Ok(FileTimes { len: e.len, created: None, modified: None, changed: None })
     }
 
     fn copy_file(&self, from: &Path, to: &Path, cancel: &std::sync::atomic::AtomicBool) -> io::Result<()> {
@@ -302,6 +325,10 @@ impl Fs for FakeFs {
         }
         st.entries.remove(&key);
         Ok(())
+    }
+
+    fn renumbers_files(&self, _dir: &Path) -> bool {
+        self.read().renumbers
     }
 
     fn available_space(&self, _path: &Path) -> io::Result<u64> {

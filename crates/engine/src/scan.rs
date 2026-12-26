@@ -46,19 +46,20 @@ pub struct ScanResult {
     pub errors: Vec<(PathBuf, String)>,
 }
 
-fn is_hidden(path: &Path, meta: Option<&std::fs::Metadata>) -> bool {
-    if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.')) {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
-        if meta.is_some_and(|m| m.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0) {
-            return true;
-        }
-    }
-    let _ = meta;
+fn is_hidden(entry: &walkdir::DirEntry) -> bool {
+    entry.file_name().to_str().is_some_and(|n| n.starts_with('.')) || has_hidden_attribute(entry)
+}
+
+#[cfg(windows)]
+fn has_hidden_attribute(entry: &walkdir::DirEntry) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+    entry.metadata().is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
+}
+
+/// Only names say so here: no file is asked for its metadata.
+#[cfg(not(windows))]
+fn has_hidden_attribute(_entry: &walkdir::DirEntry) -> bool {
     false
 }
 
@@ -209,7 +210,7 @@ fn walk_container(
         .sort_by(|a, b| natural::compare_os(a.file_name(), b.file_name()))
         .into_iter()
         .filter_entry(|e| {
-            if opts.include_hidden || !is_hidden(e.path(), e.metadata().ok().as_ref()) {
+            if opts.include_hidden || !is_hidden(e) {
                 true
             } else {
                 hidden.set(hidden.get() + 1);

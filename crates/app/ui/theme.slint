@@ -6,7 +6,9 @@ export global Theme {
     in-out property <int> mode: 0;
     out property <bool> dark: mode == 0 ? Palette.color-scheme == ColorScheme.dark : mode == 2;
 
-    // Paper and ink, one vermilion accent. Text pairs meet WCAG AA.
+    // Paper and ink, one vermilion accent. Text meets WCAG AA (4.5:1) and
+    // the outlines of controls 3:1 on every surface they are used on; a test
+    // works the pairs out (look_tests.rs).
     out property <color> bg: dark ? #161412 : #f3eee4;
     out property <color> surface: dark ? #1e1b18 : #fbf8f2;
     out property <color> surface-2: dark ? #282420 : #ece5d7;
@@ -14,16 +16,26 @@ export global Theme {
     out property <color> border: dark ? #3b352e : #d8cfbe;
     out property <color> text: dark ? #f0eadf : #1f1b16;
     out property <color> text-muted: dark ? #a89f92 : #665e53;
-    out property <color> text-faint: dark ? #7d7468 : #8f8679;
+    out property <color> text-faint: dark ? #a0968a : #6e6559;
+    // Fields and switched-off toggles, which nothing but this sets apart.
+    out property <color> field-border: dark ? #7d7468 : #8a8174;
     out property <color> accent: dark ? #ff7650 : #c63a1c;
     out property <color> accent-hover: dark ? #ff8c6b : #ad3017;
+    // The accent as text, also on its own tint.
+    out property <color> accent-text: dark ? #ff7650 : #a83015;
     out property <color> accent-soft: dark ? #ff765026 : #c63a1c1a;
+    // A selected row: the same tint on the surface, opaque.
+    out property <color> selected: dark ? #3f2920 : #f6e5dc;
     out property <color> on-accent: dark ? #22100a : #ffffff;
     out property <color> ok: dark ? #73cf9b : #256f45;
     out property <color> ok-soft: dark ? #73cf9b26 : #256f451f;
     // Cooler than the accent, and never the only sign of a problem.
     out property <color> danger: dark ? #ff86a6 : #9c1140;
     out property <color> danger-soft: dark ? #ff86a622 : #9c114014;
+    // Behind the parts of a name that a rename adds, and that it takes away.
+    out property <color> added: dark ? #73cf9b3d : #256f4533;
+    out property <color> removed: dark ? #f0eadf1f : #1f1b1614;
+    out property <color> removed-text: dark ? #c4bbad : #595247;
     out property <color> warning: dark ? #e8b75a : #7d5800;
     // Values in templates ({stem}, {audio.artist}); apart from accent and danger.
     out property <color> token: dark ? #7cc3e6 : #1d5a7a;

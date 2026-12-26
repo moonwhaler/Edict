@@ -10,21 +10,34 @@ use slint::platform::Key;
 use super::keyboard::with;
 use super::tests::{listed, preview_now, setup};
 use super::*;
+use crate::SelectionAction;
+use crate::messages::{Code, Notice};
 
-fn dirs(dir: &Path) -> Dirs {
+pub(super) fn dirs(dir: &Path) -> Dirs {
     Dirs { config: dir.join("config"), data: dir.join("data") }
 }
 
-/// Ends the app, as closing its window does, and starts it again.
-fn restart(dir: &Path, app: &App) -> (AppWindow, App) {
+/// Ends the app, as closing its window does.
+pub(super) fn end(app: &App) {
     app.ctx.save_all();
+    kill(app);
+}
+
+/// Ends the app without giving it a chance to save.
+fn kill(app: &App) {
+    app.ctx.st.borrow_mut().session_lock = Ok(None);
+}
+
+/// Ends the app and starts it again.
+pub(super) fn restart(dir: &Path, app: &App) -> (AppWindow, App) {
+    end(app);
     let (ui, app) = start(dir);
     preview_now(&app);
     (ui, app)
 }
 
 /// Does `work` without the app's knowledge, as another window does.
-fn work_elsewhere(dir: &Path, work: Work) -> Outcome {
+pub(super) fn work_elsewhere(dir: &Path, work: Work) -> Outcome {
     let (tx, rx) = channel();
     runner::start(dirs(dir).data, 50, work, move |ev| {
         let _ = tx.send(ev);
@@ -37,36 +50,40 @@ fn work_elsewhere(dir: &Path, work: Work) -> Outcome {
 }
 
 /// Does `work` and tells the app how it went.
-fn work_now(dir: &Path, app: &App, work: Work) -> Outcome {
+pub(super) fn work_now(dir: &Path, app: &App, work: Work) -> Outcome {
+    if let Work::Undo { run_id } = &work {
+        app.ctx.st.borrow_mut().undoing = Some(run_id.clone());
+    }
     let outcome = work_elsewhere(dir, work);
     app.ctx.on_run_event(Event::Done(outcome.clone()));
     outcome
 }
 
-fn rename_now(dir: &Path, app: &App) -> Outcome {
-    let ops = app.ctx.runnable_plan().expect("a plan to run").plan.ops.clone();
+pub(super) fn rename_now(dir: &Path, app: &App) -> Outcome {
+    app.ctx.leave_finished();
+    let ops = app.ctx.runnable_plan().expect("a plan to run").ops.clone();
     work_now(dir, app, Work::Run { ops, recipe: None })
 }
 
-fn names(app: &App) -> Vec<String> {
+pub(super) fn names(app: &App) -> Vec<String> {
     preview_now(app);
     shown(app)
 }
 
-fn shown(app: &App) -> Vec<String> {
+pub(super) fn shown(app: &App) -> Vec<String> {
     app.ctx.model.visible_sources().iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
 }
 
-fn start(dir: &Path) -> (AppWindow, App) {
+pub(super) fn start(dir: &Path) -> (AppWindow, App) {
     let ui = AppWindow::new().unwrap();
     let app = install(&ui, Vec::new(), Some(dirs(dir))).unwrap();
     (ui, app)
 }
 
-fn open_text(app: &App, text: &str) {
+pub(super) fn open_text(app: &App, text: &str) {
     let recipe = recipe::parse(text).unwrap().recipe;
     app.ctx.st.borrow_mut().open(recipe, Some((text.to_owned(), None)), -1);
-    app.ctx.recipe_changed();
+    app.ctx.edited(Change::Recipe);
 }
 
 #[test]
@@ -75,37 +92,38 @@ fn the_undo_button_takes_back_the_run_it_is_about() {
     ui.global::<Library>().invoke_add_step("number".into());
     let files = listed(dir.path(), &app, &["a.txt"]);
     let first = rename_now(dir.path(), &app);
-    assert!(ui.get_toast_undo());
+    assert_eq!(ui.get_toast_action(), ToastAction::UndoRun);
     assert!(files.join("1 a.txt").exists());
 
-    let nothing = |status, error: Option<&str>| Outcome {
+    let nothing = |status, error: Option<Code>| Outcome {
         kind: RunKind::Run,
         run_id: "later".into(),
         status,
         done: 0,
         skipped: 1,
-        error: error.map(str::to_owned),
+        error: error.map(Notice::from),
         moves: Vec::new(),
         not_reverted: Vec::new(),
+        replaced: None,
     };
     for outcome in [
         nothing(EndStatus::RolledBack, None),
         nothing(EndStatus::Partial, None),
-        nothing(EndStatus::Abandoned, Some("disk full")),
+        nothing(EndStatus::Abandoned, Some(Code::DriveFull)),
     ] {
         app.ctx.on_run_event(Event::Done(outcome));
-        assert!(!ui.get_toast_undo(), "{}", ui.get_toast());
-        assert_eq!(app.ctx.st.borrow().last_run.as_ref(), Some(&first.run_id));
+        assert_eq!(ui.get_toast_action(), ToastAction::None, "{}", ui.get_toast());
+        assert_eq!(app.ctx.st.borrow().last_run.as_ref().map(|r| &r.id), Some(&first.run_id));
     }
 
     preview_now(&app);
     let second = rename_now(dir.path(), &app);
-    assert!(ui.get_toast_undo());
+    assert_eq!(ui.get_toast_action(), ToastAction::UndoRun);
     let other = dir.path().join("other");
     std::fs::write(&other, "x").unwrap();
     let item = Candidate::new(other, edict_engine::ItemKind::File, Ok(dir.path().join("newer")));
     work_elsewhere(dir.path(), Work::Run { ops: plan::build(&RealFs, &[item]).ops, recipe: None });
-    ui.invoke_toast_action();
+    ui.invoke_undo_last_run();
     let store = Store::open(dirs(dir.path()).data).unwrap();
     let undone = (0..500)
         .find_map(|_| {
@@ -126,7 +144,7 @@ fn files_taken_off_stay_off_after_a_restart() {
     let (dir, ui, app) = setup();
     listed(dir.path(), &app, &["a.txt", "b.txt"]);
     ui.global::<Selection>().invoke_press(0, false, false);
-    ui.global::<Selection>().invoke_act("drop".into());
+    ui.global::<Selection>().invoke_act(SelectionAction::Drop);
     assert_eq!(names(&app), ["b.txt"]);
     let (_ui, app) = restart(dir.path(), &app);
     assert_eq!(names(&app), ["b.txt"]);
@@ -143,7 +161,7 @@ fn undo_covers_the_files_and_their_names() {
 
     // A file that was added itself.
     ui.global::<Selection>().invoke_press(0, false, false);
-    ui.global::<Selection>().invoke_act("drop".into());
+    ui.global::<Selection>().invoke_act(SelectionAction::Drop);
     assert_eq!(names(&app), ["b.txt"]);
     ui.invoke_undo_edit();
     assert_eq!(names(&app), ["a.txt", "b.txt"]);
@@ -254,10 +272,11 @@ fn a_name_that_is_no_unicode_does_not_stop_saving() {
 #[test]
 fn a_failed_save_is_reported_once() {
     let (_dir, ui, app) = setup();
-    app.ctx.save_failed("disk full");
-    assert!(ui.get_toast().contains("disk full"));
+    let full = || std::io::Error::from(std::io::ErrorKind::StorageFull);
+    app.ctx.save_failed(full());
+    assert_eq!(ui.get_toast(), "Settings and session can't be saved: The drive is full.");
     ui.invoke_toast_dismiss();
-    app.ctx.save_failed("disk full");
+    app.ctx.save_failed(full());
     assert!(ui.get_toast().is_empty());
 }
 
@@ -321,7 +340,7 @@ fn a_recovery_that_fails_is_offered_again() {
         rx.recv_timeout(Duration::from_secs(10)).unwrap()
     };
     app.ctx.on_run_event(refused);
-    assert!(ui.get_recovery().contains("another rename run is in progress"), "{}", ui.get_recovery());
+    assert!(ui.get_recovery().contains("Another rename is still running."), "{}", ui.get_recovery());
     assert!(app.ctx.st.borrow().recovery);
 
     ui.set_recovery(SharedString::new());
@@ -333,7 +352,7 @@ fn a_recovery_that_fails_is_offered_again() {
 }
 
 /// A run that stopped before its end marker: `from` has become `to`.
-fn interrupted(store: &Store, from: &Path, to: &Path) -> PathBuf {
+pub(super) fn interrupted(store: &Store, from: &Path, to: &Path) -> PathBuf {
     let item = Candidate::new(from.to_path_buf(), edict_engine::ItemKind::File, Ok(to.to_path_buf()));
     let ops = plan::build(&RealFs, &[item]).ops;
     let header = edict_engine::exec::header(store, RunKind::Run, None, None, &ops);
@@ -436,8 +455,8 @@ fn files_after_a_crash(resume: bool) -> Vec<String> {
     }
     app.ctx.add_paths(vec![files.join("a.txt"), files.join("b.txt")]);
     preview_now(&app);
-    app.ctx.save_all();
-    let ops = app.ctx.runnable_plan().unwrap().plan.ops.clone();
+    end(&app);
+    let ops = app.ctx.runnable_plan().unwrap().ops.clone();
     let store = Store::open(dirs(dir.path()).data).unwrap();
     let header = edict_engine::exec::header(&store, RunKind::Run, None, None, &ops);
     let ex = edict_engine::exec::Executor::begin(&RealFs, &store, header, ops).unwrap();
@@ -474,6 +493,7 @@ fn the_saved_session_knows_the_new_names_once_a_run_is_done() {
     app.ctx.save_all();
     rename_now(dir.path(), &app);
     // No closing: the app is killed, or the power fails.
+    kill(&app);
     let (_ui, app) = start(dir.path());
     assert_eq!(names(&app), ["1 a.txt"]);
 }
@@ -503,10 +523,10 @@ fn files_the_filter_hides_are_put_back_with_the_selection() {
     let selection = ui.global::<Selection>();
     selection.invoke_press(0, false, false);
     selection.invoke_press(1, false, true);
-    selection.invoke_act("exclude".into());
+    selection.invoke_act(SelectionAction::Exclude);
     assert_eq!(names(&app), ["c.txt"]);
     assert!(selection.get_count() == 2 && selection.get_all_out());
-    selection.invoke_act("include".into());
+    selection.invoke_act(SelectionAction::Include);
     assert_eq!(names(&app), ["a.txt", "b.txt", "c.txt"]);
 }
 
@@ -552,7 +572,7 @@ fn files_opened_with_the_app_are_not_left_out() {
     let (dir, ui, app) = setup();
     let files = listed(dir.path(), &app, &["a.txt", "b.txt"]);
     ui.global::<Files>().invoke_toggle_exclude(0);
-    app.ctx.save_all();
+    end(&app);
     let ui = AppWindow::new().unwrap();
     let app = install(&ui, vec![files.join("a.txt")], Some(dirs(dir.path()))).unwrap();
     preview_now(&app);
@@ -566,7 +586,7 @@ fn a_file_added_itself_and_with_its_folder_can_be_taken_off() {
     app.ctx.add_paths(vec![files.join("a.txt")]);
     assert_eq!(names(&app), ["a.txt", "b.txt"]);
     ui.global::<Selection>().invoke_press(0, false, false);
-    ui.global::<Selection>().invoke_act("drop".into());
+    ui.global::<Selection>().invoke_act(SelectionAction::Drop);
     assert_eq!(names(&app), ["b.txt"]);
 }
 
@@ -575,7 +595,7 @@ fn closing_right_after_typing_keeps_what_was_typed() {
     let (dir, ui, app) = setup();
     ui.invoke_mode_changed(1);
     ui.global::<Inspect>().invoke_text_edited("schema = 1\nname = \"x\"\n[[step]]\ntype = \"clean\"\n".into());
-    app.ctx.save_all();
+    end(&app);
     let (ui, _app) = start(dir.path());
     assert_eq!(ui.global::<CurrentRecipe>().get_steps().row_count(), 1);
 }
@@ -588,7 +608,7 @@ fn ctrl_z_takes_back_the_last_run_and_no_older_one() {
     rename_now(dir.path(), &app);
     preview_now(&app);
     let second = rename_now(dir.path(), &app);
-    assert_eq!(app.ctx.st.borrow().last_run.as_ref(), Some(&second.run_id));
+    assert_eq!(app.ctx.st.borrow().last_run.as_ref().map(|r| &r.id), Some(&second.run_id));
     work_now(dir.path(), &app, Work::Undo { run_id: second.run_id });
     ui.invoke_undo_edit();
     assert!(app.ctx.st.borrow().run.is_none());
@@ -620,6 +640,7 @@ fn a_session_keeps_its_files_when_its_recipe_is_damaged() {
     workspace.recipe_text = "schema = [".into();
     let text = persist::workspace_text(&workspace).unwrap();
     edict_engine::files::write_atomic(&dirs(dir.path()).workspace(), &text).unwrap();
+    kill(&app);
     let (ui, app) = start(dir.path());
     assert!(ui.get_toast().contains("workspace.json.bad"), "{}", ui.get_toast());
     assert_eq!(names(&app), ["a.txt"]);
@@ -636,9 +657,10 @@ fn rename_waits_for_the_preview_of_the_latest_edit() {
 
     ui.global::<CurrentRecipe>().invoke_toggle_step(0, false);
     ui.global::<Library>().invoke_add_step("number".into());
-    assert!(!ui.get_can_rename(), "the list shows names the recipe no longer gives");
     ui.invoke_rename();
-    assert!(app.ctx.st.borrow().run.is_none());
+    assert!(app.ctx.st.borrow().run.is_none(), "the list shows names the recipe no longer gives");
+    i_slint_backend_testing::mock_elapsed_time(previews::GRACE);
+    assert!(!ui.get_can_rename());
     ui.global::<Files>().invoke_cancel_preview();
     assert!(!ui.get_can_rename(), "cancelled: there is no preview of the edit");
     assert!(

@@ -5,13 +5,19 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use serde::{Deserialize, Serialize};
 
 use crate::fs::Fs;
 use crate::model::{Item, ItemKind, split_name};
 use crate::natural;
+
+/// `Film.en.forced`: the stem of a subtitle, with its language behind the
+/// name of the film.
+static WITH_LANGUAGE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)^(?<film>.+?)(?:\.(?:[a-z]{2,3}(?:-[a-z]{2,4})?|forced|default))+$").expect("valid")
+});
 
 fn yes() -> bool {
     true
@@ -104,6 +110,14 @@ pub fn group(items: &mut Vec<Item>, cfg: &Companions, fs: &dyn Fs, skip: &HashSe
         let mut names: Vec<String> = names.into_iter().filter_map(|n| n.into_string().ok()).collect();
         names.sort_by(|a, b| natural::compare(a, b));
         let present: HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();
+        let is_sidecar = |ext: &Option<String>| ext.as_ref().is_some_and(|e| sidecars.contains(&e.to_lowercase()));
+        // Stems of the files a sidecar can belong to.
+        let mains: HashSet<String> = names
+            .iter()
+            .map(|n| split_name(n, ItemKind::File))
+            .filter(|(_, ext)| !is_sidecar(ext))
+            .map(|(stem, _)| stem.to_lowercase())
+            .collect();
         // key: lower-case stem shared by the group.
         let mut groups: HashMap<String, Vec<Member>> = HashMap::new();
         for name in &names {
@@ -122,7 +136,10 @@ pub fn group(items: &mut Vec<Item>, cfg: &Companions, fs: &dyn Fs, skip: &HashSe
                 if inner_ext.is_some() && present.contains(&stem.to_lowercase()) {
                     (inner.to_lowercase(), Role::FullNameSidecar)
                 } else {
-                    (stem.to_lowercase(), Role::Sidecar)
+                    let stem = stem.to_lowercase();
+                    let film = WITH_LANGUAGE.captures(&stem).map(|c| c["film"].to_owned());
+                    let film = film.filter(|f| !mains.contains(&stem) && mains.contains(f));
+                    (film.unwrap_or(stem), Role::Sidecar)
                 }
             } else {
                 (stem.to_lowercase(), Role::Alternate)
@@ -206,6 +223,12 @@ pub fn companion_target(
                 }
             }
         }
+        (Role::Sidecar, Some(e)) => {
+            // Film.en.srt keeps its language.
+            let film = split_name(&name_of(primary_source), ItemKind::File).0;
+            let language = own_stem.get(film.len()..).unwrap_or_default();
+            format!("{new_stem}{language}.{e}")
+        }
         (_, Some(e)) => format!("{new_stem}.{e}"),
         (_, None) => new_stem.to_owned(),
     };
@@ -270,6 +293,20 @@ mod tests {
     }
 
     #[test]
+    fn subtitles_with_a_language_belong_to_their_film() {
+        let fs = FakeFs::new(false);
+        for n in ["Film.en.srt", "film.pt-BR.forced.srt", "Film.Teil.2.srt", "Other.en.srt"] {
+            fs.add_file(format!("/r/{n}"), 1);
+        }
+        let mut it = items(&fs, &["Film.mkv"]);
+        assert_eq!(group(&mut it, &Companions::default(), &fs, &HashSet::new()), 2);
+        let sidecar = |n: &str| (n.to_owned(), Some(Role::Sidecar), true);
+        assert_eq!(roles(&it)[0], sidecar("Film.en.srt"));
+        assert_eq!(roles(&it)[2], sidecar("film.pt-BR.forced.srt"));
+        assert!(it.iter().all(|i| i.group.as_ref().unwrap().primary.ends_with("Film.mkv")));
+    }
+
+    #[test]
     fn targets_follow_the_primary() {
         let s = Path::new("/r/IMG_1.CR3");
         let t = Path::new("/r/2024/Holiday 01.cr3");
@@ -278,6 +315,7 @@ mod tests {
         assert_eq!(c(Role::Sidecar, "/r/IMG_1.xmp"), PathBuf::from("/r/2024/Holiday 01.xmp"));
         assert_eq!(c(Role::FullNameSidecar, "/r/IMG_1.CR3.xmp"), PathBuf::from("/r/2024/Holiday 01.cr3.xmp"));
         assert_eq!(c(Role::FullNameSidecar, "/r/IMG_1.JPG.xmp"), PathBuf::from("/r/2024/Holiday 01.JPG.xmp"));
+        assert_eq!(c(Role::Sidecar, "/r/IMG_1.en.forced.srt"), PathBuf::from("/r/2024/Holiday 01.en.forced.srt"));
         let t = Path::new("/r/Dr. Strange");
         let c = |role, own: &str| companion_target(s, t, "Dr. Strange", role, Path::new(own));
         assert_eq!(c(Role::Alternate, "/r/IMG_1.JPG"), PathBuf::from("/r/Dr. Strange.JPG"));

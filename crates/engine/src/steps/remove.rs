@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::fields::{Field, FieldKind, unset};
-use super::{EvalCtx, Label, NameParts, Scope, Step, StepError, edit_scope, yes};
+use super::{EvalCtx, Fault, Label, NameParts, Scope, Step, edit_scope, yes};
 use crate::text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,7 +16,10 @@ pub enum CharClass {
 }
 
 impl CharClass {
-    fn matches(self, c: char) -> bool {
+    /// Whether a character as people see it is of this class. Accents and vowel
+    /// signs that Unicode writes as characters of their own go with their letter.
+    fn matches(self, grapheme: &str) -> bool {
+        let Some(c) = grapheme.chars().next() else { return false };
         match self {
             CharClass::Digits => c.is_numeric(),
             CharClass::Letters => c.is_alphabetic(),
@@ -23,7 +27,7 @@ impl CharClass {
             CharClass::Punctuation => {
                 c.is_ascii_punctuation() || (!c.is_alphanumeric() && !c.is_whitespace() && !c.is_ascii())
             }
-            CharClass::NonAscii => !c.is_ascii(),
+            CharClass::NonAscii => !grapheme.is_ascii(),
         }
     }
 }
@@ -142,7 +146,7 @@ impl Remove {
             s = remove_bracketed(&s);
         }
         if !self.classes.is_empty() {
-            s.retain(|c| !self.classes.iter().any(|k| k.matches(c)));
+            s = s.graphemes(true).filter(|g| !self.classes.iter().any(|k| k.matches(g))).collect();
         }
         if self.trim {
             s = s.trim_matches(|c: char| c.is_whitespace() || self.trim_chars.contains(c)).to_owned();
@@ -155,7 +159,7 @@ impl Remove {
 }
 
 impl Step for Remove {
-    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
         edit_scope(parts, ctx.item(), self.scope, |t| Ok(self.edit(t)))
     }
 
@@ -198,6 +202,15 @@ mod tests {
         assert_eq!(run(&Remove { first: 9, ..rm() }, "/r/ab.mp3").unwrap(), ".mp3");
         assert_eq!(run(&Remove { from: Some(1), count: 2, ..rm() }, "/r/abcd.x").unwrap(), "ad.x");
         assert_eq!(run(&Remove { from: Some(-2), count: 1, ..rm() }, "/r/abcd.x").unwrap(), "abd.x");
+    }
+
+    #[test]
+    fn classes_keep_letters_whole() {
+        let without = |class, name: &str| run(&Remove { classes: vec![class], ..rm() }, name).unwrap();
+        assert_eq!(without(CharClass::Punctuation, "/r/Cafe\u{301} nfd!"), "Cafe\u{301} nfd");
+        assert_eq!(without(CharClass::Punctuation, "/r/हिन्दी!"), "हिन्दी");
+        assert_eq!(without(CharClass::NonAscii, "/r/Cafe\u{301}"), without(CharClass::NonAscii, "/r/Café"));
+        assert_eq!(without(CharClass::Letters, "/r/e\u{301}1"), "1");
     }
 
     #[test]

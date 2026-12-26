@@ -4,6 +4,7 @@ mod conditions;
 mod forms;
 mod goals;
 mod inspect;
+mod issues;
 mod problems;
 mod recipe;
 mod values;
@@ -11,7 +12,8 @@ mod values;
 pub(super) use conditions::cond_tokens;
 #[cfg(test)]
 pub(super) use forms::result_line;
-pub(super) use recipe::show_library;
+pub(super) use issues::issue_line;
+pub(super) use recipe::{show_library, shown_name};
 pub(super) use values::{item_at, token_chips};
 
 use std::path::Path;

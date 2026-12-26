@@ -34,15 +34,16 @@ fn table(step: &StepConfig) -> toml::Table {
     }
 }
 
-/// Runs `f` with what the recipe declares, for checking templates and conditions.
-fn with_check_ctx<R>(recipe: &Recipe, f: impl FnOnce(&CheckCtx<'_>) -> R) -> R {
+/// Runs `f` with what the recipe declares, for checking templates and
+/// conditions. `parts` are the pieces taken out of the name so far.
+fn with_check_ctx<R>(recipe: &Recipe, parts: &[String], f: impl FnOnce(&CheckCtx<'_>) -> R) -> R {
     let params: Vec<String> = recipe.params.iter().map(|p| p.id.clone()).collect();
     let mut counters: Vec<Option<String>> = recipe.counters.iter().map(|c| c.name.clone()).collect();
     if !counters.contains(&None) {
         counters.push(None);
     }
     let tables: Vec<String> = recipe.lookups.iter().map(|l| l.name.clone()).collect();
-    f(&CheckCtx { params: &params, counters: &counters, tables: &tables })
+    f(&CheckCtx { params: &params, counters: &counters, tables: &tables, parts })
 }
 
 /// Moves step `from` into gap `slot` (0 = before the first step, `len` =

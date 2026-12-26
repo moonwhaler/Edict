@@ -10,6 +10,8 @@
 //! - files are renamed first (under their old paths), then directories,
 //!   deepest first
 
+mod policy;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
@@ -23,6 +25,8 @@ use crate::fs::{CaseMode, DirCache, Fs, Identity, probe_case, stat_opt};
 use crate::model::{ItemKind, split_name};
 use crate::pathenc;
 use crate::problem::Problem;
+
+pub use policy::{ConflictPolicy, Proposal, build_with_policy, propose};
 
 /// Input row for the planner.
 #[derive(Debug, Clone)]
@@ -63,6 +67,22 @@ impl Candidate {
         let name = self.target.as_ref().ok()?.file_name()?.to_str()?;
         let fits = |s: &&String| name.strip_prefix(s.as_str()).is_some_and(|r| r.is_empty() || r.starts_with('.'));
         Some(self.stem.as_ref().filter(fits).cloned().unwrap_or_else(|| split_name(name, self.kind).0))
+    }
+
+    /// Whether the plan has nothing to do for the row. A copy with its
+    /// original's path is a mistake instead.
+    fn stays(&self) -> bool {
+        self.action != Action::Copy && self.target.as_ref().is_ok_and(|t| *t == self.source)
+    }
+
+    /// Leaves the file where it is, whatever was to happen to it. Returns
+    /// whether that changes anything.
+    pub fn leave_out(&mut self) -> bool {
+        let moved = !self.stays();
+        self.target = Ok(self.source.clone());
+        self.stem = None;
+        self.action = Action::Rename;
+        moved
     }
 }
 
@@ -431,7 +451,7 @@ pub fn build_cancellable(fs: &dyn Fs, cands: &[Candidate], cancel: &AtomicBool) 
     let n = cands.len();
     let src_id: Vec<Option<Identity>>;
     let mut problems: Vec<Vec<Problem>> = vec![Vec::new(); n];
-    let mut unchanged = vec![false; n];
+    let unchanged: Vec<bool> = cands.iter().map(Candidate::stays).collect();
     {
         let stats: Vec<std::io::Result<Option<Identity>>> =
             cands.par_iter().map(|c| if cancelled() { Ok(None) } else { stat_opt(fs, &c.source) }).collect();
@@ -447,10 +467,12 @@ pub fn build_cancellable(fs: &dyn Fs, cands: &[Candidate], cancel: &AtomicBool) 
                         problems[i].push(Problem::CopyFolder);
                     }
                 }
-                Ok(t) => unchanged[i] = *t == c.source,
+                Ok(_) => {}
             }
             match st {
                 Ok(Some(id)) => ids.push(Some(id)),
+                // Nothing happens to the file: it need not be there.
+                _ if unchanged[i] => ids.push(None),
                 Ok(None) => {
                     problems[i].push(Problem::SourceMissing);
                     ids.push(None);
@@ -808,142 +830,4 @@ impl Order<'_> {
             ops.push(Op::Rename { from, to: target.clone(), id: self.id(k), group: self.group(k) });
         }
     }
-}
-
-/// How rows with conflicts are handled before a run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ConflictPolicy {
-    /// Keep every problem row; the plan is only runnable when clean.
-    #[default]
-    Fail,
-    /// Leave problem rows untouched and re-plan the rest.
-    Skip,
-    /// Append " (2)", " (3)", ... to conflicting targets; other problems fail.
-    Suffix,
-}
-
-/// Plans with a conflict policy applied. Returns the plan and the indices of
-/// rows the policy changed (skipped or suffixed), sorted.
-pub fn build_with_policy(fs: &dyn Fs, cands: &[Candidate], policy: ConflictPolicy) -> (Plan, Vec<usize>) {
-    match build_with_policy_cancellable(fs, cands, policy, &AtomicBool::new(false)) {
-        Some(r) => r,
-        None => unreachable!("not cancelled"),
-    }
-}
-
-/// [`build_with_policy`] that stops early, returning `None`, once `cancel` is set.
-pub fn build_with_policy_cancellable(
-    fs: &dyn Fs,
-    cands: &[Candidate],
-    policy: ConflictPolicy,
-    cancel: &AtomicBool,
-) -> Option<(Plan, Vec<usize>)> {
-    let mut work: Vec<Candidate> = cands.to_vec();
-    let mut changed: HashSet<usize> = HashSet::new();
-    let mut members: HashMap<u32, Vec<usize>> = HashMap::new();
-    for (j, c) in cands.iter().enumerate() {
-        if let Some(g) = c.group {
-            members.entry(g.id).or_default().push(j);
-        }
-    }
-    let vacated: HashSet<&Path> =
-        cands.iter().filter(|c| c.action != Action::Copy).map(|c| c.source.as_path()).collect();
-    let occupied = |p: &Path| !vacated.contains(p) && matches!(stat_opt(fs, p), Ok(Some(_)));
-    // The last number given out, per wanted target.
-    let mut suffix: HashMap<PathBuf, usize> = HashMap::new();
-    for _round in 0..64 {
-        let plan = build_cancellable(fs, &work, cancel)?;
-        let problem_rows: Vec<usize> = plan
-            .rows
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| matches!(r.status, RowStatus::Problems { .. }))
-            .map(|(i, _)| i)
-            .collect();
-        if problem_rows.is_empty() || policy == ConflictPolicy::Fail {
-            return Some((plan, sorted(changed)));
-        }
-        let mut progressed = false;
-        let mut taken: HashSet<PathBuf> = work.iter().filter_map(|c| c.target.as_ref().ok().cloned()).collect();
-        let mut suffixed: HashSet<usize> = HashSet::new();
-        for &i in &problem_rows {
-            let RowStatus::Problems { problems } = &plan.rows[i].status else { continue };
-            match policy {
-                ConflictPolicy::Skip => {
-                    let alone = [i];
-                    let rows = cands[i].group.and_then(|g| members.get(&g.id)).map_or(&alone[..], Vec::as_slice);
-                    for &j in rows {
-                        if work[j].target.as_ref().ok() != Some(&work[j].source) {
-                            work[j].target = Ok(work[j].source.clone());
-                            changed.insert(j);
-                            progressed = true;
-                        }
-                    }
-                }
-                ConflictPolicy::Suffix if problems.iter().all(Problem::is_conflict) => {
-                    // Of several rows with one target the first keeps its name.
-                    let first = problems.iter().all(|p| match p {
-                        Problem::DuplicateTarget { first, .. } => *first == i,
-                        _ => false,
-                    });
-                    if first && work[i].target.as_ref().is_ok_and(|t| !occupied(t)) {
-                        continue;
-                    }
-                    // In a companion group the primary takes the suffix and
-                    // the companions follow, so their names keep matching.
-                    let p = cands[i].group.map_or(i, |g| g.id as usize);
-                    if !suffixed.insert(p) {
-                        continue;
-                    }
-                    let (Ok(base), Some(stem)) = (&cands[p].target, cands[p].target_stem()) else { continue };
-                    let k = suffix.entry(base.clone()).or_insert(1);
-                    let (new_stem, new_target) = loop {
-                        *k += 1;
-                        let s = format!("{stem} ({k})");
-                        let t = with_stem(base, &stem, &s);
-                        if !taken.contains(&t) && !occupied(&t) {
-                            break (s, t);
-                        }
-                    };
-                    taken.insert(new_target.clone());
-                    work[p].target = Ok(new_target.clone());
-                    changed.insert(p);
-                    if let Some(g) = cands[i].group {
-                        for &j in members.get(&g.id).into_iter().flatten() {
-                            if j != p
-                                && let Some(gj) = cands[j].group
-                            {
-                                work[j].target = Ok(crate::companions::companion_target(
-                                    &cands[p].source,
-                                    &new_target,
-                                    &new_stem,
-                                    gj.role,
-                                    &cands[j].source,
-                                ));
-                                changed.insert(j);
-                            }
-                        }
-                    }
-                    progressed = true;
-                }
-                _ => {}
-            }
-        }
-        if !progressed {
-            return Some((plan, sorted(changed)));
-        }
-    }
-    Some((build_cancellable(fs, &work, cancel)?, sorted(changed)))
-}
-
-fn sorted(set: HashSet<usize>) -> Vec<usize> {
-    let mut v: Vec<usize> = set.into_iter().collect();
-    v.sort_unstable();
-    v
-}
-
-/// `path` with `stem` at the start of its name replaced.
-fn with_stem(path: &Path, stem: &str, new_stem: &str) -> PathBuf {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    path.with_file_name(format!("{new_stem}{}", &name[stem.len()..]))
 }

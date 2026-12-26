@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::fields::Field;
-use super::{EvalCtx, Label, NameParts, Scope, Step, StepError, choice_value, edit_scope, yes};
+use super::fields::{Field, FieldKind};
+use super::{EvalCtx, Fault, Label, NameParts, Scope, Step, choice_value, edit_scope, yes};
 use crate::text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,6 +21,9 @@ pub struct Case {
     pub mode: CaseMode,
     #[serde(default)]
     pub scope: Scope,
+    /// For `title` and `sentence`: letters already in capitals stay ("NASA").
+    #[serde(default)]
+    pub keep_capitals: bool,
     #[serde(default = "yes")]
     pub enabled: bool,
     #[serde(default)]
@@ -35,16 +38,19 @@ impl Case {
     pub(super) const FIELDS: &[Field] = &[
         Field::choice("mode", &["title", "sentence", "lower", "upper"]).required(),
         Field::choice("scope", Scope::CHOICES),
+        Field::new("keep_capitals", FieldKind::Switch).only_if(&[("mode", &["title", "sentence"])]),
     ];
 }
 
 impl Step for Case {
-    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
         edit_scope(parts, ctx.item(), self.scope, |t| {
             Ok(match self.mode {
                 CaseMode::Lower => t.to_lowercase(),
                 CaseMode::Upper => t.to_uppercase(),
+                CaseMode::Title if self.keep_capitals => text::capitalize_words(t),
                 CaseMode::Title => text::title_case(t),
+                CaseMode::Sentence if self.keep_capitals => text::capitalize_first(t),
                 CaseMode::Sentence => text::sentence_case(t),
             })
         })
@@ -61,7 +67,7 @@ mod tests {
     use super::*;
 
     fn case(mode: CaseMode, scope: Scope) -> Case {
-        Case { mode, scope, enabled: true, when: None, group: None }
+        Case { mode, scope, keep_capitals: false, enabled: true, when: None, group: None }
     }
 
     #[test]
@@ -73,5 +79,9 @@ mod tests {
         assert_eq!(run(&case(CaseMode::Lower, Scope::Ext), "/r/A.JPG").unwrap(), "A.jpg");
         assert_eq!(run(&case(CaseMode::Upper, Scope::Name), "/r/a.b").unwrap(), "A.B");
         assert_eq!(run(&case(CaseMode::Sentence, Scope::Stem), "/r/HELLO world.txt").unwrap(), "Hello world.txt");
+        let kept = Case { keep_capitals: true, ..case(CaseMode::Title, Scope::Stem) };
+        assert_eq!(run(&kept, "/r/the NASA report.txt").unwrap(), "The NASA Report.txt");
+        let kept = Case { mode: CaseMode::Sentence, ..kept };
+        assert_eq!(run(&kept, "/r/the NASA report.txt").unwrap(), "The NASA report.txt");
     }
 }

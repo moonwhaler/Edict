@@ -1,7 +1,7 @@
 //! Background preview: scan the inputs, evaluate the recipe, plan. One
 //! long-lived thread; a newer job cancels the running one. Planning reads
 //! the disk through a shared cache, so recomputing on every keystroke costs
-//! no I/O after the first pass.
+//! no I/O after the first pass, even when every name changes.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -9,21 +9,19 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
-use edict_engine::Item;
-use edict_engine::companions::Role;
 use edict_engine::fs::{CachedFs, Fs, RealFs};
-use edict_engine::lookup::LookupDef;
-use edict_engine::metadata::MetaSource;
 use edict_engine::names::NameRules;
-use edict_engine::pipeline::{Prepared, Trace, trace_item};
-use edict_engine::plan::{Action, ConflictPolicy, Plan, build_with_policy_cancellable};
-use edict_engine::recipe::{ParamKind, Phase, Recipe};
-use edict_engine::scan::{KindFilter, ScanOptions, scan_cancellable};
-use edict_engine::steps::Batch;
-use edict_engine::value::Value;
+use edict_engine::pipeline::Trace;
+use edict_engine::plan::{Action, ConflictPolicy, Plan};
+use edict_engine::recipe::{Issue, Recipe};
 use edict_meta::MetaCache;
 use serde::{Deserialize, Serialize};
+
+mod make;
+
+use make::Maker;
 
 /// What the user added: files and folders as given, plus scan options.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,21 +70,17 @@ enum Msg {
     Trace { generation: u64, path: PathBuf },
 }
 
-/// What a trace request needs from the last preview.
-struct Last {
-    generation: u64,
-    items: Arc<Vec<Item>>,
-    recipe: Arc<Recipe>,
-    batch: Batch,
-    eval: edict_engine::pipeline::Evaluation,
-}
-
 /// A finished preview. `rows` follow batch order.
 pub struct Preview {
     pub generation: u64,
     /// The recipe the names were made with.
     pub recipe: Arc<Recipe>,
-    pub plan: Plan,
+    /// Every row, with its problems.
+    pub plan: Arc<Plan>,
+    /// What "Rename" carries out: `plan`, or one that leaves the rows with a
+    /// problem out. None when there is nothing to do, or when the preview does
+    /// not show what the whole recipe does.
+    pub runnable: Option<Arc<Plan>>,
     pub excluded: Vec<bool>,
     /// Per row: the new name was typed by hand.
     pub manual: Vec<bool>,
@@ -99,6 +93,8 @@ pub struct Preview {
     pub evaluated: usize,
     /// Rows changed by the conflict policy (sorted).
     pub adjusted: Vec<usize>,
+    /// Rows of links that would no longer find their target (sorted).
+    pub broken_links: Vec<usize>,
     pub not_matching: usize,
     pub hidden_skipped: usize,
     pub scan_errors: usize,
@@ -113,11 +109,21 @@ pub struct Preview {
     pub dest: Option<PathBuf>,
     /// Why `[output] to` or the filter can't be applied (e.g. a parameter has
     /// no value). A filter that can't lists no files.
-    pub error: Option<String>,
+    pub error: Option<Issue>,
     /// The focused file through every step.
     pub trace: Option<Trace>,
-    /// Built with "stop here" set: only a partial recipe, never renamed.
-    pub stop_after: Option<usize>,
+    /// How long it took to make.
+    pub took: Duration,
+}
+
+impl Preview {
+    /// How many files "Rename" changes, and how many it leaves out because of
+    /// a problem (none while it can't be pressed).
+    pub fn run_counts(&self) -> (usize, usize) {
+        let changes = self.plan.change_count();
+        let Some(runs) = self.runnable.as_ref().map(|p| p.change_count()) else { return (changes, 0) };
+        (runs, changes + self.plan.problem_count() - runs)
+    }
 }
 
 /// Progress of a long preview stage (reading metadata).
@@ -138,7 +144,11 @@ pub struct Caches {
 
 impl Caches {
     pub fn new() -> Arc<Self> {
-        let fs = Arc::new(CachedFs::new(Arc::new(RealFs)));
+        Self::over(Arc::new(RealFs))
+    }
+
+    fn over(fs: Arc<dyn Fs>) -> Arc<Self> {
+        let fs = Arc::new(CachedFs::new(fs));
         let meta = Arc::new(MetaCache::new(fs.clone()));
         Arc::new(Self { fs, meta, epoch: Mutex::new(0) })
     }
@@ -199,66 +209,7 @@ impl Worker {
     }
 }
 
-type ScanKey = (u64, Arc<Inputs>, String);
-
-/// Everything the prepared batch depends on.
-#[derive(PartialEq)]
-struct PrepKey {
-    /// The scan its files come from.
-    scan: u64,
-    /// The filter and the companions, as recipe text.
-    recipe: String,
-    /// What the filter's condition can refer to, when there is one.
-    when: Option<(HashMap<String, Value>, Vec<LookupDef>)>,
-    removed: Arc<HashSet<PathBuf>>,
-}
-
-/// The prepared batch (grouped, filtered) for one scan, filter and removal set.
-struct PrepCache {
-    key: Option<PrepKey>,
-    items: Arc<Vec<Item>>,
-    not_matching: usize,
-    when_dropped: usize,
-    discovered: usize,
-}
-
-fn scan_options(inputs: &Inputs, recipe: &Recipe) -> ScanOptions {
-    let f = &recipe.filter;
-    ScanOptions {
-        recursive: inputs.recursive || f.recursive.unwrap_or(false),
-        max_depth: f.max_depth,
-        include_hidden: inputs.hidden || f.hidden.unwrap_or(false),
-        kind: f.kind.unwrap_or(KindFilter::Files),
-        dirs_as_items: false,
-    }
-}
-
-/// Parameter values for the batch: given values, else defaults. Missing or
-/// invalid ones are left out, so the rows that use them show a problem.
-pub fn param_values(recipe: &Recipe, given: &HashMap<String, String>) -> HashMap<String, Value> {
-    let mut out = HashMap::new();
-    for p in &recipe.params {
-        let raw = given.get(&p.id).filter(|v| !v.is_empty()).or(p.default.as_ref());
-        let Some(raw) = raw else { continue };
-        let v = match p.kind {
-            ParamKind::Text => Some(Value::Str(raw.clone())),
-            ParamKind::Number => raw.trim().parse().ok().map(Value::Int),
-        };
-        if let Some(v) = v {
-            out.insert(p.id.clone(), v);
-        }
-    }
-    out
-}
-
-struct ScanCache {
-    key: Option<ScanKey>,
-    generation: u64,
-    items: Arc<Vec<Item>>,
-    hidden_skipped: usize,
-    errors: usize,
-}
-
+/// Answers one message after the other until the app goes away.
 fn run(
     rx: Receiver<Msg>,
     caches: &Caches,
@@ -266,219 +217,52 @@ fn run(
     on_progress: impl Fn(Progress) + Sync,
     on_trace: impl Fn(TraceResult),
 ) {
-    let Caches { fs, meta, .. } = caches;
-    let mut last_eval: Option<Last> = None;
-    let mut cache = ScanCache { key: None, generation: 0, items: Arc::new(Vec::new()), hidden_skipped: 0, errors: 0 };
-    let mut prep =
-        PrepCache { key: None, items: Arc::new(Vec::new()), not_matching: 0, when_dropped: 0, discovered: 0 };
-    let timing = std::env::var_os("EDICT_DEBUG_TIMING").is_some();
+    let mut maker = Maker::new(caches);
     while let Ok(msg) = rx.recv() {
-        let (mut job, mut cancel) = match msg {
-            Msg::Job(job, cancel) => (*job, cancel),
+        match msg {
+            Msg::Job(job, cancel) => {
+                let (job, cancel) = newest(*job, cancel, rx.try_iter());
+                if let Some(preview) = maker.preview(job, &cancel, &on_progress) {
+                    on_result(preview);
+                }
+            }
             Msg::Trace { generation, path } => {
-                if let Some(l) = last_eval.as_ref().filter(|l| l.generation == generation) {
-                    let trace = trace_item(&l.items, &l.eval, &l.recipe, &l.batch, &path);
-                    on_trace(TraceResult { generation, trace });
+                if let Some(trace) = maker.trace(generation, &path) {
+                    on_trace(trace);
                 }
-                continue;
-            }
-        };
-        let started = std::time::Instant::now();
-        while let Ok(newer) = rx.try_recv() {
-            match newer {
-                Msg::Job(newer, flag) => (job, cancel) = (*newer, flag),
-                Msg::Trace { path, .. } => job.focus = Some(path),
             }
         }
-        if let Some(k) = job.stop_after {
-            let mut r = (*job.recipe).clone();
-            for i in (k + 1)..r.steps.len() {
-                crate::recipe_edit::set_enabled(&mut r, i, false);
-            }
-            job.recipe = Arc::new(r);
-        }
-
-        let opts = scan_options(&job.inputs, &job.recipe);
-        let key = (job.scan_epoch, job.inputs.clone(), format!("{opts:?}"));
-        caches.advance(job.scan_epoch);
-        if cache.key.as_ref() != Some(&key) {
-            let Some(scanned) = scan_cancellable(&job.inputs.paths, &opts, &cancel) else { continue };
-            cache = ScanCache {
-                key: Some(key),
-                generation: cache.generation + 1,
-                items: Arc::new(scanned.items),
-                hidden_skipped: scanned.hidden_skipped,
-                errors: scanned.errors.len(),
-            };
-        }
-
-        let params = param_values(&job.recipe, &job.params);
-        let (output, mut error) = match job.recipe.output_target(&params, None) {
-            Ok(o) => (o, None),
-            Err(e) => (Default::default(), Some(e)),
-        };
-        let batch = Batch {
-            params,
-            rules: job.rules,
-            fs: fs.clone() as Arc<dyn Fs>,
-            meta: Some(meta.clone() as Arc<dyn MetaSource>),
-            output,
-            ..Default::default()
-        };
-        let generation = job.generation;
-        let last = Mutex::new(std::time::Instant::now());
-        let progress = |done: usize, total: usize| {
-            // At most ten updates a second reach the UI.
-            let mut l = last.lock().unwrap_or_else(PoisonError::into_inner);
-            if done == total || l.elapsed() >= std::time::Duration::from_millis(100) {
-                *l = std::time::Instant::now();
-                on_progress(Progress { generation, done, total });
-            }
-        };
-        let prep_key = PrepKey {
-            scan: cache.generation,
-            recipe: format!(
-                "{}\n{}",
-                toml::to_string(&job.recipe.filter).unwrap_or_default(),
-                toml::to_string(&job.recipe.companions).unwrap_or_default()
-            ),
-            when: job.recipe.filter.when.is_some().then(|| (batch.params.clone(), job.recipe.lookups.clone())),
-            removed: job.removed.clone(),
-        };
-        let hit = prep.key.as_ref() == Some(&prep_key);
-        if hit {
-            let fams = job.recipe.families(Phase::Evaluate);
-            let readers = edict_engine::pipeline::needs_metadata(&prep.items);
-            if !fams.is_empty() && !meta.prefetch(&readers, &fams, &cancel, &progress) {
-                continue;
-            }
-        } else {
-            let prepared = edict_engine::pipeline::prepare(
-                (*cache.items).clone(),
-                &job.recipe,
-                &batch,
-                &job.removed,
-                &cancel,
-                &progress,
-            );
-            let (key, p) = match prepared {
-                Ok(Some(p)) => (Some(prep_key), p),
-                Ok(None) => continue,
-                // Which files the recipe is for is not known.
-                Err(e) => {
-                    error = Some(e);
-                    (None, Prepared::default())
-                }
-            };
-            prep = PrepCache {
-                key,
-                items: Arc::new(p.items),
-                not_matching: p.not_matching,
-                when_dropped: p.when.not_matching + p.when.missing,
-                discovered: p.discovered,
-            };
-        }
-        let items = prep.items.clone();
-        let Some(mut eval) = edict_engine::pipeline::evaluate_cancellable(&items, &job.recipe, &batch, &cancel) else {
-            continue;
-        };
-        let used = edict_engine::pipeline::used_meta_tokens(&job.recipe);
-        let coverage: Vec<(String, usize, usize)> = edict_engine::pipeline::coverage(&items, &batch, &used)
-            .into_iter()
-            .zip(&used)
-            .filter(|(have, _)| *have < items.len())
-            .map(|(have, name)| ((*name).to_owned(), have, items.len()))
-            .collect();
-        let skipped = eval.skipped.clone();
-        let evaluated = items.iter().filter(|i| !i.group.as_ref().is_some_and(|g| g.is_companion())).count();
-        let focus = job.focus.clone().or_else(|| eval.order.first().map(|&i| items[i].path.clone()));
-        let trace = focus.and_then(|f| trace_item(&items, &eval, &job.recipe, &batch, &f));
-        let mut cands = std::mem::take(&mut eval.candidates);
-        // An excluded primary takes its companions along.
-        let mut excluded: Vec<bool> = eval.order.iter().map(|&i| job.excluded.contains(&items[i].path)).collect();
-        for i in 0..cands.len() {
-            if let Some(g) = cands[i].group
-                && excluded.get(g.id as usize).copied().unwrap_or(false)
-            {
-                excluded[i] = true;
-            }
-        }
-        let roles: Vec<u8> = cands
-            .iter()
-            .map(|c| match c.group {
-                None => 0,
-                Some(g) if g.role == Role::Primary => 1,
-                Some(_) => 2,
-            })
-            .collect();
-        for (c, &x) in cands.iter_mut().zip(&excluded) {
-            if x {
-                c.target = Ok(c.source.clone());
-                // Excluded rows stay where they are, whatever the mode.
-                c.action = Action::Rename;
-            }
-        }
-        // Names typed by hand: in the folder the recipe chose (the file's own
-        // when the recipe failed for it), checked like any other name.
-        let mut manual = vec![false; cands.len()];
-        for (i, c) in cands.iter_mut().enumerate() {
-            let Some(name) = job.manual.get(&c.source).filter(|_| !excluded[i]) else { continue };
-            manual[i] = true;
-            let dir =
-                c.target.as_ref().ok().and_then(|t| t.parent()).or(c.source.parent()).map(std::path::Path::to_path_buf);
-            let problems = edict_engine::names::check_name(name, job.rules);
-            c.target = if problems.is_empty() { Ok(dir.unwrap_or_default().join(name)) } else { Err(problems) };
-        }
-        let Some((plan, adjusted)) = build_with_policy_cancellable(&**fs, &cands, job.policy, &cancel) else {
-            continue;
-        };
-        if timing {
-            eprintln!(
-                "preview #{}: {} items, {:.1} ms",
-                job.generation,
-                items.len(),
-                started.elapsed().as_secs_f64() * 1e3
-            );
-        }
-        let action = batch.output.action;
-        let dest = batch.output.dest.clone();
-        last_eval =
-            Some(Last { generation: job.generation, items: items.clone(), recipe: job.recipe.clone(), batch, eval });
-        on_result(Preview {
-            trace,
-            stop_after: job.stop_after,
-            generation: job.generation,
-            recipe: job.recipe,
-            plan,
-            excluded,
-            manual,
-            coverage,
-            skipped,
-            evaluated,
-            adjusted,
-            not_matching: prep.not_matching,
-            hidden_skipped: cache.hidden_skipped,
-            scan_errors: cache.errors,
-            when_dropped: prep.when_dropped,
-            discovered: prep.discovered,
-            roles,
-            action,
-            dest,
-            error,
-        });
     }
+}
+
+/// The job to do when `waiting` came after `job`: the newest one, for the file
+/// selected last.
+fn newest(mut job: Job, mut cancel: Arc<AtomicBool>, waiting: impl Iterator<Item = Msg>) -> (Job, Arc<AtomicBool>) {
+    for msg in waiting {
+        match msg {
+            Msg::Job(newer, flag) => (job, cancel) = (*newer, flag),
+            Msg::Trace { path, .. } => job.focus = Some(path),
+        }
+    }
+    (job, cancel)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::ffi::OsString;
+    use std::io;
+    use std::path::Path;
+    use std::sync::atomic::AtomicUsize;
+    use std::time::Instant;
 
+    use edict_engine::fault::Fault;
+    use edict_engine::fs::{FileTimes, Identity};
     use edict_engine::plan::RowStatus;
     use edict_engine::recipe;
 
     use super::*;
 
-    fn job(dir: &std::path::Path, recipe: &str, generation: u64) -> Job {
+    fn job(dir: &Path, recipe: &str, generation: u64) -> Job {
         Job {
             generation,
             scan_epoch: 0,
@@ -509,7 +293,7 @@ mod tests {
         let recipe = j.recipe.clone();
         w.submit(j);
         let p = rx.recv_timeout(Duration::from_secs(10)).unwrap();
-        assert_eq!(p.stop_after, Some(0));
+        assert!(p.runnable.is_none(), "a partial recipe is never carried out");
         let target = p.plan.rows[0].target.as_ref().unwrap();
         assert_eq!(target.file_name().unwrap(), "A.txt", "the number step is not applied");
         assert!(recipe.steps[1].enabled(), "the recipe itself is unchanged");
@@ -638,7 +422,7 @@ mod tests {
             );
             w.submit(job(dir.path(), &recipe, generation));
             let p = result(&rx, generation);
-            assert!(p.error.unwrap().contains("unreadable date \"2024-7-1\""), "{when}");
+            assert_eq!(p.error.unwrap().message.fault, Fault::UnreadableDate("2024-7-1".into()), "{when}");
             assert!(p.plan.rows.is_empty());
         }
     }
@@ -722,29 +506,134 @@ mod tests {
         assert!(p.plan.is_clean(), "{:?}", p.plan.rows);
     }
 
-    /// Run with: cargo test --release -p edict-app -- --ignored warm_preview
-    #[test]
-    #[ignore = "performance check, needs a release build"]
-    fn warm_preview_100k() {
-        let dir = tempfile::tempdir().unwrap();
-        for i in 0..100_000 {
-            std::fs::write(dir.path().join(format!("{i:06}_track_name.flac")), "").unwrap();
+    /// The real file system, counting what is asked of it.
+    #[derive(Default)]
+    struct Counted(AtomicUsize);
+
+    impl Counted {
+        fn ask(&self) -> RealFs {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            RealFs
         }
+    }
+
+    impl Fs for Counted {
+        fn stat(&self, path: &Path) -> io::Result<Identity> {
+            self.ask().stat(path)
+        }
+        fn read_dir(&self, path: &Path) -> io::Result<Vec<OsString>> {
+            self.ask().read_dir(path)
+        }
+        fn times(&self, path: &Path) -> io::Result<FileTimes> {
+            self.ask().times(path)
+        }
+        fn rename_noreplace(&self, _: &Path, _: &Path) -> io::Result<()> {
+            unreachable!("a preview changes nothing")
+        }
+        fn create_dir(&self, _: &Path) -> io::Result<()> {
+            unreachable!("a preview changes nothing")
+        }
+        fn remove_dir(&self, _: &Path) -> io::Result<()> {
+            unreachable!("a preview changes nothing")
+        }
+        fn copy_file(&self, _: &Path, _: &Path, _: &AtomicBool) -> io::Result<()> {
+            unreachable!("a preview changes nothing")
+        }
+        fn remove_file(&self, _: &Path) -> io::Result<()> {
+            unreachable!("a preview changes nothing")
+        }
+    }
+
+    #[test]
+    fn typing_new_names_asks_nothing_of_the_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..50 {
+            std::fs::write(dir.path().join(format!("{i}.txt")), "").unwrap();
+        }
+        let disk = Arc::new(Counted::default());
+        let (tx, rx) = channel();
+        let w = Worker::spawn(Caches::over(disk.clone()), move |p| {
+            let _ = tx.send(p);
+        });
+        let preview = |generation: u64, typed: &str| {
+            let recipe = format!(
+                "schema = 1\nname = \"x\"\n[[step]]\ntype = \"template\"\nscope = \"path\"\npattern = \"{typed}/{{stem}} {typed} {{modified:%Y}}\"\n"
+            );
+            w.submit(job(dir.path(), &recipe, generation));
+            assert_eq!(result(&rx, generation).plan.change_count(), 50);
+            disk.0.load(Ordering::Relaxed)
+        };
+        let first = preview(1, "t");
+        assert!(first > 50);
+        for (generation, typed) in [(2, "tr"), (3, "tri"), (4, "trip")] {
+            assert_eq!(preview(generation, typed), first, "{typed}");
+        }
+    }
+
+    #[test]
+    fn a_copy_without_its_folder_does_not_run() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "").unwrap();
         let (tx, rx) = channel();
         let w = Worker::spawn(Caches::new(), move |p| {
-            let _ = tx.send((p.generation, std::time::Instant::now()));
+            let _ = tx.send(p);
         });
-        let r = "schema = 1\nname = \"x\"\n[[step]]\ntype = \"template\"\npattern = \"{n:auto} - {stem|replace('_', ' ')|title} ({modified:%Y})\"\n";
-        let mut times = Vec::new();
-        for g in 1..=4 {
-            let t = std::time::Instant::now();
-            w.submit(job(dir.path(), r, g));
-            let (got, at) = rx.recv_timeout(Duration::from_secs(60)).unwrap();
-            assert_eq!(got, g);
-            times.push(at.duration_since(t));
+        w.submit(job(dir.path(), PLAIN, 1));
+        assert_eq!(result(&rx, 1).run_counts(), (1, 0));
+        // Without its folder the copy would become a rename in place.
+        let copy = "schema = 1\nname = \"x\"\n[[param]]\nid = \"to\"\n[output]\nmode = \"copy\"\nto = \"{$to}\"\n[[step]]\ntype = \"number\"\n";
+        w.submit(job(dir.path(), copy, 2));
+        let p = result(&rx, 2);
+        assert!(p.error.is_some());
+        assert!(p.runnable.is_none());
+    }
+
+    /// Resident memory in MB (0 where the system does not say).
+    fn memory() -> u64 {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"));
+        line.and_then(|l| l.split_whitespace().next()?.parse::<u64>().ok()).map_or(0, |kb| kb / 1024)
+    }
+
+    /// Previews while someone types in a step that changes every name. Judged
+    /// by the fastest round, which a busy machine hardly slows down. Run with:
+    /// cargo test --release -p edict-app -- --ignored --nocapture preview_speed
+    #[test]
+    #[ignore = "performance check, needs a release build"]
+    fn preview_speed_while_names_change() {
+        for (files, budget_ms, growth_mb) in [(500, 10, 20), (5_000, 40, 50), (100_000, 500, 250)] {
+            let dir = tempfile::tempdir().unwrap();
+            for i in 0..files {
+                std::fs::write(dir.path().join(format!("{i:06}_track_name.flac")), "").unwrap();
+            }
+            let (tx, rx) = channel();
+            let w = Worker::spawn(Caches::new(), move |p| {
+                let _ = tx.send((p.generation, Instant::now()));
+            });
+            let round = |g: u64, typed: &str| {
+                let r = format!(
+                    "schema = 1\nname = \"x\"\n[[step]]\ntype = \"template\"\npattern = \"{{n:auto}} - {{stem|replace('_', ' ')|title}} {typed} ({{modified:%Y}})\"\n"
+                );
+                let started = Instant::now();
+                w.submit(job(dir.path(), &r, g));
+                let (got, at) = rx.recv_timeout(Duration::from_secs(60)).unwrap();
+                assert_eq!(got, g);
+                at.duration_since(started)
+            };
+            let cold = round(1, "a");
+            round(2, "a");
+            let before = memory();
+            let mut times: Vec<Duration> = (3..23).map(|g| round(g, &format!("a{g}"))).collect();
+            times.sort();
+            let growth = memory().saturating_sub(before);
+            eprintln!(
+                "{files} files: cold {cold:.0?}, new names {:.1?} (fastest {:.1?}), {before} MB, +{growth} MB",
+                times[times.len() / 2],
+                times[0]
+            );
+            assert!(times[0] < Duration::from_millis(budget_ms), "{files} files: {times:?}");
+            assert!(growth < growth_mb, "{files} files: {growth} MB more after {} changes", times.len());
         }
-        eprintln!("cold {:?}, warm {:?}", times[0], &times[1..]);
-        assert!(times[1..].iter().all(|d| d.as_millis() < 400), "{times:?}");
     }
 
     #[test]
@@ -788,12 +677,19 @@ mod tests {
     }
 
     #[test]
-    fn params_fall_back_to_defaults() {
-        let r = recipe::parse("schema = 1\nname = \"x\"\n[[param]]\nid = \"a\"\ndefault = \"d\"\n[[param]]\nid = \"n\"\ntype = \"number\"\n").unwrap().recipe;
-        let mut given = HashMap::new();
-        given.insert("n".to_owned(), "x".to_owned());
-        let v = param_values(&r, &given);
-        assert_eq!(v.get("a"), Some(&Value::Str("d".into())));
-        assert!(!v.contains_key("n"));
+    fn the_newest_job_is_done_for_the_file_selected_last() {
+        let job = |generation| job(Path::new("/in"), PLAIN, generation);
+        let flag = |on| Arc::new(AtomicBool::new(on));
+        let trace = |name: &str| Msg::Trace { generation: 1, path: name.into() };
+        let waiting = vec![
+            Msg::Job(Box::new(job(2)), flag(true)),
+            trace("/in/a"),
+            Msg::Job(Box::new(job(3)), flag(false)),
+            trace("/in/b"),
+        ];
+        let (newest_job, cancel) = newest(job(1), flag(true), waiting.into_iter());
+        assert_eq!((newest_job.generation, newest_job.focus), (3, Some("/in/b".into())));
+        assert!(!cancel.load(Ordering::Relaxed));
+        assert_eq!(newest(job(1), flag(false), std::iter::empty()).0.generation, 1);
     }
 }

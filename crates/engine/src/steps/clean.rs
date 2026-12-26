@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::fields::{Field, FieldKind, unset};
-use super::{EvalCtx, Label, NameParts, Scope, Step, StepError, edit_scope, yes};
+use super::found_date;
+use super::{EvalCtx, Fault, Label, NameParts, Scope, Step, edit_scope, yes};
 use crate::text;
 
 fn underscore() -> String {
@@ -22,7 +23,8 @@ pub struct Clean {
     /// Remove `{ ... }` segments.
     #[serde(default = "yes")]
     pub curly: bool,
-    /// Characters that become spaces, e.g. `"_."`.
+    /// Characters that become spaces, e.g. `"_."`. A dot between short
+    /// numbers (`v1.2.3`, `5.1`) or inside a date stays.
     #[serde(default = "underscore")]
     pub separators: String,
     #[serde(default)]
@@ -53,9 +55,11 @@ impl Clean {
     ];
 
     pub fn clean(&self, s: &str) -> String {
+        let kept = self.kept_dots(s);
+        let spaced = |at: usize, c: char| if self.separators.contains(c) && !kept.contains(&at) { ' ' } else { c };
         let mut out = String::with_capacity(s.len());
         let mut stack: Vec<char> = Vec::new();
-        for c in s.chars() {
+        for (at, c) in s.char_indices() {
             let open = match c {
                 '(' if self.round => Some(')'),
                 '[' if self.square => Some(']'),
@@ -75,18 +79,32 @@ impl Clean {
             if !stack.is_empty() {
                 continue;
             }
-            out.push(if self.separators.contains(c) { ' ' } else { c });
+            out.push(spaced(at, c));
         }
         if !stack.is_empty() {
             // Unclosed bracket: nothing is removed rather than half a name.
-            return self.clean_unbracketed(s);
+            out = s.char_indices().map(|(at, c)| spaced(at, c)).collect();
         }
         self.finish(&out)
     }
 
-    fn clean_unbracketed(&self, s: &str) -> String {
-        let out: String = s.chars().map(|c| if self.separators.contains(c) { ' ' } else { c }).collect();
-        self.finish(&out)
+    /// Where dots belong to a number, not between words.
+    fn kept_dots(&self, s: &str) -> Vec<usize> {
+        if !self.separators.contains('.') {
+            return Vec::new();
+        }
+        let date = found_date::find(s).map_or(0..0, |(_, range)| range);
+        let digits_before = |at: usize| s[..at].bytes().rev().take_while(u8::is_ascii_digit).count();
+        s.match_indices('.')
+            .map(|(at, _)| at)
+            .filter(|&at| {
+                let after = &s[at + 1..];
+                let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+                // "E01.720p" has a word break, "3.5mm" has none.
+                let resolution = digits == 3 && after[3..].starts_with(['p', 'i']);
+                date.contains(&at) || ((1..=3).contains(&digits_before(at)) && (1..=3).contains(&digits) && !resolution)
+            })
+            .collect()
     }
 
     fn finish(&self, s: &str) -> String {
@@ -96,7 +114,7 @@ impl Clean {
 }
 
 impl Step for Clean {
-    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
         edit_scope(parts, ctx.item(), self.scope, |t| {
             if self.scope == Scope::Path {
                 Ok(t.split('/').map(|c| self.clean(c)).collect::<Vec<_>>().join("/"))
@@ -130,6 +148,17 @@ mod tests {
         assert_eq!(c.clean("broken [tag"), "broken [tag");
         assert_eq!(Clean { separators: "._".into(), ..Clean::default() }.clean("The.Movie_2020."), "The Movie 2020");
         assert_eq!(c.clean("-- __x__ --"), "x");
+        let dots = Clean { separators: "._".into(), ..Clean::default() };
+        for (name, cleaned) in [
+            ("Report_v1.2.3", "Report v1.2.3"),
+            ("cable.3.5mm.black", "cable 3.5mm black"),
+            ("Show.S01E01.720p.DD5.1", "Show S01E01 720p DD5.1"),
+            ("The.Movie.2020.1080p", "The Movie 2020 1080p"),
+            ("scan.2024.07.15.final", "scan 2024.07.15 final"),
+            ("[x_1.2", "[x 1.2"),
+        ] {
+            assert_eq!(dots.clean(name), cleaned);
+        }
         assert_eq!(run(&c, "/r/__a__b [x].mp3").unwrap(), "a b.mp3");
     }
 }

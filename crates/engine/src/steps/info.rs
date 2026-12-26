@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::fields::{Field, FieldKind, unset};
 use super::guided::{Place, SEPARATORS, compiled, dash};
-use super::{CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Step, StepError, check_template, yes};
+use super::{CheckCtx, EvalCtx, Fault, FieldIssue, Label, NameParts, Step, check_template, yes};
 use crate::template::Template;
 
 /// The values the info step offers, with the template each one reads.
@@ -76,7 +76,7 @@ pub struct Info {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     #[serde(skip)]
-    compiled: OnceLock<Result<Template, String>>,
+    compiled: OnceLock<Result<Template, Fault>>,
 }
 
 impl Default for Info {
@@ -100,13 +100,13 @@ impl Info {
 }
 
 impl Step for Info {
-    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
-        let src = self.source().ok_or_else(|| StepError::Other(format!("unknown field \"{}\"", self.field)))?;
+    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
+        let src = self.source().ok_or_else(|| Fault::UnknownField(self.field.clone()))?;
         let t = compiled(&self.compiled, || src.to_owned())?;
         let value = match ctx.render(t, parts) {
             Ok(v) if !v.trim().is_empty() => v,
-            Ok(_) | Err(StepError::Missing(_)) => match self.if_missing {
-                IfMissing::Problem => return Err(StepError::Missing(self.field.clone())),
+            Ok(_) | Err(Fault::Missing(_)) => match self.if_missing {
+                IfMissing::Problem => return Err(Fault::Missing(self.field.clone())),
                 IfMissing::Skip => return Ok(()),
                 IfMissing::Text => self.missing_text.clone(),
             },
@@ -118,7 +118,7 @@ impl Step for Info {
 
     fn check(&self, ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
         match self.source() {
-            None => vec![FieldIssue { field: "field".into(), message: format!("unknown field \"{}\"", self.field) }],
+            None => vec![FieldIssue::new("field", Fault::UnknownField(self.field.clone()))],
             Some(src) => check_template("field", src, ctx),
         }
     }

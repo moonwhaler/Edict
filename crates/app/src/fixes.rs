@@ -203,6 +203,7 @@ pub fn apply_to_recipe(fix: &Fix, recipe: &mut Recipe) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use edict_engine::fault::Fault;
     use edict_engine::recipe::parse;
 
     use super::*;
@@ -229,8 +230,8 @@ mod tests {
             Cause::Folder,
             Cause::NotEnoughSpace,
             Cause::Gone,
-            Cause::Step { message: "m".into(), step: Some(0) },
-            Cause::Step { message: "m".into(), step: Some(9) },
+            Cause::Step { message: Fault::NoNumber, step: Some(0) },
+            Cause::Step { message: Fault::NoNumber, step: Some(9) },
             Cause::Other,
         ];
         for c in causes {

@@ -5,8 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::fields::{Field, FieldKind};
 use super::guided::compiled;
 use super::{
-    CheckCtx, EvalCtx, FieldIssue, Label, NameParts, Scope, Step, StepError, check_template, choice_value, edit_scope,
-    yes,
+    CheckCtx, EvalCtx, Fault, FieldIssue, Label, NameParts, Scope, Step, check_template, choice_value, edit_scope, yes,
 };
 use crate::template::Template;
 use crate::text;
@@ -39,7 +38,7 @@ pub struct Insert {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     #[serde(skip)]
-    compiled: OnceLock<Result<Template, String>>,
+    compiled: OnceLock<Result<Template, Fault>>,
 }
 
 impl Insert {
@@ -52,7 +51,7 @@ impl Insert {
 }
 
 impl Step for Insert {
-    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError> {
+    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault> {
         let ins = ctx.render(compiled(&self.compiled, || self.text.clone())?, parts)?;
         edit_scope(parts, ctx.item(), self.scope, |t| {
             let at = match (self.index, self.position) {

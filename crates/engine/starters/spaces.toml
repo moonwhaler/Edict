@@ -1,15 +1,10 @@
 schema = 1
 name = "Spaces instead of underscores"
-description = "Underscores and dots between words become spaces."
+description = "Underscores and dots between words become spaces. Dots in numbers such as 1.2.3 stay."
 tags = ["clean-up"]
 
 [[step]]
-type = "replace"
-find = "[_.]+"
-replace = " "
-regex = true
-
-[[step]]
-type = "remove"
-trim = true
-collapse_spaces = true
+type = "clean"
+square = false
+curly = false
+separators = "_."

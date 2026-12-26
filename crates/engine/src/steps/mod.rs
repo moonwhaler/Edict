@@ -4,10 +4,12 @@ mod case;
 mod clean;
 mod clear;
 mod date;
+pub mod episode;
 mod extension;
 mod extract;
 mod fields;
 mod folders;
+mod found_date;
 mod guided;
 mod info;
 mod insert;
@@ -49,12 +51,13 @@ pub use shorten::Shorten;
 pub use swap::{At, Swap};
 pub use template::TemplateStep;
 
+use crate::fault::{Fault, Message};
 use crate::fs::{Fs, RealFs};
 use crate::lookup::{LookupTable, Tables};
 use crate::metadata::MetaSource;
 use crate::model::{Item, NameParts, split_name};
 use crate::names::NameRules;
-use crate::template::{Condition, CounterValue, EvalError, Lookup, Primary, Reference, Template};
+use crate::template::{Condition, CounterValue, FilterCall, Lookup, Primary, Reference, Template};
 use crate::tokens::{self, ItemTokens};
 use crate::value::Value;
 
@@ -103,7 +106,7 @@ pub struct CounterTable {
 pub(crate) struct StepNumbers {
     pub column: CounterColumn,
     /// The outcome of the step's condition for every item.
-    pub verdicts: Vec<Result<bool, StepError>>,
+    pub verdicts: Vec<Result<bool, Fault>>,
 }
 
 #[derive(Debug)]
@@ -131,7 +134,7 @@ impl CounterTable {
     }
 
     /// Whether a number step numbers the item at `index`.
-    pub(crate) fn numbers(&self, step: usize, index: usize) -> Result<bool, StepError> {
+    pub(crate) fn numbers(&self, step: usize, index: usize) -> Result<bool, Fault> {
         self.step_counters.get(&step).and_then(|n| n.verdicts.get(index).cloned()).unwrap_or(Ok(false))
     }
 }
@@ -155,13 +158,13 @@ impl EvalCtx<'_> {
     }
 
     /// Renders a template against the current name.
-    pub fn render(&self, t: &Template, parts: &NameParts) -> Result<String, StepError> {
-        t.render(&StepLookup { ctx: self, parts }).map_err(StepError::from)
+    pub fn render(&self, t: &Template, parts: &NameParts) -> Result<String, Fault> {
+        t.render(&StepLookup { ctx: self, parts })
     }
 
     /// Evaluates a condition against the current name.
-    pub fn test(&self, c: &Condition, parts: &NameParts) -> Result<bool, StepError> {
-        c.eval(&StepLookup { ctx: self, parts }).map_err(StepError::from)
+    pub fn test(&self, c: &Condition, parts: &NameParts) -> Result<bool, Fault> {
+        c.eval(&StepLookup { ctx: self, parts })
     }
 }
 
@@ -192,28 +195,17 @@ impl Lookup for StepLookup<'_> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum StepError {
-    #[error("missing value: {0}")]
-    Missing(String),
-    #[error("{0}")]
-    Other(String),
-}
-
-impl From<EvalError> for StepError {
-    fn from(e: EvalError) -> Self {
-        match e {
-            EvalError::Missing { name } => StepError::Missing(name),
-            other => StepError::Other(other.to_string()),
-        }
-    }
-}
-
 /// A problem with one setting of a step, found when the recipe loads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldIssue {
     pub field: String,
-    pub message: String,
+    pub message: Message,
+}
+
+impl FieldIssue {
+    pub(crate) fn new(field: &str, message: impl Into<Message>) -> Self {
+        Self { field: field.to_owned(), message: message.into() }
+    }
 }
 
 /// What a recipe declares, for checking references in templates.
@@ -222,6 +214,8 @@ pub struct CheckCtx<'a> {
     pub counters: &'a [Option<String>],
     /// Names of the recipe's lookup tables.
     pub tables: &'a [String],
+    /// Names the "extract" steps before this one produce, for `{part.NAME}`.
+    pub parts: &'a [String],
 }
 
 /// Names a setting's value for people: `label(key, value)`. With an empty key
@@ -234,7 +228,7 @@ fn choice_value<T: Serialize>(value: &T) -> String {
 }
 
 pub trait Step {
-    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), StepError>;
+    fn apply(&self, ctx: &EvalCtx<'_>, parts: &mut NameParts) -> Result<(), Fault>;
 
     /// Problems detectable before running (invalid regex, unknown token, ...).
     fn check(&self, _ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
@@ -260,21 +254,25 @@ pub fn check_template(field: &str, source: &str, ctx: &CheckCtx<'_>) -> Vec<Fiel
 pub(crate) fn check_reset(field: &str, reset: &str, ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
     match reset {
         "batch" | "folder" | "" => Vec::new(),
-        template => check_template_at(field, template, ctx, CondPlace::Numbering),
+        template => {
+            let mut out = check_template_at(field, template, ctx, CondPlace::Numbering);
+            let varies = |r: &Reference| matches!(r.primary, Primary::Token(_));
+            if out.is_empty() && !Template::parse(template).is_ok_and(|t| t.references().iter().any(varies)) {
+                out.push(FieldIssue::new(field, Fault::ConstantReset(template.to_owned())));
+            }
+            out
+        }
     }
 }
 
 fn check_template_at(field: &str, source: &str, ctx: &CheckCtx<'_>, place: CondPlace) -> Vec<FieldIssue> {
-    let issue = |message: String| FieldIssue { field: field.to_owned(), message };
     let t = match Template::parse(source) {
         Ok(t) => t,
-        Err(e) => return vec![issue(format!("{} (at position {})", e.message, e.span.start + 1))],
+        Err(e) => return vec![FieldIssue::new(field, e)],
     };
     let mut out = check_refs(field, &t.references(), ctx, place);
-    for e in t.check_filters() {
-        out.push(issue(format!("{} (at position {})", e.message, e.span.start + 1)));
-    }
-    let calls: Vec<&crate::template::FilterCall> = t.filter_calls().collect();
+    out.extend(t.check_filters().into_iter().map(|e| FieldIssue::new(field, e)));
+    let calls: Vec<&FilterCall> = t.filter_calls().collect();
     out.extend(check_tables(field, &calls, ctx));
     out
 }
@@ -292,70 +290,70 @@ pub enum CondPlace {
 
 /// Checks a condition setting (`when`).
 pub fn check_condition(field: &str, source: &str, ctx: &CheckCtx<'_>, place: CondPlace) -> Vec<FieldIssue> {
-    let issue = |message: String| FieldIssue { field: field.to_owned(), message };
     let c = match Condition::parse(source) {
         Ok(c) => c,
-        Err(e) => return vec![issue(format!("{} (at position {})", e.message, e.span.start + 1))],
+        Err(e) => return vec![FieldIssue::new(field, e)],
     };
     let mut out = check_refs(field, &c.references(), ctx, place);
-    for e in c.check_filters().into_iter().chain(c.unreadable_dates(&HashMap::new())) {
-        out.push(issue(format!("{} (at position {})", e.message, e.span.start + 1)));
-    }
+    let found = c.check_filters().into_iter().chain(c.unreadable_dates(&HashMap::new()));
+    out.extend(found.map(|e| FieldIssue::new(field, e)));
     out.extend(check_tables(field, &c.filter_calls(), ctx));
     out
 }
 
-fn check_tables(field: &str, calls: &[&crate::template::FilterCall], ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
+fn check_tables(field: &str, calls: &[&FilterCall], ctx: &CheckCtx<'_>) -> Vec<FieldIssue> {
     let mut out = Vec::new();
     for f in calls.iter().filter(|f| f.name == "lookup") {
         if let Some(crate::template::Arg::Str(name)) = f.args.first()
             && !ctx.tables.iter().any(|t| t == name)
         {
-            out.push(FieldIssue {
-                field: field.to_owned(),
-                message: format!("unknown lookup table \"{name}\" (at position {})", f.span.start + 1),
-            });
+            let message = Message { fault: Fault::UnknownTable(name.clone()), at: Some(f.span.start + 1) };
+            out.push(FieldIssue::new(field, message));
         }
     }
     out
 }
 
 fn check_refs(field: &str, refs: &[Reference], ctx: &CheckCtx<'_>, place: CondPlace) -> Vec<FieldIssue> {
-    let issue = |message: String| FieldIssue { field: field.to_owned(), message };
     let mut out = Vec::new();
     for r in refs {
-        let at = r.span.start + 1;
-        match &r.primary {
-            Primary::Counter(_) if place != CondPlace::Step => {
-                let why = match place {
-                    CondPlace::Numbering => "this decides which number a file gets",
-                    _ => "numbers are given after filtering",
-                };
-                out.push(issue(format!("counters can't be used here: {why} (at position {at})")));
+        let fault = match &r.primary {
+            Primary::Counter(_) if place == CondPlace::Numbering => Fault::CounterInNumbering,
+            Primary::Counter(_) if place == CondPlace::Filter => Fault::CounterInFilter,
+            Primary::Token(name) if name.starts_with("part.") && place != CondPlace::Step => Fault::PartBeforeSteps,
+            Primary::Token(name)
+                if name.strip_prefix("part.").is_some_and(|part| ctx.parts.iter().any(|p| p == part)) =>
+            {
+                continue;
             }
-            Primary::Token(name) if name.starts_with("part.") && place != CondPlace::Step => {
-                out.push(issue(format!(
-                    "extracted parts can't be used here: this is checked before the steps run (at position {at})"
-                )));
-            }
-            // {part.NAME} comes from an "extract" step; its names are free.
-            Primary::Token(name) if name.starts_with("part.") && name.len() > 5 => {}
             Primary::Token(name) if tokens::find(name).is_none() => {
-                let hint = suggest(name, tokens::TOKENS.iter().map(|t| t.name))
-                    .map(|s| format!("; did you mean \"{s}\"?"))
-                    .unwrap_or_default();
-                out.push(issue(format!("unknown token \"{name}\" (at position {at}){hint}")));
+                Fault::UnknownToken { name: name.clone(), meant: suggest_token(name, ctx.parts) }
             }
-            Primary::Param(name) if !ctx.params.iter().any(|p| p == name) => {
-                out.push(issue(format!("unknown parameter \"${name}\" (at position {at})")));
+            Primary::Param(name) if !ctx.params.contains(name) => Fault::UnknownParam(name.clone()),
+            Primary::Counter(Some(name)) if !ctx.counters.iter().any(|c| c.as_ref() == Some(name)) => {
+                Fault::UnknownCounter(name.clone())
             }
-            Primary::Counter(Some(name)) if !ctx.counters.iter().any(|c| c.as_deref() == Some(name.as_str())) => {
-                out.push(issue(format!("unknown counter \"n.{name}\" (at position {at})")));
-            }
-            _ => {}
-        }
+            _ => continue,
+        };
+        out.push(FieldIssue::new(field, Message { fault, at: Some(r.span.start + 1) }));
     }
     out
+}
+
+/// The token meant by `name`: `title` is `audio.title`, `stme` is `stem`.
+fn suggest_token(name: &str, parts: &[String]) -> Option<String> {
+    if name.starts_with("part.") {
+        let parts: Vec<String> = parts.iter().map(|p| format!("part.{p}")).collect();
+        return suggest(name, parts.iter().map(String::as_str)).map(str::to_owned);
+    }
+    let last = |t: &&str| t.rsplit_once('.').is_some_and(|(_, last)| last.eq_ignore_ascii_case(name));
+    let same_ending = || tokens::TOKENS.iter().map(|t| t.name).filter(last);
+    // `media.*` reads the value from any kind of file.
+    same_ending()
+        .find(|t| t.starts_with("media."))
+        .or_else(|| same_ending().next())
+        .or_else(|| suggest(name, tokens::TOKENS.iter().map(|t| t.name)))
+        .map(str::to_owned)
 }
 
 /// The closest known name within two edits, for "did you mean" hints.
@@ -480,6 +478,14 @@ macro_rules! step_types {
     };
 }
 
+impl StepConfig {
+    /// The type of a step this version doesn't know.
+    pub fn unknown_type(&self) -> Option<&str> {
+        let StepConfig::Unknown(step) = self else { return None };
+        Some(step.get("type").and_then(toml::Value::as_str).unwrap_or_default())
+    }
+}
+
 step_types! {
     Template(TemplateStep) = "template",
     Replace(Replace) = "replace",
@@ -526,8 +532,8 @@ pub(crate) fn edit_scope(
     parts: &mut NameParts,
     item: &Item,
     scope: Scope,
-    f: impl FnOnce(&str) -> Result<String, StepError>,
-) -> Result<(), StepError> {
+    f: impl FnOnce(&str) -> Result<String, Fault>,
+) -> Result<(), Fault> {
     match scope {
         Scope::Stem => parts.stem = f(&parts.stem)?,
         Scope::Ext => {
@@ -557,14 +563,14 @@ pub(crate) mod testing {
 
     /// Applies one step to a file at `path` (root `/r`) and returns the new
     /// path below the root.
-    pub fn run(step: &dyn Step, path: &str) -> Result<String, StepError> {
+    pub fn run(step: &dyn Step, path: &str) -> Result<String, Fault> {
         let item = Item::new(path.into(), "/r".into(), ItemKind::File);
         let batch = Batch { tz: TimeZone::UTC, rules: NameRules::Portable, ..Default::default() };
         let tokens = ItemTokens::new(&item, &*batch.fs);
         let counters = CounterTable::default();
         let tables = Tables::new();
         let ctx = EvalCtx { tokens: &tokens, index: 0, batch: &batch, counters: &counters, tables: &tables, step: 0 };
-        let mut parts = NameParts::from_item(&item).map_err(|p| StepError::Other(p.to_string()))?;
+        let mut parts = NameParts::from_item(&item).expect("a name");
         step.apply(&ctx, &mut parts)?;
         let mut comps = parts.dir.clone();
         comps.push(parts.file_name());
@@ -572,6 +578,6 @@ pub(crate) mod testing {
     }
 
     pub fn ctx() -> CheckCtx<'static> {
-        CheckCtx { params: &[], counters: &[], tables: &[] }
+        CheckCtx { params: &[], counters: &[], tables: &[], parts: &[] }
     }
 }

@@ -4,19 +4,23 @@
 use std::path::Path;
 
 use edict_engine::filetypes::{AUDIO, IMAGE, VIDEO, VIDEO_WITHOUT_METADATA};
+use edict_engine::steps::{StepConfig, episode};
+
+use crate::recipe_edit::kind_of;
 
 /// The starters shown in the empty window, in order: (starter name, a step
 /// type whose icon stands for the goal).
 pub const GALLERY: &[(&str, &str)] = &[
+    ("new-name", "set"),
     ("photos-by-day", "folders"),
     ("music", "info"),
     ("series", "number"),
-    ("anime", "number"),
     ("date-prefix", "date"),
     ("number", "number"),
     ("clean-up", "clean"),
-    ("spaces", "replace"),
+    ("spaces", "clean"),
     ("title-case", "case"),
+    ("anime", "number"),
     ("extensions", "extension"),
     ("checksum", "template"),
 ];
@@ -39,11 +43,54 @@ impl Mostly {
     }
 
     /// Starters worth offering for such a batch, best first.
-    pub fn starters(self) -> &'static [&'static str] {
+    pub fn starters<'a>(self, paths: impl Iterator<Item = &'a Path>) -> &'static [&'static str] {
+        const PHOTOS: &[&str] = &["new-name", "photos-by-day", "date-prefix"];
         match self {
-            Mostly::Photos => &["photos-by-day", "date-prefix", "number"],
+            Mostly::Photos => PHOTOS,
             Mostly::Music => &["music", "title-case", "clean-up"],
-            Mostly::Video => &["series", "anime", "clean-up"],
+            Mostly::Video => match Videos::of(paths) {
+                Videos::Recorded => PHOTOS,
+                Videos::Seasons => &["series", "anime", "clean-up"],
+                Videos::Absolute => &["anime", "series", "clean-up"],
+                Videos::Other => &["clean-up", "new-name", "series"],
+            },
+        }
+    }
+}
+
+/// What the names of videos say about them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Videos {
+    /// From a camera or phone.
+    Recorded,
+    /// Episodes numbered within a season.
+    Seasons,
+    /// Episodes numbered through all seasons, as fansubs do.
+    Absolute,
+    Other,
+}
+
+impl Videos {
+    /// What at least half of the first names are.
+    fn of<'a>(paths: impl Iterator<Item = &'a Path>) -> Videos {
+        let (mut recorded, mut seasons, mut absolute, mut total) = (0, 0, 0, 0);
+        for stem in paths.take(200).filter_map(|p| p.file_stem()?.to_str()) {
+            total += 1;
+            if Hint::CameraNames.fits(stem, "") {
+                recorded += 1;
+            } else if let Some(e) = episode::find(stem) {
+                let through = e.season.is_none() && (stem.starts_with('[') || e.episode.as_int() >= Some(100));
+                *(if through { &mut absolute } else { &mut seasons }) += 1;
+            }
+        }
+        if recorded * 2 >= total {
+            Videos::Recorded
+        } else if (seasons + absolute) * 2 < total {
+            Videos::Other
+        } else if absolute > seasons {
+            Videos::Absolute
+        } else {
+            Videos::Seasons
         }
     }
 }
@@ -120,13 +167,14 @@ impl Hint {
         Hint::ALL.into_iter().find(|h| h.id() == id)
     }
 
-    /// The steps that deal with it, as recipe text.
-    pub fn steps(self) -> &'static str {
-        match self {
+    /// The steps that deal with it, as recipe text. `digits` is the length of
+    /// the longest number in the names.
+    pub fn steps(self, digits: usize) -> String {
+        let steps = match self {
             Hint::CopyMarks => {
                 r#"[[step]]
 type = "replace"
-find = '(?i)^(copy of |kopie von )|( [-—] (copy|kopie|copia|cópia|copie|kopia|kopija|копия|コピー)| copy| \(\d{1,3}\))+$'
+find = '(?i)^(copy of |kopie von |copie de |copia d[ei] |cópia de )|( [-—] (copy|kopie|copia|cópia|copie|kopia|kopija|копия|コピー)| copy| \(((another |\d+(st|nd|rd|th) )?copy|\d{1,3})\))+$'
 replace = ""
 regex = true
 "#
@@ -139,14 +187,20 @@ regex = true
             Hint::CameraNames => {
                 "[[step]]\ntype = \"date\"\nsource = \"taken\"\nformat = \"%Y-%m-%d %H.%M.%S\"\nposition = \"replace\"\n"
             }
-            Hint::UnevenNumbers => "[[step]]\ntype = \"pad_numbers\"\ndigits = 2\n",
+            Hint::UnevenNumbers => return format!("[[step]]\ntype = \"pad_numbers\"\ndigits = {digits}\n"),
             Hint::Brackets => "[[step]]\ntype = \"clean\"\ncurly = false\nseparators = \"\"\n",
             Hint::Spaces => "[[step]]\ntype = \"remove\"\ntrim = true\ncollapse_spaces = true\n",
-        }
+        };
+        steps.to_owned()
     }
 
-    /// The step type its remedy adds: with one in the recipe already, the
-    /// hint is not offered again.
+    /// Whether files can end up with the same name: photos taken within a
+    /// second, or files that only the number in "(2)" tells apart.
+    pub fn may_clash(self) -> bool {
+        matches!(self, Hint::CameraNames | Hint::CopyMarks)
+    }
+
+    /// The step type its remedy adds.
     pub fn step_kind(self) -> &'static str {
         match self {
             Hint::CopyMarks => "replace",
@@ -159,6 +213,12 @@ regex = true
         }
     }
 
+    /// Whether a recipe with such a step has no use for the remedy: it has one
+    /// already, or it writes the whole name anew.
+    pub fn is_settled_by(self, kind: &str) -> bool {
+        kind == self.step_kind() || (matches!(kind, "set" | "template") && self != Hint::Extensions)
+    }
+
     fn fits(self, stem: &str, ext: &str) -> bool {
         let lower = stem.to_lowercase();
         let letters = || stem.chars().filter(|c| c.is_alphabetic());
@@ -167,16 +227,18 @@ regex = true
                 // What file managers append, in the languages of the app.
                 const COPY: &[&str] =
                     &["copy", "kopie", "copia", "cópia", "copie", "kopia", "kopija", "копия", "コピー"];
+                const COPY_OF: &[&str] =
+                    &["copy of ", "kopie von ", "copie de ", "copia de ", "copia di ", "cópia de "];
                 let appended = lower.rsplit_once(" - ").or_else(|| lower.rsplit_once(" — "));
-                lower.starts_with("copy of ")
-                    || lower.starts_with("kopie von ")
+                let in_brackets = lower.strip_suffix(')').and_then(|s| s.rsplit_once(" (")).map(|(_, text)| text);
+                COPY_OF.iter().any(|p| lower.starts_with(p))
                     || lower.ends_with(" copy")
                     || appended.is_some_and(|(_, word)| COPY.contains(&word))
-                    || (lower.ends_with(')')
-                        && lower.rsplit_once(" (").is_some_and(|(_, n)| {
-                            let n = n.trim_end_matches(')');
-                            !n.is_empty() && n.len() <= 3 && n.bytes().all(|b| b.is_ascii_digit())
-                        }))
+                    || in_brackets.is_some_and(|t| {
+                        t == "copy"
+                            || t.ends_with(" copy")
+                            || (matches!(t.len(), 1..=3) && t.bytes().all(|b| b.is_ascii_digit()))
+                    })
             }
             Hint::Underscores => {
                 !Hint::CameraNames.fits(stem, ext)
@@ -214,6 +276,13 @@ regex = true
     }
 }
 
+/// Where a remedy goes in a recipe: before the first step that writes
+/// something new, so it neither replaces nor reworks what the recipe adds.
+pub fn remedy_place(steps: &[StepConfig]) -> usize {
+    const WRITING: &[&str] = &["number", "date", "info", "insert", "template", "set", "clear"];
+    steps.iter().position(|s| WRITING.contains(&kind_of(s))).unwrap_or(steps.len())
+}
+
 /// The first run of digits in a name, when it isn't a year or a long id.
 fn small_number(stem: &str) -> Option<&str> {
     let start = stem.find(|c: char| c.is_ascii_digit())?;
@@ -222,13 +291,27 @@ fn small_number(stem: &str) -> Option<&str> {
     (run.len() <= 3).then_some(run)
 }
 
+/// How many names have a first number of each length, 1 to 3 digits.
+fn number_lengths<'a>(paths: impl Iterator<Item = &'a Path>) -> [usize; 3] {
+    let mut lengths = [0; 3];
+    for number in paths.filter_map(|p| small_number(p.file_stem()?.to_str()?)) {
+        lengths[number.len() - 1] += 1;
+    }
+    lengths
+}
+
+/// The digits of the longest number in the names, two at least.
+pub fn longest_number<'a>(paths: impl Iterator<Item = &'a Path>) -> usize {
+    number_lengths(paths).iter().rposition(|n| *n > 0).map_or(2, |i| (i + 1).max(2))
+}
+
 /// The patterns found in the names, with how many show each, most first.
 /// A pattern counts when at least three names and a tenth of the batch
 /// show it.
-pub fn hints<'a>(paths: impl Iterator<Item = &'a Path>) -> Vec<(Hint, usize)> {
+pub fn hints<'a>(paths: impl Iterator<Item = &'a Path> + Clone) -> Vec<(Hint, usize)> {
     let mut counts = [0usize; Hint::ALL.len()];
-    let (mut total, mut short, mut long) = (0usize, 0usize, 0usize);
-    for p in paths {
+    let mut total = 0usize;
+    for p in paths.clone() {
         total += 1;
         let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
         let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("");
@@ -237,16 +320,12 @@ pub fn hints<'a>(paths: impl Iterator<Item = &'a Path>) -> Vec<(Hint, usize)> {
                 counts[i] += 1;
             }
         }
-        match small_number(stem).map(str::len) {
-            Some(1) => short += 1,
-            Some(_) => long += 1,
-            None => {}
-        }
     }
-    // "1" beside "10": the short ones sort wrongly.
-    if short > 0 && long > 0 {
+    // "1" beside "10": the ones shorter than the longest sort wrongly.
+    let lengths = number_lengths(paths);
+    if let Some(longest) = lengths.iter().rposition(|n| *n > 0) {
         let at = Hint::ALL.iter().position(|h| *h == Hint::UnevenNumbers).unwrap_or(0);
-        counts[at] = short;
+        counts[at] = lengths[..longest].iter().sum();
     }
     let mut out: Vec<(Hint, usize)> =
         Hint::ALL.into_iter().zip(counts).filter(|(_, n)| *n >= 3 && *n * 10 >= total).collect();
@@ -291,6 +370,7 @@ mod tests {
         assert_eq!(found(&["HOLIDAY.jpg", "the old house.jpg", "a day at sea.jpg", "Fine Name.jpg"]), [("case", 3)]);
         assert_eq!(found(&["IMG_0042.JPG", "IMG_0043.JPG", "DSC_1001.JPG"]), [("camera_names", 3), ("extensions", 3)]);
         assert_eq!(found(&["Track 1.mp3", "Track 2.mp3", "Track 3.mp3", "Track 10.mp3"]), [("uneven_numbers", 3)]);
+        assert_eq!(found(&["01.mp3", "02.mp3", "10.mp3", "100.mp3"]), [("uneven_numbers", 3)]);
         assert_eq!(found(&["Show [720p] x.mkv", "Show [1080p] y.mkv", "[Grp] Show z.mkv"]), [("brackets", 3)]);
         // Too few, or nothing odd: no hint.
         assert!(found(&["Copy of a.txt", "b.txt", "c.txt"]).is_empty());
@@ -301,35 +381,30 @@ mod tests {
     fn every_hint_has_steps_the_engine_accepts_and_that_work() {
         for h in Hint::ALL {
             assert_eq!(Hint::from_id(h.id()), Some(h));
-            let text = format!("schema = 1\nname = \"t\"\n{}", h.steps());
+            let text = format!("schema = 1\nname = \"t\"\n{}", h.steps(2));
             let loaded = edict_engine::recipe::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", h.id()));
             assert!(loaded.runnable(), "{}: {:?}", h.id(), loaded.issues);
-            assert_eq!(crate::recipe_edit::kind_of(&loaded.recipe.steps[0]), h.step_kind());
+            assert_eq!(kind_of(&loaded.recipe.steps[0]), h.step_kind());
         }
+    }
+
+    fn targets(recipe: &edict_engine::recipe::Recipe, names: &[&str]) -> Vec<String> {
+        let item = |n: &&str| {
+            edict_engine::Item::new(PathBuf::from("/r").join(n), PathBuf::from("/r"), edict_engine::ItemKind::File)
+        };
+        let items: Vec<edict_engine::Item> = names.iter().map(item).collect();
+        let batch = edict_engine::steps::Batch { tz: jiff::tz::TimeZone::UTC, ..Default::default() };
+        let candidates = edict_engine::evaluate(&items, recipe, &batch).candidates;
+        candidates.into_iter().map(|c| c.target.unwrap().file_name().unwrap().to_string_lossy().into_owned()).collect()
     }
 
     /// Each remedy changes what its label says and nothing else.
     #[test]
     fn remedies_do_what_they_say() {
         let renamed = |hint: Hint, names: &[&str]| -> Vec<String> {
-            let text = format!("schema = 1\nname = \"t\"\n{}", hint.steps());
-            let recipe = edict_engine::recipe::parse(&text).unwrap().recipe;
-            let items: Vec<edict_engine::Item> = names
-                .iter()
-                .map(|n| {
-                    edict_engine::Item::new(
-                        PathBuf::from("/r").join(n),
-                        PathBuf::from("/r"),
-                        edict_engine::ItemKind::File,
-                    )
-                })
-                .collect();
-            let batch = edict_engine::steps::Batch { tz: jiff::tz::TimeZone::UTC, ..Default::default() };
-            edict_engine::evaluate(&items, &recipe, &batch)
-                .candidates
-                .into_iter()
-                .map(|c| c.target.unwrap().file_name().unwrap().to_string_lossy().into_owned())
-                .collect()
+            let digits = longest_number(names.iter().map(Path::new));
+            let text = format!("schema = 1\nname = \"t\"\n{}", hint.steps(digits));
+            targets(&edict_engine::recipe::parse(&text).unwrap().recipe, names)
         };
         assert_eq!(
             renamed(
@@ -341,6 +416,11 @@ mod tests {
         let copies = ["a - copia.txt", "b - Cópia.txt", "c - Copie (2).txt", "d — копия.txt", "e - コピー.txt"];
         assert_eq!(renamed(Hint::CopyMarks, &copies), ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]);
         assert!(copies.iter().all(|n| Hint::CopyMarks.fits(n.trim_end_matches(".txt"), "txt")));
+        assert_eq!(
+            renamed(Hint::UnevenNumbers, &["Track 1", "Track 20", "Track 100"]),
+            ["Track 001", "Track 020", "Track 100"]
+        );
+        assert_eq!(renamed(Hint::UnevenNumbers, &["Track 1", "Track 10"]), ["Track 01", "Track 10"]);
         assert_eq!(
             renamed(Hint::Underscores, &["Show_01_[1080p].mkv", "Show_02_{uncut}.mkv"]),
             ["Show 01 [1080p].mkv", "Show 02 {uncut}.mkv"]
@@ -357,12 +437,70 @@ mod tests {
         for (name, _) in GALLERY {
             assert!(ids.contains(&format!("starter:{name}")), "{name}");
         }
-        let episodes = batch(&["e1.mkv", "e2.avi", "e3.mp4", "e1.srt"]);
-        assert_eq!(mostly(episodes.iter().map(PathBuf::as_path)), Some((Mostly::Video, 3, 4)));
-        for kind in [Mostly::Photos, Mostly::Music, Mostly::Video] {
-            for name in kind.starters() {
-                assert!(GALLERY.iter().any(|(n, _)| n == name), "{name}");
-            }
+    }
+
+    #[test]
+    fn starters_follow_the_kind_and_the_names() {
+        let first = |kind: Mostly, names: &[&str]| {
+            let files = batch(names);
+            assert_eq!(mostly(files.iter().map(PathBuf::as_path)).map(|(k, ..)| k), Some(kind));
+            let starters = kind.starters(files.iter().map(PathBuf::as_path));
+            assert!(starters.iter().all(|s| GALLERY.iter().any(|(n, _)| n == s)), "{starters:?}");
+            starters[0]
+        };
+        assert_eq!(first(Mostly::Photos, &["a.jpg", "b.jpg", "c.cr3"]), "new-name");
+        assert_eq!(first(Mostly::Music, &["a.mp3", "b.flac", "c.m4a"]), "music");
+        assert_eq!(first(Mostly::Video, &["e1.mkv", "e2.avi", "e3.mp4", "e1.srt"]), "series");
+        assert_eq!(first(Mostly::Video, &["Show.S01E01.mkv", "Show.S01E02.mkv", "Show.1x03.mkv"]), "series");
+        assert_eq!(first(Mostly::Video, &["[Grp] A - 01.mkv", "[Grp] A - 02.mkv", "[Grp] A - 03.mkv"]), "anime");
+        assert_eq!(first(Mostly::Video, &["A - 998.mkv", "A - 999.mkv", "A - 1000.mkv"]), "anime");
+        assert_eq!(first(Mostly::Video, &["VID_20240715_1.mp4", "DJI_0042.mp4", "MVI_1234.mov"]), "new-name");
+        assert_eq!(first(Mostly::Video, &["Dune (2021).mkv", "Heat.1995.mkv", "Stalker.mkv"]), "clean-up");
+    }
+
+    /// The clean-up starter and the hint agree on what marks a copy; only the
+    /// hint takes "(1)" alone for one.
+    #[test]
+    fn the_clean_up_starter_knows_the_same_copy_marks() {
+        let names = [
+            "Copy of a.txt",
+            "Kopie von b.txt",
+            "Copie de c.txt",
+            "Copia de d.txt",
+            "Copia di e.txt",
+            "Cópia de f.txt",
+            "g copy.txt",
+            "h (copy).txt",
+            "i (another copy).txt",
+            "j (3rd copy).txt",
+            "k - Copy (2).txt",
+            "l copy (2).txt",
+            "m - コピー.txt",
+            "n — копия.txt",
+            "photocopy.txt",
+            "Copyright.txt",
+            "Dune (2021).txt",
+        ];
+        let entry = edict_engine::library::starters().into_iter().find(|e| e.id == "starter:clean-up").unwrap();
+        let hint = format!("schema = 1\nname = \"t\"\n{}", Hint::CopyMarks.steps(2));
+        let by_hint = targets(&edict_engine::recipe::parse(&hint).unwrap().recipe, &names);
+        assert_eq!(targets(&entry.loaded.unwrap().recipe, &names), by_hint);
+        for (old, new) in names.iter().zip(&by_hint) {
+            assert_eq!(Hint::CopyMarks.fits(old.trim_end_matches(".txt"), "txt"), old != new, "{old} {new}");
         }
+        assert_eq!(by_hint[9], "j.txt");
+    }
+
+    #[test]
+    fn remedies_go_before_what_the_recipe_adds() {
+        let place = |kinds: &[&str]| {
+            let steps: String = kinds.iter().map(|k| format!("[[step]]\ntype = \"{k}\"\n")).collect();
+            remedy_place(
+                &edict_engine::recipe::parse(&format!("schema = 1\nname = \"t\"\n{steps}")).unwrap().recipe.steps,
+            )
+        };
+        assert_eq!(place(&[]), 0);
+        assert_eq!(place(&["swap", "clean"]), 2);
+        assert_eq!(place(&["swap", "number", "clean"]), 1);
     }
 }

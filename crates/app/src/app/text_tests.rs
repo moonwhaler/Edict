@@ -1,5 +1,6 @@
 //! Recipe text typed on the Inspect page, and recipes that can't run.
 
+use super::run_tests::end;
 use super::tests::{listed, preview_now, setup};
 use super::*;
 
@@ -142,7 +143,7 @@ fn unknown_settings_block_a_recipe_from_the_library_until_resolved() {
     let i = app.ctx.st.borrow().library.iter().position(|e| e.name() == "Later").unwrap();
     ui.global::<CurrentRecipe>().invoke_open(i as i32);
     listed(dir.path(), &app, &["a_b.txt"]);
-    assert_eq!(issues(&ui), ["step[1].mystery: This setting is not known to this version."]);
+    assert_eq!(issues(&ui), ["Step 2, Number, mystery: This setting is not known to this version."]);
     assert!(!ui.get_can_rename());
     ui.invoke_rename();
     assert!(app.ctx.st.borrow().run.is_none());
@@ -183,7 +184,7 @@ fn unknown_settings_block_a_restored_session_and_typed_text() {
     listed(dir.path(), &app, &["a_b.txt"]);
     assert_eq!(issues(&ui).len(), 1);
     assert!(!ui.get_can_rename());
-    app.ctx.save_workspace();
+    end(&app);
 
     let ui = AppWindow::new().unwrap();
     let app = install(&ui, Vec::new(), Some(dirs())).unwrap();
@@ -202,9 +203,9 @@ fn unknown_settings_block_a_restored_session_and_typed_text() {
 #[test]
 fn built_in_starters_have_no_issues_in_the_editor() {
     let (_dir, ui, app) = setup();
-    let count = app.ctx.st.borrow().library.len();
-    for i in 0..count {
-        app.ctx.load_entry(i);
+    let library = app.ctx.st.borrow().library.clone();
+    for entry in library {
+        app.ctx.load_entry(entry);
         assert!(issues(&ui).is_empty(), "{}: {:?}", ui.global::<CurrentRecipe>().get_name(), issues(&ui));
     }
 }

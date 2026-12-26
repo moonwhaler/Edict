@@ -1,4 +1,5 @@
-# Cities with more than 15,000 people (without city districts), from GeoNames (https://www.geonames.org), CC BY 4.0.
+# Cities with more than 15,000 people, from GeoNames (https://www.geonames.org), CC BY 4.0.
+# Written by make-places.py, which gives city districts the name of their city.
 # Sections: countries (code, name), regions (country.code, name), cities (lat, lon, name, country, region code).
 [countries]
 AD	Andorra
@@ -1145,24 +1146,6 @@ GW.11	Bissau
 GY.12	Demerara-Mahaica
 GY.13	East Berbice-Corentyne
 GY.18	Upper Demerara-Berbice
-HK.HCW	Central and Western
-HK.HEA	Eastern District
-HK.HSO	Southern District
-HK.HWC	Wan Chai
-HK.KKC	Kowloon City
-HK.KKT	Kwun Tong District
-HK.KSS	Sham Shui Po District
-HK.KWT	Wong Tai Sin District
-HK.KYT	Yau Tsim Mong District
-HK.NIS	Islands
-HK.NKT	Kwai Tsing District
-HK.NNO	North District
-HK.NSK	Sai Kung District
-HK.NST	Sha Tin
-HK.NTM	Tuen Mun
-HK.NTP	Tai Po
-HK.NTW	Tsuen Wan
-HK.NYL	Yuen Long
 HN.01	Atlántida Department
 HN.02	Choluteca Department
 HN.03	Colón Department
@@ -1830,8 +1813,6 @@ MN.20	Ulaanbaatar
 MN.21	Bulgan
 MN.23	Darhan Uul
 MN.25	Orhon
-MO.11875159	Our Lady of Carmo
-MO.11875161	Saint Francis Xavier
 MP.110	Saipan
 MQ.MQ	Martinique
 MR.01	Hodh Ech Chargi
@@ -1849,13 +1830,6 @@ MR.13	Nouakchott West
 MR.14	Nouakchott North
 MS.01	Saint Anthony
 MS.03	Saint Peter
-MT.04	Birkirkara
-MT.35	Il-Mosta
-MT.43	Qormi
-MT.52	Saint Paul’s Bay
-MT.56	Tas-Sliema
-MT.60	Valletta
-MT.64	Ħaż-Żabbar
 MU.12	Black River
 MU.13	Flacq
 MU.14	Grand Port
@@ -3601,7 +3575,7 @@ ZW.10	Harare
 47.307	11.068	Telfs	AT	07
 48.383	16.217	Stockerau	AT	03
 48.043	14.421	Steyr	AT	04
-48.133	16.467	Schwechat	AT	03
+48.140	16.477	Schwechat	AT	03
 48.208	15.637	Sankt Pölten	AT	03
 47.799	13.044	Salzburg	AT	05
 48.086	16.289	Mödling	AT	03
@@ -3616,7 +3590,7 @@ ZW.10	Harare
 47.236	9.597	Feldkirch	AT	08
 47.414	9.742	Dornbirn	AT	08
 47.503	9.747	Bregenz	AT	08
-48.005	16.233	Baden	AT	03
+48.007	16.234	Baden	AT	03
 48.123	14.872	Amstetten	AT	03
 -33.033	137.565	Whyalla	AU	05
 -32.277	115.730	Rockingham	AU	08
@@ -3936,11 +3910,13 @@ ZW.10	Harare
 22.051	90.032	Natona	BD	85
 24.365	88.834	Puthia	BD	83
 24.411	88.987	Natore	BD	83
+25.805	88.459	Setabganj	BD	87
 24.307	91.730	Srimangal	BD	86
 22.368	90.346	Patuakhali	BD	85
 23.730	90.385	Azimpur	BD	81
 25.665	89.503	Paotana Hat	BD	87
 22.691	92.235	Karnaphuli	BD	84
+24.200	90.473	Srīpur	BD	81
 23.392	89.984	Bhanga	BD	81
 24.070	90.222	Kaliakair	BD	81
 23.736	90.414	Paltan	BD	81
@@ -3958,22 +3934,22 @@ ZW.10	Harare
 51.142	3.137	Zedelgem	BE	VLG
 50.884	4.473	Zaventem	BE	VLG
 51.087	3.709	Wondelgem	BE	VLG
-50.844	4.429	Woluwe-Saint-Lambert	BE	BRU
-51.167	4.395	Wilrijk	BE	VLG
+50.844	4.429	Brussels	BE	BRU
+51.167	4.395	Antwerp	BE	VLG
 51.060	4.360	Willebroek	BE	VLG
 50.800	3.167	Wevelgem	BE	VLG
 51.005	3.883	Wetteren	BE	VLG
 51.090	4.915	Westerlo	BE	VLG
 50.781	3.039	Wervik	BE	VLG
 50.717	4.601	Wavre	BE	WAL
-50.802	4.414	Watermael-Boitsfort	BE	BRU
+50.802	4.414	Brussels	BE	BRU
 50.715	4.399	Waterloo	BE	WAL
 50.889	3.428	Waregem	BE	VLG
 50.254	4.438	Walcourt	BE	WAL
 50.738	5.699	Visé	BE	WAL
 50.928	4.429	Vilvoorde	BE	VLG
 50.589	5.862	Verviers	BE	WAL
-50.802	4.339	Uccle	BE	BRU
+50.802	4.339	Brussels	BE	BRU
 51.323	4.945	Turnhout	BE	VLG
 50.691	4.201	Tubize	BE	WAL
 50.607	3.389	Tournai	BE	WAL
@@ -4000,10 +3976,10 @@ ZW.10	Harare
 50.584	5.501	Seraing	BE	WAL
 51.253	4.503	Schoten	BE	VLG
 51.241	4.583	Schilde	BE	VLG
-50.869	4.377	Schaerbeek	BE	BRU
+50.869	4.377	Brussels	BE	BRU
 50.628	5.532	Saint-Nicolas	BE	WAL
-50.854	4.373	Saint-Josse-ten-Noode	BE	BRU
-50.828	4.344	Saint-Gilles	BE	BRU
+50.854	4.373	Brussels	BE	BRU
+50.828	4.344	Brussels	BE	BRU
 50.448	3.819	Saint-Ghislain	BE	WAL
 50.953	4.717	Rotselaar	BE	VLG
 50.746	3.600	Ronse	BE	VLG
@@ -4031,20 +4007,20 @@ ZW.10	Harare
 50.745	3.206	Mouscron	BE	WAL
 51.167	4.451	Mortsel	BE	VLG
 50.455	4.245	Morlanwelz-Mariemont	BE	WAL
-50.401	4.479	Montignies-sur-Sambre	BE	WAL
+50.401	4.479	Charleroi	BE	WAL
 50.454	3.952	Mons	BE	WAL
-50.850	4.312	Molenbeek-Saint-Jean	BE	BRU
+50.850	4.312	Brussels	BE	BRU
 51.192	5.117	Mol	BE	VLG
 51.185	2.821	Middelkerke	BE	VLG
-51.246	4.449	Merksem	BE	VLG
+51.246	4.449	Antwerp	BE	VLG
 50.994	3.746	Merelbeke	BE	VLG
 50.797	3.122	Menen	BE	VLG
 50.939	4.327	Meise	BE	VLG
 50.966	5.691	Mechelen-aan-de-Maas	BE	VLG
 51.026	4.478	Mechelen	BE	VLG
 51.075	3.683	Mariakerke	BE	VLG
-50.392	4.444	Marcinelle	BE	WAL
-50.406	4.395	Marchienne-au-Pont	BE	WAL
+50.392	4.444	Charleroi	BE	WAL
+50.406	4.395	Charleroi	BE	WAL
 50.227	5.344	Marche-en-Famenne	BE	WAL
 50.503	4.236	Manage	BE	WAL
 51.207	3.445	Maldegem	BE	VLG
@@ -4068,22 +4044,22 @@ ZW.10	Harare
 51.132	4.447	Kontich	BE	VLG
 51.116	2.638	Koksijde	BE	VLG
 51.059	5.271	Koersel	BE	VLG
-50.861	4.331	Koekelberg	BE	BRU
+50.861	4.331	Brussels	BE	BRU
 51.350	3.267	Knokke-Heist	BE	VLG
 50.885	4.737	Kessel-Lo	BE	VLG
 51.241	4.967	Kasterlee	BE	VLG
 51.314	4.435	Kapellen	BE	VLG
 51.384	4.476	Kalmthout	BE	VLG
-50.442	4.437	Jumet	BE	WAL
-50.873	4.334	Jette	BE	BRU
+50.442	4.437	Charleroi	BE	WAL
+50.873	4.334	Brussels	BE	BRU
 50.456	4.872	Jambes	BE	WAL
 50.914	3.214	Izegem	BE	VLG
-50.833	4.367	Ixelles	BE	BRU
+50.833	4.367	Brussels	BE	BRU
 50.851	2.886	Ieper	BE	VLG
 50.519	5.233	Huy	BE	WAL
 51.034	5.374	Houthalen	BE	VLG
 51.400	4.760	Hoogstraten	BE	VLG
-51.176	4.348	Hoboken	BE	VLG
+51.176	4.348	Antwerp	BE	VLG
 50.864	4.696	Heverlee	BE	VLG
 50.575	5.866	Heusy	BE	WAL
 51.037	5.280	Heusden	BE	VLG
@@ -4101,24 +4077,24 @@ ZW.10	Harare
 50.906	4.001	Haaltert	BE	VLG
 50.621	5.611	Grivegnée	BE	WAL
 50.934	4.372	Grimbergen	BE	VLG
-50.424	4.479	Gilly	BE	WAL
+50.424	4.479	Charleroi	BE	WAL
 50.773	3.882	Geraardsbergen	BE	VLG
 51.037	3.765	Gentbrugge	BE	VLG
 51.050	3.717	Gent	BE	VLG
 50.965	5.501	Genk	BE	VLG
 50.561	4.699	Gembloux	BE	WAL
 51.166	4.989	Geel	BE	VLG
-50.871	4.315	Ganshoren	BE	BRU
+50.871	4.315	Brussels	BE	BRU
 50.406	3.896	Frameries	BE	WAL
-50.817	4.328	Forest	BE	BRU
+50.817	4.328	Brussels	BE	BRU
 50.484	4.550	Fleurus	BE	WAL
 50.615	5.681	Fléron	BE	WAL
 50.600	5.445	Flémalle-Haute	BE	WAL
 51.113	3.710	Evergem	BE	VLG
-50.874	4.399	Evere	BE	BRU
+50.874	4.399	Brussels	BE	BRU
 50.628	6.036	Eupen	BE	WAL
-50.833	4.388	Etterbeek	BE	BRU
-51.281	4.418	Ekeren	BE	VLG
+50.833	4.388	Brussels	BE	BRU
+51.281	4.418	Antwerp	BE	VLG
 51.187	3.557	Eeklo	BE	VLG
 51.157	4.445	Edegem	BE	VLG
 51.096	4.509	Duffel	BE	VLG
@@ -4127,7 +4103,7 @@ ZW.10	Harare
 51.032	2.864	Diksmuide	BE	VLG
 50.989	5.051	Diest	BE	VLG
 50.908	5.419	Diepenbeek	BE	VLG
-51.221	4.466	Deurne	BE	VLG
+51.221	4.466	Antwerp	BE	VLG
 51.060	3.799	Destelbergen	BE	VLG
 51.029	4.101	Dendermonde	BE	VLG
 50.885	4.076	Denderleeuw	BE	VLG
@@ -4145,7 +4121,7 @@ ZW.10	Harare
 50.684	4.368	Braine-l'Alleud	BE	WAL
 50.434	3.794	Boussu	BE	WAL
 51.097	4.244	Bornem	BE	VLG
-51.210	4.435	Borgerhout	BE	VLG
+51.210	4.435	Antwerp	BE	VLG
 51.092	4.372	Boom	BE	VLG
 50.886	4.724	Blauwput	BE	VLG
 51.313	3.132	Blankenberge	BE	VLG
@@ -4154,19 +4130,19 @@ ZW.10	Harare
 51.212	4.256	Beveren	BE	VLG
 50.850	3.587	Bevere	BE	VLG
 51.050	5.226	Beringen	BE	VLG
-50.866	4.296	Berchem-Sainte-Agathe	BE	BRU
-51.190	4.433	Berchem	BE	VLG
+50.866	4.296	Brussels	BE	BRU
+51.190	4.433	Antwerp	BE	VLG
 50.766	4.300	Beersel	BE	VLG
 51.319	4.853	Beerse	BE	VLG
 51.168	5.170	Balen	BE	VLG
-50.817	4.433	Auderghem	BE	BRU
+50.817	4.433	Brussels	BE	BRU
 50.629	3.778	Ath	BE	WAL
 51.194	3.262	Assebroek	BE	VLG
 50.910	4.198	Asse	BE	VLG
 49.683	5.817	Arlon	BE	WAL
 51.220	4.400	Antwerp	BE	VLG
 50.662	5.520	Ans	BE	WAL
-50.836	4.315	Anderlecht	BE	BRU
+50.836	4.315	Brussels	BE	BRU
 50.489	5.095	Andenne	BE	WAL
 50.987	4.837	Aarschot	BE	VLG
 51.090	3.447	Aalter	BE	VLG
@@ -4436,6 +4412,7 @@ ZW.10	Harare
 -16.574	-68.151	Achocalla	BO	04
 -15.893	-63.189	Ascención de Guarayos	BO	08
 -14.852	-66.750	San Borja	BO	03
+-16.504	-68.161	El Alto	BO	04
 12.150	-68.267	Kralendijk	BQ	BO
 -4.288	-45.246	Vitorino Freire	BR	13
 -3.462	-44.871	Vitória do Mearim	BR	13
@@ -5123,7 +5100,7 @@ ZW.10	Harare
 -19.748	-47.932	Uberaba	BR	15
 -23.434	-45.071	Ubatuba	BR	27
 -14.209	-39.526	Ubatã	BR	05
--14.313	-39.323	Ubaitaba	BR	05
+-14.312	-39.323	Ubaitaba	BR	05
 -13.268	-39.663	Ubaíra	BR	05
 -21.120	-42.943	Ubá	BR	15
 -17.286	-42.730	Turmalina	BR	15
@@ -5182,6 +5159,7 @@ ZW.10	Harare
 -14.021	-41.248	Tanhaçu	BR	05
 -22.730	-42.714	Tanguá	BR	21
 -20.626	-49.649	Tanabi	BR	27
+-22.717	-42.031	Cabo Frio	BR	21
 -21.705	-47.274	Tambaú	BR	27
 -23.723	-51.097	Tamarana	BR	18
 -15.808	-42.233	Taiobeiras	BR	15
@@ -5190,12 +5168,12 @@ ZW.10	Harare
 -23.543	-46.311	Suzano	BR	27
 -22.050	-42.675	Sumidouro	BR	21
 -22.822	-47.267	Sumaré	BR	27
--22.879	-46.964	Souzas	BR	27
+-22.879	-46.964	Campinas	BR	27
 -23.502	-47.458	Sorocaba	BR	27
 -29.114	-49.617	Sombrio	BR	26
 -28.818	-52.510	Soledade	BR	23
 -22.591	-46.529	Socorro	BR	27
--15.647	-47.793	Sobradinho	BR	07
+-15.647	-47.793	Brasília	BR	07
 -12.833	-39.100	Sobradinho	BR	05
 -23.689	-49.834	Siqueira Campos	BR	18
 -20.124	-42.001	Simonésia	BR	15
@@ -5389,7 +5367,7 @@ ZW.10	Harare
 -21.177	-47.810	Ribeirão Preto	BR	27
 -23.711	-46.413	Ribeirão Pires	BR	27
 -19.767	-44.087	Ribeirão das Neves	BR	15
--27.699	-48.532	Ribeirão da Ilha	BR	26
+-27.699	-48.532	Florianópolis	BR	26
 -24.221	-48.766	Ribeirão Branco	BR	27
 -10.834	-38.536	Ribeira do Pombal	BR	05
 -20.443	-53.759	Ribas do Rio Pardo	BR	11
@@ -5530,7 +5508,7 @@ ZW.10	Harare
 -12.408	-39.501	Rafael Jambeiro	BR	05
 -23.218	-44.713	Paraty	BR	21
 -19.274	-44.404	Paraopeba	BR	15
--15.776	-47.781	Paranoá	BR	07
+-15.776	-47.781	Brasília	BR	07
 -23.073	-52.465	Paranavaí	BR	18
 -23.386	-48.724	Paranapanema	BR	27
 -19.677	-51.191	Paranaíba	BR	11
@@ -5577,7 +5555,7 @@ ZW.10	Harare
 -20.696	-44.827	Oliveira	BR	15
 -11.367	-38.333	Olindina	BR	05
 -20.737	-48.915	Olímpia	BR	27
--15.871	-47.969	Núcleo Bandeirante	BR	07
+-15.871	-47.969	Brasília	BR	07
 -21.468	-49.221	Novo Horizonte	BR	27
 -29.678	-51.131	Novo Hamburgo	BR	23
 -17.468	-41.875	Novo Cruzeiro	BR	15
@@ -5877,7 +5855,7 @@ ZW.10	Harare
 -14.134	-39.739	Ipiaú	BR	05
 -23.350	-47.689	Iperó	BR	27
 -19.468	-42.537	Ipatinga	BR	15
--22.984	-43.203	Ipanema	BR	21
+-22.984	-43.203	Rio de Janeiro	BR	21
 -19.801	-41.713	Ipanema	BR	15
 -17.722	-48.160	Ipameri	BR	29
 -19.414	-42.419	Ipaba	BR	15
@@ -5944,7 +5922,7 @@ ZW.10	Harare
 -21.299	-46.803	Guaranésia	BR	15
 -26.473	-49.003	Guaramirim	BR	26
 -20.428	-47.824	Guará	BR	27
--15.810	-47.972	Guará	BR	07
+-15.810	-47.972	Brasília	BR	07
 -28.846	-51.890	Guaporé	BR	23
 -22.537	-42.982	Guapimirim	BR	21
 -24.185	-48.533	Guapiara	BR	27
@@ -5976,7 +5954,7 @@ ZW.10	Harare
 -11.229	-41.876	São Gabriel	BR	05
 -19.934	-40.405	Fundão	BR	08
 -20.025	-48.941	Frutal	BR	15
--22.790	-43.172	Freguesia	BR	21
+-22.790	-43.172	Rio de Janeiro	BR	21
 -27.359	-53.394	Frederico Westphalen	BR	23
 -23.322	-46.727	Franco da Rocha	BR	27
 -16.476	-43.488	Francisco Sá	BR	15
@@ -6124,7 +6102,7 @@ ZW.10	Harare
 -23.036	-49.166	Cerqueira César	BR	27
 -15.308	-49.598	Ceres	BR	29
 -11.136	-42.113	Central	BR	05
--15.809	-48.131	Ceilândia	BR	07
+-15.809	-48.131	Brasília	BR	07
 -29.168	-51.179	Caxias do Sul	BR	23
 -21.977	-44.932	Caxambu	BR	15
 -12.353	-38.379	Catu	BR	05
@@ -6414,13 +6392,13 @@ ZW.10	Harare
 -11.662	-38.017	Acajutiba	BR	05
 -26.565	-52.328	Abelardo Luz	BR	26
 -19.160	-45.446	Abaeté	BR	15
--22.825	-43.304	Cordovil	BR	21
--22.984	-43.223	Leblon	BR	21
--22.951	-43.182	Botafogo	BR	21
+-22.825	-43.304	Rio de Janeiro	BR	21
+-22.984	-43.223	Rio de Janeiro	BR	21
+-22.951	-43.182	Rio de Janeiro	BR	21
 -30.114	-51.325	Guaíba	BR	23
 -13.663	-59.786	Comodoro	BR	14
 -10.167	-48.328	Palmas	BR	31
--22.825	-43.341	Acari	BR	21
+-22.825	-43.341	Rio de Janeiro	BR	21
 -27.152	-48.489	Bombinhas	BR	26
 -25.674	-48.511	Pontal do Paraná	BR	18
 -10.176	-48.867	Paraíso do Tocantins	BR	31
@@ -6517,7 +6495,7 @@ ZW.10	Harare
 -4.001	-49.507	Breu Branco	BR	16
 -10.212	-63.829	Buritis	BR	24
 -1.760	-46.545	Cachoeira do Piriá	BR	16
--27.594	-48.607	Campinas	BR	26
+-27.594	-48.607	São José	BR	26
 -13.675	-57.892	Campo Novo do Parecis	BR	14
 -15.547	-55.169	Campo Verde	BR	14
 -6.524	-49.852	Canaã dos Carajás	BR	16
@@ -6563,7 +6541,7 @@ ZW.10	Harare
 -4.450	-47.526	Itinga do Maranhão	BR	13
 -8.113	-35.015	Jaboatão dos Guararapes	BR	30
 -15.338	-43.674	Jaíba	BR	15
--23.431	-46.426	Jardim Presidente Dutra	BR	27
+-23.431	-46.426	Guarulhos	BR	27
 -5.371	-45.636	Jenipapo dos Vieiras	BR	13
 -2.895	-40.449	Jijoca de Jericoacoara	BR	06
 -11.255	-57.520	Juara	BR	14
@@ -6666,19 +6644,20 @@ ZW.10	Harare
 -7.098	-49.944	Xinguara	BR	16
 -3.275	-45.658	Zé Doca	BR	13
 -24.157	-54.097	Terra Roxa	BR	18
--22.998	-43.365	Barra da Tijuca	BR	21
--22.989	-43.249	Rocinha	BR	21
--22.995	-43.240	Vidigal	BR	21
--22.918	-43.204	Estácio	BR	21
--22.925	-43.181	Catete	BR	21
+-22.998	-43.365	Rio de Janeiro	BR	21
+-22.989	-43.249	Rio de Janeiro	BR	21
+-22.995	-43.240	Rio de Janeiro	BR	21
+-22.918	-43.204	Rio de Janeiro	BR	21
+-22.925	-43.181	Rio de Janeiro	BR	21
 -23.472	-46.579	Vila Galvão	BR	27
--22.918	-43.188	Santa Teresa	BR	21
--27.586	-48.523	Trindade	BR	26
--27.718	-48.563	Freguesia do Ribeirao da Ilha	BR	26
+-22.918	-43.188	Rio de Janeiro	BR	21
+-27.586	-48.523	Florianópolis	BR	26
+-27.718	-48.563	Florianópolis	BR	26
 -4.139	-45.119	Olho d’Água das Cunhãs	BR	13
 -9.910	-36.356	Teotônio Vilela	BR	02
 -15.676	-58.090	Mirassol d'Oeste	BR	14
 -17.010	-46.009	Brasilândia de Minas	BR	15
+-22.926	-43.380	Rio de Janeiro	BR	21
 -5.745	-47.364	Governador Edison Lobão	BR	13
 -3.307	-52.539	Brasil Novo	BR	16
 -13.641	-41.843	Livramento de Nossa Senhora	BR	05
@@ -6686,19 +6665,19 @@ ZW.10	Harare
 -12.091	-45.785	Luis Eduardo Magalhães	BR	05
 -13.542	-58.820	Sapezal	BR	14
 -22.423	-42.966	São Pedro	BR	21
--15.846	-47.884	Lago Sul	BR	07
--15.749	-47.769	Itapoã	BR	07
--15.739	-47.857	Lago Norte	BR	07
--15.865	-47.815	Jardim Botânico	BR	07
--15.634	-47.835	Sobradinho II	BR	07
--16.031	-48.029	Santa Maria	BR	07
--15.898	-48.047	Riacho Fundo II	BR	07
--15.884	-48.016	Riacho Fundo	BR	07
--15.882	-48.104	Samambaia	BR	07
--15.840	-48.027	Águas Claras	BR	07
--15.782	-47.988	Setor Complementar de Indústria e Abastecimento	BR	07
--15.909	-47.941	Park Way	BR	07
--15.791	-47.937	Cruzeiro	BR	07
+-15.846	-47.884	Brasília	BR	07
+-15.749	-47.769	Brasília	BR	07
+-15.739	-47.857	Brasília	BR	07
+-15.865	-47.815	Brasília	BR	07
+-15.634	-47.835	Brasília	BR	07
+-16.031	-48.029	Brasília	BR	07
+-15.898	-48.047	Brasília	BR	07
+-15.884	-48.016	Brasília	BR	07
+-15.882	-48.104	Brasília	BR	07
+-15.840	-48.027	Brasília	BR	07
+-15.782	-47.988	Brasília	BR	07
+-15.909	-47.941	Brasília	BR	07
+-15.791	-47.937	Brasília	BR	07
 -1.528	-45.079	Apicum-Açu	BR	13
 -2.141	-46.124	Centro Novo do Maranhão	BR	13
 -2.220	-45.306	Turilândia	BR	13
@@ -6711,10 +6690,10 @@ ZW.10	Harare
 -12.120	-58.003	Brasnorte	BR	14
 -16.110	-47.933	Cidade Ocidental	BR	29
 -19.700	-43.960	São José da Lapa	BR	15
--15.903	-47.776	São Sebastião	BR	07
--15.909	-48.064	Recanto das Emas	BR	07
+-15.903	-47.776	Brasília	BR	07
+-15.909	-48.064	Brasília	BR	07
 -13.542	-43.580	Serra do Ramalho	BR	05
--15.794	-47.883	Plano Piloto	BR	07
+-15.794	-47.883	Brasília	BR	07
 25.058	-77.343	Nassau	BS	23
 26.533	-78.667	Lucaya	BS	25
 25.050	-77.417	Killarney	BS	23
@@ -6833,7 +6812,7 @@ ZW.10	Harare
 49.847	-99.953	Brandon	CA	03
 43.133	-80.350	Brant	CA	08
 43.133	-80.266	Brantford	CA	08
-45.285	-75.857	Bridlewood	CA	08
+45.285	-75.857	Ottawa	CA	08
 44.591	-75.687	Brockville	CA	08
 43.958	-78.960	Brooklin	CA	08
 45.450	-73.466	Brossard	CA	10
@@ -6845,7 +6824,7 @@ ZW.10	Harare
 50.016	-125.245	Campbell River	CA	02
 53.017	-112.835	Camrose	CA	01
 45.383	-73.516	Candiac	CA	10
-45.531	-73.704	Cartierville	CA	10
+45.531	-73.704	Montréal	CA	10
 48.566	-123.419	Central Saanich	CA	02
 45.450	-73.282	Chambly	CA	10
 46.235	-63.126	Charlottetown	CA	09
@@ -6877,7 +6856,7 @@ ZW.10	Harare
 53.550	-113.469	Edmonton	CA	01
 48.436	-123.412	Esquimalt	CA	02
 43.644	-79.570	Etobicoke	CA	08
-49.167	-122.800	Fleetwood	CA	02
+49.167	-122.800	Surrey	CA	02
 42.900	-78.933	Fort Erie	CA	08
 56.727	-111.381	Fort McMurray	CA	01
 56.250	-120.853	Fort St. John	CA	02
@@ -6885,12 +6864,12 @@ ZW.10	Harare
 45.477	-75.702	Gatineau	CA	10
 43.650	-79.916	Georgetown	CA	08
 46.197	-59.957	Glace Bay	CA	07
-45.350	-75.633	Gloucester	CA	08
+45.350	-75.633	Ottawa	CA	08
 45.400	-72.732	Granby	CA	10
 55.167	-118.803	Grande Prairie	CA	01
 46.490	-80.990	Greater Sudbury	CA	08
 44.250	-76.949	Greater Napanee	CA	08
-45.486	-73.462	Greenfield Park	CA	10
+45.486	-73.462	Longueuil	CA	10
 43.200	-79.566	Grimsby	CA	08
 43.546	-80.256	Guelph	CA	08
 43.640	-79.931	Halton Hills	CA	08
@@ -6899,21 +6878,21 @@ ZW.10	Harare
 44.300	-79.650	Innisfil	CA	08
 46.016	-73.424	Joliette	CA	10
 50.666	-120.319	Kamloops	CA	02
-45.300	-75.916	Kanata	CA	08
+45.300	-75.916	Ottawa	CA	08
 49.883	-119.486	Kelowna	CA	02
 49.767	-94.490	Kenora	CA	08
 44.230	-76.481	Kingston	CA	08
 42.100	-82.733	Kingsville	CA	08
 45.450	-73.866	Kirkland	CA	10
 43.425	-80.511	Kitchener	CA	08
-45.500	-73.466	Laflèche	CA	10
+45.500	-73.466	Longueuil	CA	10
 48.450	-123.503	Langford	CA	02
 49.101	-122.659	Langley	CA	02
 45.417	-73.499	La Prairie	CA	10
 42.245	-83.061	LaSalle	CA	08
 45.823	-73.429	L'Assomption	CA	10
 45.570	-73.692	Laval	CA	10
-45.556	-73.700	Laval-des-Rapides	CA	10
+45.556	-73.700	Laval	CA	10
 42.050	-82.600	Leamington	CA	08
 53.267	-113.552	Leduc	CA	01
 45.283	-74.233	Les Coteaux	CA	10
@@ -6941,7 +6920,7 @@ ZW.10	Harare
 50.400	-105.534	Moose Jaw	CA	11
 47.517	-52.781	Mount Pearl	CA	05
 49.166	-123.940	Nanaimo	CA	02
-45.336	-75.722	Nepean	CA	08
+45.336	-75.722	Ottawa	CA	08
 45.583	-62.649	New Glasgow	CA	07
 44.050	-79.466	Newmarket	CA	08
 49.207	-122.911	New Westminster	CA	02
@@ -6959,14 +6938,14 @@ ZW.10	Harare
 44.609	-79.421	Orillia	CA	08
 43.900	-78.850	Oshawa	CA	08
 45.411	-75.698	Ottawa	CA	08
-45.392	-75.687	Ottawa South	CA	08
+45.392	-75.687	Ottawa	CA	08
 44.567	-80.943	Owen Sound	CA	08
 47.529	-52.881	Paradise	CA	05
 49.481	-119.586	Penticton	CA	02
 45.895	-77.280	Petawawa	CA	08
 44.300	-78.316	Peterborough	CA	08
 43.900	-79.133	Pickering	CA	08
-45.460	-73.893	Pierrefonds	CA	10
+45.460	-73.893	Montréal	CA	10
 49.221	-122.690	Pitt Meadows	CA	02
 45.449	-73.817	Pointe-Claire	CA	10
 49.241	-124.803	Port Alberni	CA	02
@@ -7004,8 +6983,8 @@ ZW.10	Harare
 45.400	-74.133	Saint-Lazare	CA	10
 45.850	-73.766	Saint-Lin-Laurentides	CA	10
 45.702	-73.787	Saint-Louis-de-Terrebonne	CA	10
-45.568	-73.622	Saint-Michel	CA	10
-45.617	-73.649	Saint-Vincent-de-Paul	CA	10
+45.568	-73.622	Montréal	CA	10
+45.617	-73.649	Laval	CA	10
 45.250	-74.133	Salaberry-de-Valleyfield	CA	10
 50.700	-119.269	Salmon Arm	CA	02
 42.979	-82.404	Sarnia	CA	08
@@ -7022,13 +7001,13 @@ ZW.10	Harare
 53.633	-113.635	St. Albert	CA	01
 43.171	-79.243	St. Catharines	CA	08
 49.526	-96.685	Steinbach	CA	03
-45.250	-75.916	Stittsville	CA	08
-43.217	-79.766	Stoney Creek	CA	08
+45.250	-75.916	Ottawa	CA	08
+43.217	-79.766	Hamilton	CA	08
 53.533	-114.002	Stony Plain	CA	01
 43.967	-79.250	Stouffville	CA	08
 43.367	-80.950	Stratford	CA	08
 42.955	-81.622	Strathroy	CA	08
-49.133	-122.883	Strawberry Hill	CA	02
+49.133	-122.883	Surrey	CA	02
 42.774	-81.180	St. Thomas	CA	08
 49.106	-122.825	Surrey	CA	02
 50.283	-107.801	Swift Current	CA	11
@@ -7036,7 +7015,7 @@ ZW.10	Harare
 42.316	-82.884	Tecumseh	CA	08
 54.516	-128.603	Terrace	CA	02
 45.700	-73.647	Terrebonne	CA	10
-43.815	-79.424	Thornhill	CA	08
+43.815	-79.424	Markham	CA	08
 43.117	-79.200	Thorold	CA	08
 48.382	-89.250	Thunder Bay	CA	08
 42.860	-80.726	Tillsonburg	CA	08
@@ -7044,10 +7023,10 @@ ZW.10	Harare
 43.653	-79.384	Toronto	CA	08
 46.345	-72.548	Trois-Rivières	CA	10
 44.100	-79.116	Uxbridge	CA	08
-45.598	-73.675	Val-des-Arbres	CA	10
+45.598	-73.675	Laval	CA	10
 48.097	-77.797	Val-d'Or	CA	10
 49.250	-123.119	Vancouver	CA	02
-45.440	-75.665	Vanier	CA	08
+45.440	-75.665	Ottawa	CA	08
 45.683	-73.432	Varennes	CA	10
 45.400	-74.033	Vaudreuil-Dorion	CA	10
 43.836	-79.498	Vaughan	CA	08
@@ -7056,7 +7035,7 @@ ZW.10	Harare
 49.217	-123.067	Victoria-Fraserview	CA	02
 46.050	-71.966	Victoriaville	CA	10
 44.517	-80.016	Wasaga Beach	CA	08
-43.333	-79.883	Waterdown	CA	08
+43.333	-79.883	Hamilton	CA	08
 43.467	-80.516	Waterloo	CA	08
 42.983	-79.250	Welland	CA	08
 45.483	-73.599	Westmount	CA	10
@@ -7076,36 +7055,36 @@ ZW.10	Harare
 48.449	-68.524	Rimouski	CA	10
 47.827	-69.542	Rivière-du-Loup	CA	10
 46.135	-60.183	Sydney	CA	07
-45.400	-75.806	Aylmer	CA	10
+45.400	-75.806	Gatineau	CA	10
 46.794	-71.352	L'Ancienne-Lorette	CA	10
 47.374	-68.325	Edmundston	CA	04
 46.114	-70.665	Saint-Georges	CA	10
-45.586	-75.421	Buckingham	CA	10
+45.586	-75.421	Gatineau	CA	10
 46.094	-71.305	Thetford-Mines	CA	10
 49.862	-119.583	West Kelowna	CA	02
 46.741	-71.451	Saint-Augustin-de-Desmaures	CA	10
 43.706	-80.378	Fergus	CA	08
-43.218	-79.987	Ancaster	CA	08
+43.218	-79.987	Hamilton	CA	08
 49.329	-123.160	West Vancouver	CA	02
-45.457	-75.504	Orléans	CA	08
+45.457	-75.504	Ottawa	CA	08
 43.767	-79.399	Willowdale	CA	08
 44.776	-63.679	Lower Sackville	CA	07
-46.854	-71.342	Neufchâtel-Est–Lebourgneuf	CA	10
-45.476	-75.484	Fallingbrook	CA	08
+46.854	-71.342	Québec	CA	10
+45.476	-75.484	Ottawa	CA	08
 50.009	-119.397	Lake Country	CA	02
 46.645	-80.997	Valley East	CA	08
-45.494	-73.896	L'Île-Bizard–Sainte-Geneviève	CA	10
+45.494	-73.896	Montréal	CA	10
 49.243	-123.093	Riley Park	CA	02
 49.147	-123.947	Harewood	CA	02
-45.528	-73.581	Le Plateau-Mont-Royal	CA	10
-45.499	-73.570	Ville-Marie	CA	10
-45.472	-73.590	Le Sud-Ouest	CA	10
-45.572	-73.546	Mercier–Hochelaga-Maisonneuve	CA	10
-45.602	-73.631	Montréal-Nord	CA	10
-45.502	-73.842	Pierrefonds-Roxboro	CA	10
-45.641	-73.585	Rivière-des-Prairies–Pointe-aux-Trembles	CA	10
-45.537	-73.607	Rosemont–La Petite-Patrie	CA	10
-45.559	-73.605	Villeray–Saint-Michel–Parc-Extension	CA	10
+45.528	-73.581	Montréal	CA	10
+45.499	-73.570	Montréal	CA	10
+45.472	-73.590	Montréal	CA	10
+45.572	-73.546	Montréal	CA	10
+45.602	-73.631	Montréal	CA	10
+45.502	-73.842	Montréal	CA	10
+45.641	-73.585	Montréal	CA	10
+45.537	-73.607	Montréal	CA	10
+45.559	-73.605	Montréal	CA	10
 -12.157	96.823	West Island	CC	
 0.768	24.440	Yangambi	CD	30
 3.037	29.536	Watsa	CD	16
@@ -7221,6 +7200,7 @@ ZW.10	Harare
 -9.817	22.870	Mwene	CD	22
 -7.582	30.206	Kituku	CD	29
 0.604	29.310	Mangina	CD	11
+-6.163	17.644	Matari (Kwango)	CD	19
 5.031	25.136	Zemio	CF	05
 8.411	20.647	Ndélé	CF	01
 6.268	21.225	Ippy	CF	11
@@ -7347,8 +7327,8 @@ ZW.10	Harare
 47.310	8.525	Adliswil	CH	ZH
 47.393	8.044	Aarau	CH	AG
 47.579	7.647	Riehen	CH	BS
-47.495	8.720	Stadt Winterthur (Kreis 1)	CH	ZH
-47.476	8.770	Seen (Kreis 3)	CH	ZH
+47.495	8.720	Winterthur	CH	ZH
+47.476	8.770	Winterthur	CH	ZH
 47.497	7.592	Reinach	CH	BL
 7.430	-6.051	Zuénoula	CI	96
 6.762	-6.864	Zoukougbeu	CI	96
@@ -7993,7 +7973,7 @@ ZW.10	Harare
 29.349	110.544	Wulingyuan	CN	11
 30.811	107.954	Yujia	CN	33
 30.911	108.159	Yuexi	CN	33
-31.427	121.421	Yuepu	CN	23
+31.427	121.421	Shanghai	CN	23
 29.385	106.519	Yudong	CN	33
 34.929	116.465	Yucheng	CN	25
 29.666	106.557	Yuanyang	CN	33
@@ -8052,11 +8032,11 @@ ZW.10	Harare
 24.781	110.490	Yangshuo	CN	16
 31.865	120.539	Zhangjiagang	CN	04
 37.858	113.563	Yangquan	CN	24
-31.262	121.519	Yangpu	CN	23
+31.262	121.519	Shanghai	CN	23
 39.138	117.000	Yangliuqing	CN	28
 39.481	111.693	Yangjiaying	CN	24
 38.279	106.248	Yanghe	CN	21
-31.370	121.437	Yanghang	CN	23
+31.370	121.437	Shanghai	CN	23
 36.111	115.775	Yanggu	CN	25
 39.364	117.060	Yangcun	CN	28
 33.358	120.157	Yancheng	CN	04
@@ -8071,7 +8051,7 @@ ZW.10	Harare
 28.101	104.561	Xunsi	CN	32
 28.454	104.715	Xunchang	CN	32
 26.839	116.320	Xujiang	CN	03
-31.196	121.447	Xuhui	CN	23
+31.196	121.447	Shanghai	CN	23
 34.032	113.863	Xuchang	CN	09
 29.209	105.570	Xuantan	CN	32
 30.953	118.755	Xuancheng	CN	01
@@ -8096,7 +8076,7 @@ ZW.10	Harare
 30.699	108.402	Xintian	CN	33
 35.901	117.752	Xintai	CN	25
 31.047	113.141	Xinshi	CN	12
-31.065	121.308	Xinqiao	CN	23
+31.065	121.308	Shanghai	CN	23
 30.903	109.467	Xinmin	CN	33
 29.655	107.050	Xinmiao	CN	33
 37.926	115.219	Xinji	CN	10
@@ -8213,9 +8193,9 @@ ZW.10	Harare
 39.618	122.008	Wafangdian	CN	19
 30.713	109.156	Tuxiang	CN	33
 34.221	117.837	Tushan	CN	04
-29.711	118.313	Huangshan	CN	01
+29.711	118.312	Huangshan	CN	01
 28.137	106.822	Loushanguan	CN	18
-39.904	116.662	Tongzhou	CN	22
+39.904	116.662	Beijing	CN	22
 30.000	106.130	Tongxi	CN	33
 27.327	120.214	Fuding	CN	07
 27.717	109.185	Tongren	CN	18
@@ -8264,7 +8244,7 @@ ZW.10	Harare
 33.891	116.775	Suixi	CN	01
 33.896	117.933	Suicheng	CN	04
 30.508	105.573	Suining	CN	32
-31.350	121.482	Songnan	CN	23
+31.350	121.482	Shanghai	CN	23
 31.034	121.223	Songjiang	CN	23
 22.779	113.845	Songgang	CN	30
 26.882	120.001	Songcheng	CN	07
@@ -8403,7 +8383,7 @@ ZW.10	Harare
 26.309	100.625	Qina	CN	29
 29.844	117.719	Qishan	CN	01
 26.768	112.108	Hongqiao	CN	11
-31.153	121.357	Qibao	CN	23
+31.153	121.357	Shanghai	CN	23
 36.935	101.674	Qiaotou	CN	06
 33.108	104.812	Qiaotou	CN	15
 36.564	118.884	Qiaoguan	CN	25
@@ -8412,13 +8392,13 @@ ZW.10	Harare
 29.633	108.328	Puzi	CN	33
 35.706	115.028	Puyang Chengguanzhen	CN	09
 29.457	119.889	Puyang	CN	02
-31.251	121.390	Putuo	CN	23
+31.251	121.390	Shanghai	CN	23
 25.439	119.010	Putian	CN	07
 36.132	119.721	Puji	CN	25
 29.717	113.883	Puqi	CN	12
 22.761	108.484	Yongning	CN	16
 39.395	121.967	Pulandian	CN	19
-31.240	121.501	Pudong	CN	23
+31.240	121.501	Shanghai	CN	23
 32.037	105.467	Pu’an	CN	32
 28.992	116.668	Poyang	CN	03
 36.283	116.445	Pingyin	CN	25
@@ -8436,7 +8416,7 @@ ZW.10	Harare
 33.731	113.316	Pingdingshan	CN	09
 26.017	100.583	Pianjiao	CN	29
 29.899	116.546	Pengze	CN	03
-31.285	121.437	Pengpu	CN	23
+31.285	121.437	Shanghai	CN	23
 36.431	114.170	Pengcheng	CN	10
 34.736	116.925	Peicheng	CN	04
 34.467	117.967	Picheng	CN	04
@@ -8485,17 +8465,17 @@ ZW.10	Harare
 29.806	106.644	Mu’er	CN	33
 29.573	106.839	Mudong	CN	33
 24.404	103.443	Miyang	CN	29
-31.109	121.375	Minhang	CN	23
+31.109	121.375	Shanghai	CN	23
 36.717	117.500	Mingshui	CN	25
 32.780	117.964	Mingguang	CN	01
 32.459	114.049	Minggang	CN	09
 36.754	119.641	Mingcun	CN	25
 25.343	100.487	Micheng	CN	29
 30.869	109.646	Miaoyu	CN	33
-31.325	121.440	Miaohang	CN	23
+31.325	121.440	Shanghai	CN	23
 31.468	104.682	Mianyang	CN	32
 33.157	106.694	Mianyang	CN	26
-39.938	116.093	Mentougou	CN	22
+39.938	116.093	Beijing	CN	22
 35.707	117.926	Mengyin	CN	25
 21.462	101.564	Mengla	CN	29
 33.266	116.566	Mengcheng Chengguanzhen	CN	01
@@ -8531,7 +8511,7 @@ ZW.10	Harare
 31.305	104.505	Luojiang	CN	32
 29.347	106.435	Luohuang	CN	33
 33.574	114.033	Luohe	CN	09
-31.416	121.334	Luodian	CN	23
+31.416	121.334	Shanghai	CN	23
 29.385	104.029	Luocheng	CN	32
 34.717	116.767	Lulou	CN	04
 31.234	117.281	Lucheng	CN	01
@@ -8609,7 +8589,7 @@ ZW.10	Harare
 24.923	102.485	Anning	CN	29
 37.927	102.632	Wuwei	CN	15
 34.500	116.750	Liangzhai	CN	04
-39.736	116.133	Liangxiang	CN	22
+39.736	116.133	Beijing	CN	22
 33.432	104.809	Liangshui	CN	15
 29.728	106.635	Jiangbei	CN	33
 25.718	116.749	Liancheng	CN	07
@@ -8657,7 +8637,7 @@ ZW.10	Harare
 27.433	120.606	Jinxiang	CN	02
 29.605	111.870	Jinshi	CN	11
 32.090	121.074	Jinsha	CN	04
-31.271	121.593	Jinqiao	CN	23
+31.271	121.593	Shanghai	CN	23
 28.401	116.900	Jinjiang	CN	03
 19.738	110.009	Jinjiang	CN	31
 23.228	110.826	Jinji	CN	16
@@ -8710,7 +8690,7 @@ ZW.10	Harare
 27.117	114.979	Ji’an	CN	03
 32.442	105.823	Guangyuan	CN	32
 19.242	110.464	Qionghai	CN	31
-31.386	121.245	Jiading	CN	23
+31.386	121.245	Shanghai	CN	23
 32.209	106.215	Jiachuan	CN	32
 30.870	120.093	Huzhou	CN	02
 31.534	119.490	Hutang	CN	04
@@ -8738,7 +8718,7 @@ ZW.10	Harare
 34.433	116.983	Huangji	CN	04
 35.889	119.458	Huanghua	CN	25
 23.677	117.000	Huanggang	CN	30
-39.740	116.327	Daxing	CN	22
+39.740	116.327	Beijing	CN	22
 32.139	115.043	Huangchuan	CN	09
 25.096	104.906	Xingyi	CN	18
 32.959	117.166	Huaiyuan Chengguanzhen	CN	01
@@ -8751,7 +8731,7 @@ ZW.10	Harare
 36.991	118.966	Houzhen	CN	25
 26.126	109.409	Hongzhou	CN	18
 29.352	105.727	Honglu	CN	33
-31.250	121.489	Hongkou	CN	23
+31.250	121.489	Shanghai	CN	23
 32.233	106.301	Donghe	CN	32
 27.110	109.996	Hongjiang	CN	11
 36.403	118.918	Honghe	CN	25
@@ -8812,7 +8792,7 @@ ZW.10	Harare
 23.395	110.074	Guiping	CN	16
 25.280	110.296	Guilin	CN	16
 23.116	109.595	Guigang	CN	16
-31.349	121.393	Gucun	CN	23
+31.349	121.393	Shanghai	CN	23
 32.266	111.635	Gucheng Chengguanzhen	CN	12
 36.263	119.194	Guanzhuang	CN	25
 29.099	104.394	Guanyin	CN	32
@@ -8941,7 +8921,7 @@ ZW.10	Harare
 34.293	117.344	Dahuangshan	CN	04
 29.255	106.977	Daguan	CN	33
 26.712	107.811	Dafengdong	CN	18
-31.309	121.415	Dachang	CN	23
+31.309	121.415	Shanghai	CN	23
 31.269	109.802	Dachang	CN	33
 29.987	107.739	Shuren	CN	33
 29.383	106.015	Da’an	CN	33
@@ -8978,7 +8958,7 @@ ZW.10	Harare
 38.675	106.330	Changxin	CN	21
 28.199	112.971	Changsha	CN	11
 36.557	116.727	Changqing	CN	25
-31.217	121.421	Changning	CN	23
+31.217	121.421	Shanghai	CN	23
 28.578	104.921	Changning	CN	32
 39.706	119.160	Changli	CN	10
 28.700	115.817	Changleng	CN	03
@@ -9026,7 +9006,7 @@ ZW.10	Harare
 31.901	102.221	Barkam	CN	32
 33.229	119.309	Baoying	CN	04
 18.640	109.699	Baocheng	CN	31
-31.408	121.490	Baoshan	CN	23
+31.408	121.490	Shanghai	CN	23
 27.238	111.462	Shaoyang	CN	11
 31.550	105.994	Langzhong	CN	32
 29.764	107.678	Baoluan	CN	33
@@ -9118,7 +9098,7 @@ ZW.10	Harare
 34.891	105.719	Liuping	CN	15
 34.805	105.578	Qianhu	CN	15
 34.154	105.130	Shiqiao	CN	15
-34.063	105.222	Suhe	CN	15
+34.062	105.222	Suhe	CN	15
 34.885	105.542	Wangyao	CN	15
 34.834	105.762	Wangyin	CN	15
 34.652	105.054	Wenquan	CN	15
@@ -9433,8 +9413,8 @@ ZW.10	Harare
 24.404	111.567	Hezhou	CN	16
 35.995	119.403	Zhu Cheng City	CN	25
 30.399	120.252	Xingqiao	CN	02
-31.322	121.475	Gaojing	CN	23
-31.239	121.368	Changzheng	CN	23
+31.322	121.475	Shanghai	CN	23
+31.239	121.368	Shanghai	CN	23
 31.150	121.116	Xiayang	CN	23
 27.825	99.708	Shangri-La	CN	29
 34.474	100.245	Maqin County	CN	06
@@ -9442,8 +9422,8 @@ ZW.10	Harare
 41.770	109.970	Tongyangdao	CN	20
 43.939	116.070	Xilinhot	CN	20
 29.243	91.772	Lhoka	CN	14
-31.122	121.449	Huajing	CN	23
-31.238	121.478	Huangpu	CN	23
+31.122	121.449	Shanghai	CN	23
+31.238	121.478	Shanghai	CN	23
 22.588	113.948	Xili	CN	30
 40.993	113.133	Ulanqab	CN	20
 39.609	109.782	Ordos	CN	20
@@ -9863,7 +9843,7 @@ ZW.10	Harare
 44.698	84.834	Huyanghe	CN	13
 30.836	121.294	Jinshan	CN	23
 30.858	121.468	Fengxiang	CN	23
-31.619	121.696	Chongming	CN	
+31.619	121.696	Chongming	CN	23
 30.693	114.271	Pánlóngchéng Jīngjì Kāifāqū	CN	12
 5.022	-74.005	Zipaquirá	CO	33
 4.396	-76.071	Zarzal	CO	29
@@ -10366,16 +10346,16 @@ ZW.10	Harare
 50.432	15.814	Dvůr Králové nad Labem	CZ	82
 48.855	16.049	Znojmo	CZ	78
 49.226	17.671	Zlín	CZ	90
-50.083	14.450	Žižkov	CZ	52
+50.083	14.450	Prague	CZ	52
 49.197	16.647	Židenice	CZ	78
 49.563	15.939	Žďár nad Sázavou	CZ	80
 50.327	13.546	Žatec	CZ	89
 49.214	16.573	Žabovřesky	CZ	78
-50.057	14.504	Záběhlice	CZ	52
-50.109	14.517	Vysočany	CZ	52
+50.057	14.504	Prague	CZ	52
+50.109	14.517	Prague	CZ	52
 49.277	16.999	Vyškov	CZ	78
 49.339	17.996	Vsetín	CZ	90
-50.067	14.460	Vršovice	CZ	52
+50.067	14.460	Prague	CZ	52
 49.472	17.971	Valašské Meziříčí	CZ	90
 50.661	14.032	Ústí nad Labem	CZ	89
 49.025	17.647	Uherský Brod	CZ	90
@@ -10387,16 +10367,16 @@ ZW.10	Harare
 49.414	14.658	Tábor	CZ	79
 49.756	16.468	Svitavy	CZ	86
 49.965	16.971	Šumperk	CZ	84
-50.127	14.494	Střížkov	CZ	52
+50.127	14.494	Prague	CZ	52
 49.261	13.902	Strakonice	CZ	79
-50.050	14.317	Stodůlky	CZ	52
-50.076	14.510	Staré Strašnice	CZ	52
+50.050	14.317	Prague	CZ	52
+50.076	14.510	Prague	CZ	52
 50.181	12.640	Sokolov	CZ	81
-50.072	14.404	Smíchov	CZ	52
+50.072	14.404	Prague	CZ	52
 50.230	14.087	Slaný	CZ	88
 49.459	18.143	Rožnov pod Radhoštěm	CZ	90
 49.992	14.654	Říčany	CZ	88
-50.071	14.301	Řepy	CZ	52
+50.071	14.301	Prague	CZ	52
 50.104	13.733	Rakovník	CZ	88
 49.472	17.112	Prostějov	CZ	84
 49.690	14.010	Příbram	CZ	88
@@ -10414,34 +10394,34 @@ ZW.10	Harare
 49.939	17.903	Opava	CZ	85
 49.596	17.252	Olomouc	CZ	84
 50.186	15.042	Nymburk	CZ	88
-50.065	14.440	Nusle	CZ	52
+50.065	14.440	Prague	CZ	52
 49.594	18.010	Nový Jičín	CZ	85
-50.078	14.421	Nové Město	CZ	52
+50.078	14.421	Prague	CZ	52
 50.259	14.518	Neratovice	CZ	88
 50.417	16.163	Náchod	CZ	82
 50.503	13.636	Most	CZ	89
-50.011	14.410	Modřany	CZ	52
+50.011	14.410	Prague	CZ	52
 50.411	14.903	Mladá Boleslav	CZ	88
-50.048	14.462	Michle	CZ	52
+50.048	14.462	Prague	CZ	52
 50.350	14.474	Mělník	CZ	88
 50.357	13.797	Louny	CZ	89
 50.604	13.618	Litvínov	CZ	89
 50.533	14.132	Litoměřice	CZ	89
 49.207	16.695	Líšeň	CZ	78
 50.767	15.056	Liberec	CZ	83
-50.108	14.475	Libeň	CZ	52
-50.133	14.517	Letňany	CZ	52
+50.108	14.475	Prague	CZ	52
+50.133	14.517	Prague	CZ	52
 49.948	15.268	Kutná Hora	CZ	88
 49.298	17.393	Kroměříž	CZ	90
 50.090	17.704	Krnov	CZ	85
-50.042	14.446	Krč	CZ	52
+50.042	14.446	Prague	CZ	52
 50.241	14.311	Kralupy nad Vltavou	CZ	88
-50.074	14.444	Královské Vinohrady	CZ	52
+50.074	14.444	Prague	CZ	52
 49.225	16.590	Královo Pole	CZ	78
-50.067	14.363	Košíře	CZ	52
+50.067	14.363	Prague	CZ	52
 49.599	18.145	Kopřivnice	CZ	85
 50.028	15.200	Kolín	CZ	88
-50.124	14.452	Kobylisy	CZ	52
+50.124	14.452	Prague	CZ	52
 49.396	13.295	Klatovy	CZ	87
 50.147	14.103	Kladno	CZ	88
 49.854	18.542	Karviná	CZ	85
@@ -10454,16 +10434,16 @@ ZW.10	Harare
 50.724	15.171	Jablonec nad Nisou	CZ	83
 49.548	17.735	Hranice	CZ	84
 50.209	15.833	Hradec Králové	CZ	82
-50.105	14.449	Holešovice	CZ	52
+50.105	14.449	Prague	CZ	52
 48.849	17.132	Hodonín	CZ	78
 49.607	15.579	Havlíčkův Brod	CZ	80
 49.780	18.437	Havířov	CZ	85
 49.683	18.350	Frýdek-Místek	CZ	85
-50.101	14.391	Dejvice	CZ	52
+50.101	14.391	Prague	CZ	52
 50.782	14.215	Děčín	CZ	89
 49.951	15.796	Chrudim	CZ	86
 50.460	13.418	Chomutov	CZ	89
-50.037	14.504	Chodov	CZ	52
+50.037	14.504	Prague	CZ	52
 50.080	12.374	Cheb	CZ	81
 49.746	18.626	Český Těšín	CZ	85
 48.974	14.474	České Budějovice	CZ	79
@@ -10471,14 +10451,14 @@ ZW.10	Harare
 49.226	16.530	Bystrc	CZ	78
 49.195	16.608	Brno	CZ	78
 48.759	16.882	Břeclav	CZ	78
-50.035	14.415	Braník	CZ	52
+50.035	14.415	Prague	CZ	52
 50.187	14.663	Brandýs nad Labem-Stará Boleslav	CZ	88
 49.904	18.358	Bohumín	CZ	85
-50.133	14.417	Bohnice	CZ	52
+50.133	14.417	Prague	CZ	52
 49.363	16.644	Blansko	CZ	78
 49.964	14.072	Beroun	CZ	88
 49.782	14.687	Benešov	CZ	88
-50.105	14.580	Černý Most	CZ	52
+50.105	14.580	Prague	CZ	52
 49.193	16.607	Brno střed	CZ	78
 50.727	12.488	Zwickau	DE	13
 49.247	7.370	Zweibrücken	DE	08
@@ -10518,7 +10498,7 @@ ZW.10	Harare
 49.295	8.698	Wiesloch	DE	01
 50.086	8.244	Wiesbaden	DE	05
 50.950	7.551	Wiehl	DE	07
-51.534	7.616	Wickede	DE	07
+51.534	7.616	Dortmund	DE	07
 50.561	8.505	Wetzlar	DE	05
 51.387	7.393	Wetter	DE	07
 53.257	7.927	Westerstede	DE	06
@@ -10551,7 +10531,7 @@ ZW.10	Harare
 51.142	6.284	Wegberg	DE	07
 53.165	7.350	Weener	DE	06
 53.584	9.698	Wedel	DE	10
-51.481	7.143	Wattenscheid	DE	07
+51.481	7.143	Bochum	DE	07
 51.100	6.155	Wassenberg	DE	07
 51.445	8.349	Warstein	DE	07
 51.951	7.988	Warendorf	DE	07
@@ -10895,7 +10875,7 @@ ZW.10	Harare
 49.982	8.280	Mainz	DE	08
 50.150	8.833	Maintal	DE	05
 52.131	11.632	Magdeburg	DE	14
-51.499	7.348	Lütgendortmund	DE	07
+51.499	7.348	Dortmund	DE	07
 51.616	7.529	Lünen	DE	07
 53.251	10.415	Lüneburg	DE	06
 49.481	8.446	Ludwigshafen am Rhein	DE	08
@@ -10914,7 +10894,7 @@ ZW.10	Harare
 52.666	8.238	Lohne	DE	06
 52.188	8.692	Löhne	DE	07
 50.839	7.214	Lohmar	DE	07
-51.044	13.694	Löbtau	DE	13
+51.044	13.694	Dresden	DE	13
 50.896	11.602	Lobeda	DE	15
 51.100	14.667	Löbau	DE	13
 51.674	8.345	Lippstadt	DE	07
@@ -10978,7 +10958,7 @@ ZW.10	Harare
 50.933	6.950	Köln	DE	07
 47.850	12.067	Kolbermoor	DE	02
 50.354	7.579	Koblenz	DE	08
-51.111	13.769	Klotzsche	DE	13
+51.111	13.769	Dresden	DE	13
 48.418	9.908	Klingenstein	DE	01
 51.788	6.139	Kleve	DE	07
 52.408	13.225	Kleinmachnow	DE	11
@@ -11121,7 +11101,7 @@ ZW.10	Harare
 50.948	10.702	Gotha	DE	15
 51.904	10.428	Goslar	DE	06
 51.155	14.989	Görlitz	DE	13
-51.045	13.661	Gorbitz	DE	13
+51.045	13.661	Dresden	DE	13
 48.704	9.652	Göppingen	DE	01
 51.679	6.159	Goch	DE	07
 53.540	10.213	Glinde	DE	10
@@ -11214,7 +11194,7 @@ ZW.10	Harare
 50.029	8.118	Eltville	DE	05
 50.937	6.568	Elsdorf	DE	07
 53.749	9.662	Elmshorn	DE	10
-54.289	10.190	Elmschenhagen	DE	10
+54.289	10.190	Kiel	DE	10
 48.962	10.132	Ellwangen	DE	01
 50.767	7.450	Eitorf	DE	07
 48.695	9.707	Eislingen	DE	01
@@ -11238,7 +11218,7 @@ ZW.10	Harare
 51.795	7.738	Drensteinfurt	DE	07
 50.020	8.696	Dreieich	DE	05
 51.515	7.466	Dortmund	DE	07
-51.501	7.411	Dorstfeld	DE	07
+51.501	7.411	Dortmund	DE	07
 51.662	6.965	Dorsten	DE	07
 51.097	6.832	Dormagen	DE	07
 48.718	10.779	Donauwörth	DE	02
@@ -11307,9 +11287,9 @@ ZW.10	Harare
 51.718	9.186	Brakel	DE	07
 53.333	8.483	Brake (Unterweser)	DE	06
 49.078	9.066	Brackenheim	DE	01
-51.526	7.544	Brackel	DE	07
+51.526	7.544	Dortmund	DE	07
 51.524	6.928	Bottrop	DE	07
-52.417	9.796	Bothfeld	DE	06
+52.417	9.796	Hannover	DE	06
 50.763	6.991	Bornheim	DE	07
 51.124	12.496	Borna	DE	13
 51.844	6.858	Borken	DE	07
@@ -11436,12 +11416,12 @@ ZW.10	Harare
 51.528	11.548	Eisleben Lutherstadt	DE	14
 51.866	12.650	Wittenberg	DE	14
 50.650	11.984	Zeulenroda-Triebes	DE	15
-52.386	9.716	Nordstadt	DE	06
+52.386	9.716	Hannover	DE	06
 48.410	9.951	Eselsberg	DE	01
 48.960	9.065	Sachsenheim	DE	01
 50.179	8.504	Kronberg Tal	DE	05
 48.872	9.273	Remseck am Neckar	DE	01
-50.985	11.058	Krämpfervorstadt	DE	15
+50.985	11.058	Erfurt	DE	15
 52.336	13.413	Blankenfelde-Mahlow	DE	11
 11.788	42.882	Tadjoura	DJ	05
 11.967	43.288	Obock	DJ	04
@@ -11452,12 +11432,12 @@ ZW.10	Harare
 11.562	43.107	Balbala	DJ	07
 55.008	11.911	Vordingborg	DK	20
 55.795	12.451	Virum	DK	17
-56.123	10.151	Viby	DK	18
+56.123	10.151	Århus	DK	18
 56.453	9.402	Viborg	DK	18
 55.709	9.536	Vejle	DK	21
 55.622	12.385	Vallensbæk	DK	17
 54.933	8.867	Tønder	DK	21
-56.194	10.113	Tilst	DK	18
+56.194	10.113	Århus	DK	18
 55.650	12.302	Taastrup	DK	17
 55.060	10.607	Svendborg	DK	21
 55.768	12.197	Stenløse	DK	17
@@ -11496,7 +11476,7 @@ ZW.10	Harare
 55.770	9.701	Hedensted	DK	18
 55.650	12.198	Hedehusene	DK	17
 55.249	9.488	Haderslev	DK	21
-55.583	12.300	Greve	DK	20
+55.583	12.300	Greve Strand	DK	20
 55.667	12.404	Glostrup	DK	17
 55.840	12.069	Frederikssund	DK	17
 57.441	10.537	Frederikshavn	DK	19
@@ -12173,7 +12153,7 @@ ZW.10	Harare
 27.096	-13.416	El Marsa	EH	
 27.142	-13.188	Laayoune	EH	
 26.131	-14.485	Boujdour	EH	
-23.685	-15.958	Dakhla	EH	
+23.685	-15.958	Dakhla	EH	CE
 15.608	39.475	Massawa	ER	06
 15.778	38.451	Keren	ER	01
 14.304	36.606	Himora	ER	04
@@ -12216,7 +12196,7 @@ ZW.10	Harare
 28.477	-16.410	Tacoronte	ES	53
 39.072	-0.266	Tavernes de la Valldigna	ES	60
 39.203	-0.311	Sueca	ES	60
-39.589	2.619	Son Rapinya	ES	07
+39.589	2.619	Palma	ES	07
 39.363	-0.412	Silla	ES	60
 37.383	-5.973	Sevilla	ES	51
 38.396	-0.525	San Vicent del Raspeig	ES	60
@@ -12362,7 +12342,7 @@ ZW.10	Harare
 36.428	-5.146	Estepona	ES	51
 37.391	-5.720	El Viso del Alcor	ES	51
 36.594	-6.233	El Puerto de Santa María	ES	51
-37.939	-1.161	El Palmar	ES	31
+37.939	-1.161	Murcia	ES	31
 39.974	0.013	El Grao	ES	60
 36.776	-2.815	El Ejido	ES	51
 38.478	-0.792	Elda	ES	60
@@ -12417,7 +12397,7 @@ ZW.10	Harare
 39.423	-0.397	Benetússer	ES	60
 36.596	-4.573	Benalmádena	ES	51
 37.491	-2.773	Baza	ES	51
-37.625	-0.988	Barrio de Peral	ES	31
+37.625	-0.988	Cartagena	ES	31
 36.192	-5.922	Barbate	ES	51
 38.096	-3.778	Bailén	ES	51
 37.994	-3.471	Baeza	ES	51
@@ -12425,7 +12405,7 @@ ZW.10	Harare
 38.878	-6.971	Badajoz	ES	57
 37.213	-7.408	Ayamonte	ES	51
 37.225	-3.687	Atarfe	ES	51
-37.600	-0.807	Atamaría	ES	31
+37.600	-0.807	Cartagena	ES	31
 38.345	-0.767	Aspe	ES	60
 28.120	-15.523	Arucas	ES	53
 36.599	-4.535	Arroyo de la Miel	ES	51
@@ -12646,7 +12626,7 @@ ZW.10	Harare
 43.187	-2.503	Ermua	ES	59
 43.304	-2.974	Erandio	ES	59
 41.328	2.095	El Prat de Llobregat	ES	56
-40.553	-3.700	El Goloso	ES	29
+40.553	-3.700	Madrid	ES	29
 43.485	-8.233	Ferrol	ES	58
 40.583	-4.128	El Escorial	ES	29
 43.401	-3.821	El Astillero	ES	39
@@ -12659,10 +12639,10 @@ ZW.10	Harare
 41.350	2.083	Cornellà de Llobregat	ES	56
 40.659	-3.768	Colmenar Viejo	ES	29
 40.635	-4.005	Collado-Villalba	ES	29
-40.445	-3.651	Ciudad Lineal	ES	29
+40.445	-3.651	Madrid	ES	29
 40.001	3.841	Ciutadella	ES	07
 40.159	-3.621	Ciempozuelos	ES	29
-40.462	-3.677	Chamartín	ES	29
+40.462	-3.677	Madrid	ES	29
 43.383	-3.220	Castro-Urdiales	ES	39
 41.278	1.970	Castelldefels	ES	56
 41.617	2.083	Castellar del Vallès	ES	56
@@ -12715,18 +12695,18 @@ ZW.10	Harare
 27.757	-15.579	Playa del Ingles	ES	53
 28.923	-13.666	Puerto del Carmen	ES	53
 35.889	-5.320	Ceuta	ES	CE
-41.418	2.199	Sant Martí	ES	56
+41.418	2.199	Barcelona	ES	56
 38.581	-0.103	l'Alfàs del Pi	ES	60
 37.135	-3.670	Las Gabias	ES	51
-43.253	-2.916	Santutxu	ES	59
+43.253	-2.916	Bilbao	ES	59
 28.385	-16.583	Los Realejos	ES	53
 43.325	-1.927	Pasaia	ES	59
 43.240	-2.886	Basauri	ES	59
-39.551	2.597	Sant Agustí	ES	07
-41.438	2.220	Llefià	ES	56
+39.551	2.597	Palma	ES	07
+41.438	2.220	Badalona	ES	56
 43.536	-5.889	Corvera de Asturias	ES	34
 40.601	-3.708	Tres Cantos	ES	29
-43.540	-5.682	Natahoyo	ES	34
+43.540	-5.682	Gijón	ES	34
 6.887	46.215	Waal	ET	52
 6.176	45.299	Fadhigaradle	ET	52
 7.933	38.717	Ziway	ET	51
@@ -12939,8 +12919,8 @@ ZW.10	Harare
 10.028	39.853	Kobo	ET	46
 7.355	38.675	Arsi Negele	ET	51
 6.443	45.983	Digih Habar Es	ET	52
-10.956	36.505	Chagni	ET	
-10.641	36.947	Shendi	ET	
+10.956	36.505	Chagni	ET	28
+10.641	36.947	Shendi	ET	28
 9.035	38.661	Burayu	ET	51
 8.971	37.761	Guder	ET	51
 14.073	36.568	May Cadera	ET	53
@@ -13028,14 +13008,14 @@ ZW.10	Harare
 61.000	25.500	Hollola	FI	07
 60.170	24.935	Helsinki	FI	01
 61.206	26.038	Heinola	FI	07
-65.177	25.352	Haukipudas	FI	17
+65.177	25.352	Oulu	FI	17
 60.570	27.198	Hamina	FI	08
 60.996	24.464	Hämeenlinna	FI	05
 60.815	23.621	Forssa	FI	05
 60.205	24.652	Espoo	FI	01
 60.392	25.665	Porvoo	FI	01
 62.600	25.733	Äänekoski	FI	13
-60.267	24.847	Myyrmäki	FI	01
+60.267	24.847	Vantaa	FI	01
 60.300	22.300	Väståboland	FI	02
 61.349	22.909	Sastamala	FI	06
 -18.137	178.425	Suva	FJ	01
@@ -13092,7 +13072,7 @@ ZW.10	Harare
 48.782	2.194	Vélizy-Villacoublay	FR	11
 49.033	2.033	Vauréal	FR	11
 45.787	4.925	Vaulx-en-Velin	FR	84
-48.841	2.300	Paris 15 Vaugirard	FR	11
+48.841	2.300	Paris	FR	11
 48.823	2.290	Vanves	FR	11
 47.657	-2.762	Vannes	FR	53
 48.661	6.171	Vandœuvre-lès-Nancy	FR	44
@@ -13115,7 +13095,7 @@ ZW.10	Harare
 49.360	6.160	Thionville	FR	44
 48.765	2.396	Thiais	FR	11
 49.656	3.301	Tergnier	FR	32
-48.864	2.361	Paris 03 Temple	FR	11
+48.864	2.361	Paris	FR	11
 49.025	2.217	Taverny	FR	11
 45.755	4.788	Tassin-la-Demi-Lune	FR	84
 43.234	0.071	Tarbes	FR	76
@@ -13214,14 +13194,14 @@ ZW.10	Harare
 45.894	3.113	Riom	FR	84
 45.817	4.900	Rillieux-la-Pape	FR	84
 47.191	-1.569	Rezé	FR	52
-48.841	2.388	Paris 12 Reuilly	FR	11
+48.841	2.388	Paris	FR	11
 48.111	-1.674	Rennes	FR	53
 49.265	4.029	Reims	FR	44
 48.644	1.830	Rambouillet	FR	11
 47.996	-4.098	Quimper	FR	53
 48.883	2.239	Puteaux	FR	11
 43.407	4.981	Port-de-Bouc	FR	93
-48.857	2.380	Paris 11 Popincourt	FR	11
+48.857	2.380	Paris	FR	11
 49.050	2.100	Pontoise	FR	11
 48.068	-2.966	Pontivy	FR	53
 46.903	6.355	Pontarlier	FR	27
@@ -13237,13 +13217,13 @@ ZW.10	Harare
 42.698	2.895	Perpignan	FR	76
 45.187	0.714	Périgueux	FR	75
 43.311	-0.356	Pau	FR	75
-48.864	2.277	Paris 16 Passy	FR	11
+48.864	2.277	Paris	FR	11
 48.853	2.349	Paris	FR	11
 48.894	2.409	Pantin	FR	11
-48.845	2.347	Paris 05 Panthéon	FR	11
+48.845	2.347	Paris	FR	11
 43.117	1.611	Pamiers	FR	76
 48.718	2.250	Palaiseau	FR	11
-48.856	2.321	Paris 07 Palais-Bourbon	FR	11
+48.856	2.321	Paris	FR	11
 48.767	2.669	Ozoir-la-Ferrière	FR	11
 46.259	5.657	Oyonnax	FR	84
 50.705	1.590	Outreau	FR	32
@@ -13254,10 +13234,10 @@ ZW.10	Harare
 48.748	2.393	Orly	FR	11
 47.902	1.904	Orléans	FR	24
 44.138	4.810	Orange	FR	93
-48.872	2.340	Paris 09 Opéra	FR	11
+48.872	2.340	Paris	FR	11
 47.862	1.899	Olivet	FR	24
 49.626	-1.643	Octeville	FR	28
-48.833	2.326	Paris 14 Observatoire	FR	11
+48.833	2.326	Paris	FR	11
 49.583	3.000	Noyon	FR	32
 48.891	2.465	Noisy-le-Sec	FR	11
 48.850	2.563	Noisy-le-Grand	FR	11
@@ -13313,7 +13293,7 @@ ZW.10	Harare
 49.119	6.173	Metz	FR	44
 44.842	-0.645	Mérignac	FR	75
 43.776	7.504	Menton	FR	93
-48.865	2.398	Paris 20 Ménilmontant	FR	11
+48.865	2.398	Paris	FR	11
 48.546	2.654	Melun	FR	11
 48.960	2.879	Meaux	FR	11
 48.303	-0.614	Mayenne	FR	52
@@ -13336,7 +13316,7 @@ ZW.10	Harare
 48.812	2.439	Maisons-Alfort	FR	11
 46.314	4.828	Mâcon	FR	27
 45.749	4.848	Lyon	FR	84
-48.849	2.330	Paris 06 Luxembourg	FR	11
+48.849	2.330	Paris	FR	11
 48.593	6.494	Lunéville	FR	44
 43.678	4.136	Lunel	FR	76
 48.437	1.464	Lucé	FR	24
@@ -13347,7 +13327,7 @@ ZW.10	Harare
 50.610	3.019	Loos	FR	32
 46.675	5.556	Lons-le-Saunier	FR	27
 48.693	2.294	Longjumeau	FR	11
-50.644	2.987	Lomme	FR	32
+50.644	2.987	Lille	FR	32
 48.835	2.630	Lognes	FR	11
 48.919	2.543	Livry-Gargan	FR	11
 43.920	5.051	L'Isle-sur-la-Sorgue	FR	93
@@ -13423,7 +13403,7 @@ ZW.10	Harare
 48.529	7.715	Illkirch-Graffenstaden	FR	44
 43.120	6.129	Hyères	FR	93
 48.922	2.193	Houilles	FR	11
-48.860	2.351	Paris 04 Hôtel-de-Ville	FR	11
+48.860	2.351	Paris	FR	11
 49.211	-0.307	Hérouville-Saint-Clair	FR	28
 48.990	2.170	Herblay-sur-Seine	FR	11
 50.414	2.965	Hénin-Beaumont	FR	32
@@ -13446,7 +13426,7 @@ ZW.10	Harare
 44.774	-0.614	Gradignan	FR	75
 49.014	2.466	Goussainville	FR	11
 48.987	2.449	Gonesse	FR	11
-48.832	2.356	Paris 13 Gobelins	FR	11
+48.832	2.356	Paris	FR	11
 45.591	4.769	Givors	FR	84
 48.683	2.133	Gif-sur-Yvette	FR	11
 47.693	2.631	Gien	FR	24
@@ -13486,8 +13466,8 @@ ZW.10	Harare
 48.953	2.315	Épinay-sur-Seine	FR	11
 48.183	6.453	Épinal	FR	44
 49.040	3.959	Épernay	FR	44
-48.871	2.356	Paris 10 Entrepôt	FR	11
-48.876	2.318	Paris 08 Élysée	FR	11
+48.871	2.356	Paris	FR	11
+48.876	2.318	Paris	FR	11
 49.287	1.003	Elbeuf	FR	28
 48.784	1.955	Élancourt	FR	11
 45.774	4.778	Écully	FR	84
@@ -13585,8 +13565,8 @@ ZW.10	Harare
 43.664	7.148	Cagnes-sur-Mer	FR	93
 49.186	-0.359	Caen	FR	28
 48.796	2.337	Cachan	FR	11
-48.882	2.382	Paris 19 Buttes-Chaumont	FR	11
-48.892	2.344	Paris 18 Buttes-Montmartre	FR	11
+48.882	2.382	Paris	FR	11
+48.892	2.344	Paris	FR	11
 48.838	2.525	Bry-sur-Marne	FR	11
 48.694	2.492	Brunoy	FR	11
 50.483	2.550	Bruay-la-Buissière	FR	32
@@ -13597,7 +13577,7 @@ ZW.10	Harare
 48.611	2.306	Brétigny-sur-Orge	FR	11
 48.390	-4.486	Brest	FR	53
 46.842	-0.490	Bressuire	FR	75
-48.865	2.343	Paris 02 Bourse	FR	11
+48.865	2.343	Paris	FR	11
 44.947	4.895	Bourg-lès-Valence	FR	84
 48.779	2.318	Bourg-la-Reine	FR	11
 47.083	2.400	Bourges	FR	24
@@ -13629,7 +13609,7 @@ ZW.10	Harare
 47.024	4.839	Beaune	FR	27
 43.493	-1.473	Bayonne	FR	75
 49.277	-0.704	Bayeux	FR	28
-48.883	2.322	Paris 17 Batignolles-Monceau	FR	11
+48.883	2.322	Paris	FR	11
 42.702	9.451	Bastia	FR	94
 48.773	5.161	Bar-le-Duc	FR	44
 43.611	1.499	Balma	FR	76
@@ -13678,33 +13658,33 @@ ZW.10	Harare
 43.311	3.476	Agde	FR	76
 48.961	2.069	Achères	FR	11
 50.105	1.835	Abbeville	FR	32
-48.859	2.342	Paris 01 Louvre	FR	11
+48.859	2.342	Paris	FR	11
 50.617	3.167	Villeneuve-d'Ascq	FR	32
 48.682	2.169	Les Ulis	FR	11
-43.298	5.384	Marseille 01	FR	93
-43.297	5.370	Marseille 02	FR	93
-43.303	5.376	Marseille 03	FR	93
-43.302	5.401	Marseille 04	FR	93
-43.296	5.401	Marseille 05	FR	93
-43.288	5.379	Marseille 06	FR	93
-43.283	5.360	Marseille 07	FR	93
-43.271	5.382	Marseille 08	FR	93
-43.279	5.415	Marseille 10	FR	93
-43.254	5.406	Marseille 09	FR	93
-43.291	5.438	Marseille 11	FR	93
-43.296	5.436	Marseille 12	FR	93
-43.319	5.408	Marseille 13	FR	93
-43.344	5.380	Marseille 14	FR	93
-43.372	5.354	Marseille 15	FR	93
-43.360	5.334	Marseille 16	FR	93
+43.298	5.384	Marseille	FR	93
+43.297	5.370	Marseille	FR	93
+43.303	5.376	Marseille	FR	93
+43.302	5.401	Marseille	FR	93
+43.296	5.401	Marseille	FR	93
+43.288	5.379	Marseille	FR	93
+43.283	5.360	Marseille	FR	93
+43.271	5.382	Marseille	FR	93
+43.279	5.415	Marseille	FR	93
+43.254	5.406	Marseille	FR	93
+43.291	5.438	Marseille	FR	93
+43.296	5.436	Marseille	FR	93
+43.319	5.408	Marseille	FR	93
+43.344	5.380	Marseille	FR	93
+43.372	5.354	Marseille	FR	93
+43.360	5.334	Marseille	FR	93
 48.772	2.019	Saint-Quentin-en-Yvelines	FR	11
 49.039	2.078	Cergy-Pontoise	FR	11
 48.836	2.642	Marne La Vallée	FR	11
-48.847	2.374	Quinze-Vingts	FR	11
+48.847	2.374	Paris	FR	11
 48.810	2.354	Croulebarbe	FR	11
-48.833	2.375	Gare	FR	11
-48.826	2.351	Maison Blanche	FR	11
-48.837	2.358	Salpêtrière	FR	11
+48.833	2.375	Paris	FR	11
+48.826	2.351	Paris	FR	11
+48.837	2.358	Paris	FR	11
 -2.933	10.982	Tchibanga	GA	05
 -0.719	8.782	Port-Gentil	GA	08
 1.599	11.579	Oyem	GA	09
@@ -13729,10 +13709,10 @@ ZW.10	Harare
 50.818	-0.375	Worthing	GB	ENG
 53.302	-1.124	Worksop	GB	ENG
 54.642	-3.544	Workington	GB	ENG
-51.380	-0.244	Worcester Park	GB	ENG
+51.380	-0.244	London	GB	ENG
 52.189	-2.220	Worcester	GB	ENG
-51.600	-0.117	Wood Green	GB	ENG
-51.609	0.023	Woodford Green	GB	ENG
+51.600	-0.117	London	GB	ENG
+51.609	0.023	London	GB	ENG
 53.522	-1.397	Wombwell	GB	ENG
 52.585	-2.123	Wolverhampton	GB	ENG
 51.411	-0.836	Wokingham	GB	ENG
@@ -13746,7 +13726,7 @@ ZW.10	Harare
 51.065	-1.319	Winchester	GB	ENG
 50.783	-1.983	Wimborne Minster	GB	ENG
 53.328	-2.231	Wilmslow	GB	ENG
-51.533	-0.233	Willesden	GB	ENG
+51.533	-0.233	London	GB	ENG
 52.585	-2.059	Willenhall	GB	ENG
 52.581	-1.092	Wigston Magna	GB	ENG
 53.543	-2.637	Wigan	GB	ENG
@@ -13761,17 +13741,17 @@ ZW.10	Harare
 51.372	-0.460	Weybridge	GB	ENG
 51.346	-2.977	Weston-super-Mare	GB	ENG
 51.400	-0.380	West Molesey	GB	ENG
-51.498	-0.136	City of Westminster	GB	ENG
+51.498	-0.136	London	GB	ENG
 53.549	-2.525	Westhoughton	GB	ENG
-51.533	0.017	West Ham	GB	ENG
+51.533	0.017	London	GB	ENG
 51.260	-2.188	Westbury	GB	ENG
 52.519	-1.994	West Bromwich	GB	ENG
 52.930	-1.125	West Bridgford	GB	ENG
-51.552	-0.297	Wembley	GB	ENG
+51.552	-0.297	London	GB	ENG
 51.802	-0.207	Welwyn Garden City	GB	ENG
 52.700	-2.517	Wellington	GB	ENG
 52.303	-0.694	Wellingborough	GB	ENG
-51.462	0.108	Welling	GB	ENG
+51.462	0.108	London	GB	ENG
 52.596	-2.085	Wednesfield	GB	ENG
 52.551	-2.024	Wednesbury	GB	ENG
 53.503	-1.346	Wath upon Dearne	GB	ENG
@@ -13784,15 +13764,15 @@ ZW.10	Harare
 51.811	-0.029	Ware	GB	ENG
 51.387	-0.413	Walton-on-Thames	GB	ENG
 51.848	1.267	Walton-on-the-Naze	GB	ENG
-51.591	-0.021	Walthamstow	GB	ENG
+51.591	-0.021	London	GB	ENG
 51.687	-0.004	Waltham Abbey	GB	ENG
 52.585	-1.984	Walsall	GB	ENG
 54.991	-1.534	Wallsend	GB	ENG
-51.364	-0.154	Wallington	GB	ENG
+51.364	-0.154	London	GB	ENG
 53.423	-3.065	Wallasey	GB	ENG
 53.517	-2.400	Walkden	GB	ENG
 53.683	-1.498	Wakefield	GB	ENG
-51.549	-0.482	Uxbridge	GB	ENG
+51.549	-0.482	London	GB	ENG
 53.449	-2.354	Urmston	GB	ENG
 50.969	0.096	Uckfield	GB	ENG
 55.018	-1.426	Tynemouth	GB	ENG
@@ -13800,8 +13780,8 @@ ZW.10	Harare
 50.265	-5.054	Truro	GB	ENG
 51.319	-2.209	Trowbridge	GB	ENG
 50.919	-1.490	Totton	GB	ENG
-51.633	-0.200	Totteridge	GB	ENG
-51.604	-0.068	Tottenham	GB	ENG
+51.633	-0.200	London	GB	ENG
+51.604	-0.068	London	GB	ENG
 50.462	-3.525	Torquay	GB	ENG
 51.195	0.274	Tonbridge	GB	ENG
 50.902	-3.492	Tiverton	GB	ENG
@@ -13822,15 +13802,15 @@ ZW.10	Harare
 52.774	-1.557	Swadlincote	GB	ENG
 53.125	-1.261	Sutton in Ashfield	GB	ENG
 52.567	-1.817	Sutton Coldfield	GB	ENG
-51.350	-0.200	Sutton	GB	ENG
+51.350	-0.200	London	GB	ENG
 54.905	-1.382	Sunderland	GB	ENG
 51.404	-0.418	Sunbury-on-Thames	GB	ENG
 52.039	0.731	Sudbury	GB	ENG
 51.750	-2.200	Stroud	GB	ENG
 53.450	-2.317	Stretford	GB	ENG
-51.429	-0.132	Streatham	GB	ENG
+51.429	-0.132	London	GB	ENG
 52.192	-1.707	Stratford-upon-Avon	GB	ENG
-51.533	0.000	Stratford	GB	ENG
+51.533	0.000	London	GB	ENG
 52.189	0.998	Stowmarket	GB	ENG
 52.340	-2.280	Stourport-on-Severn	GB	ENG
 52.456	-2.143	Stourbridge	GB	ENG
@@ -13839,7 +13819,7 @@ ZW.10	Harare
 53.410	-2.158	Stockport	GB	ENG
 56.119	-3.937	Stirling	GB	SCT
 51.902	-0.203	Stevenage	GB	ENG
-51.517	-0.043	Stepney	GB	ENG
+51.517	-0.043	London	GB	ENG
 53.267	-1.350	Staveley	GB	ENG
 52.917	-1.267	Stapleford	GB	ENG
 51.523	0.434	Stanford-le-Hope	GB	ENG
@@ -13858,7 +13838,7 @@ ZW.10	Harare
 53.597	-1.280	South Elmsall	GB	ENG
 51.553	0.560	South Benfleet	GB	ENG
 50.904	-1.404	Southampton	GB	ENG
-51.509	-0.371	Southall	GB	ENG
+51.509	-0.371	London	GB	ENG
 52.414	-1.781	Solihull	GB	ENG
 52.493	-1.967	Smethwick	GB	ENG
 51.509	-0.595	Slough	GB	ENG
@@ -13869,7 +13849,7 @@ ZW.10	Harare
 52.710	-2.752	Shrewsbury	GB	ENG
 50.834	-0.274	Shoreham-by-Sea	GB	ENG
 53.833	-1.767	Shipley	GB	ENG
-51.505	-0.221	Shepherds Bush	GB	ENG
+51.505	-0.221	London	GB	ENG
 53.383	-1.466	Sheffield	GB	ENG
 51.273	0.189	Sevenoaks	GB	ENG
 53.783	-1.067	Selby	GB	ENG
@@ -13898,7 +13878,7 @@ ZW.10	Harare
 55.829	-4.214	Rutherglen	GB	SCT
 52.289	-0.602	Rushden	GB	ENG
 53.342	-2.731	Runcorn	GB	ENG
-51.573	-0.423	Ruislip	GB	ENG
+51.573	-0.423	London	GB	ENG
 52.759	-1.937	Rugeley	GB	ENG
 52.371	-1.264	Rugby	GB	ENG
 53.565	-2.123	Royton	GB	ENG
@@ -13907,7 +13887,7 @@ ZW.10	Harare
 50.810	-0.059	Rottingdean	GB	ENG
 53.430	-1.357	Rotherham	GB	ENG
 50.989	-1.500	Romsey	GB	ENG
-51.575	0.186	Romford	GB	ENG
+51.575	0.186	London	GB	ENG
 51.582	0.707	Rochford	GB	ENG
 51.388	0.505	Rochester	GB	ENG
 53.618	-2.155	Rochdale	GB	ENG
@@ -13915,7 +13895,7 @@ ZW.10	Harare
 54.136	-1.528	Ripon	GB	ENG
 53.033	-1.400	Ripley	GB	ENG
 51.639	-0.477	Rickmansworth	GB	ENG
-51.462	-0.306	Richmond	GB	ENG
+51.462	-0.306	London	GB	ENG
 53.319	-3.492	Rhyl	GB	WLS
 53.010	-3.058	Rhosllannerchrugog	GB	WLS
 51.659	-3.449	Rhondda	GB	WLS
@@ -13931,7 +13911,7 @@ ZW.10	Harare
 53.461	-1.344	Rawmarsh	GB	ENG
 51.336	1.418	Ramsgate	GB	ENG
 53.648	-2.317	Ramsbottom	GB	ENG
-51.337	-0.112	Purley	GB	ENG
+51.337	-0.112	London	GB	ENG
 53.795	-1.661	Pudsey	GB	ENG
 53.533	-2.283	Prestwich	GB	ENG
 53.763	-2.705	Preston	GB	ENG
@@ -13948,12 +13928,12 @@ ZW.10	Harare
 51.602	-3.342	Pontypridd	GB	WLS
 51.701	-3.044	Pontypool	GB	WLS
 53.691	-1.313	Pontefract	GB	ENG
-51.645	-0.047	Ponders End	GB	ENG
+51.645	-0.047	London	GB	ENG
 50.360	-4.090	Plymstock	GB	ENG
 50.372	-4.143	Plymouth	GB	ENG
-51.483	0.083	Plumstead	GB	ENG
+51.483	0.083	London	GB	ENG
 51.564	0.509	Pitsea	GB	ENG
-51.594	-0.382	Pinner	GB	ENG
+51.594	-0.382	London	GB	ENG
 54.760	-1.336	Peterlee	GB	ENG
 57.505	-1.784	Peterhead	GB	SCT
 52.574	-0.248	Peterborough	GB	ENG
@@ -13962,13 +13942,13 @@ ZW.10	Harare
 54.666	-2.758	Penrith	GB	ENG
 55.831	-3.226	Penicuik	GB	SCT
 51.439	-3.173	Penarth	GB	WLS
-51.618	-0.110	Palmers Green	GB	ENG
+51.618	-0.110	London	GB	ENG
 55.832	-4.433	Paisley	GB	SCT
 50.436	-3.568	Paignton	GB	ENG
 51.752	-1.256	Oxford	GB	ENG
 52.862	-3.055	Oswestry	GB	ENG
 53.680	-1.580	Ossett	GB	ENG
-51.375	0.098	Orpington	GB	ENG
+51.375	0.098	London	GB	ENG
 53.567	-2.882	Ormskirk	GB	ENG
 54.600	-7.300	Omagh	GB	NIR
 53.541	-2.118	Oldham	GB	ENG
@@ -13978,7 +13958,7 @@ ZW.10	Harare
 52.628	1.298	Norwich	GB	ENG
 53.259	-2.520	Northwich	GB	ENG
 55.016	-1.449	North Shields	GB	ENG
-51.549	-0.368	Northolt	GB	ENG
+51.549	-0.368	London	GB	ENG
 50.829	-0.322	Lancing	GB	ENG
 52.250	-0.883	Northampton	GB	ENG
 54.339	-1.432	Northallerton	GB	ENG
@@ -14012,8 +13992,8 @@ ZW.10	Harare
 53.740	-1.599	Morley	GB	ENG
 53.400	-3.117	Moreton	GB	ENG
 54.068	-2.861	Morecambe	GB	ENG
-51.398	-0.198	Morden	GB	ENG
-51.403	-0.168	Mitcham	GB	ENG
+51.398	-0.198	London	GB	ENG
+51.403	-0.168	London	GB	ENG
 53.673	-1.696	Mirfield	GB	ENG
 52.042	-0.756	Milton Keynes	GB	ENG
 53.550	-2.200	Middleton	GB	ENG
@@ -14092,14 +14072,14 @@ ZW.10	Harare
 53.868	-1.907	Keighley	GB	ENG
 55.829	-4.516	Johnstone	GB	SCT
 54.980	-1.484	Jarrow	GB	ENG
-51.536	-0.103	Islington	GB	ENG
-51.475	-0.342	Isleworth	GB	ENG
+51.536	-0.103	London	GB	ENG
+51.475	-0.342	London	GB	ENG
 55.619	-4.655	Irvine	GB	SCT
 53.443	-2.423	Irlam	GB	ENG
 52.059	1.155	Ipswich	GB	ENG
 57.479	-4.224	Inverness	GB	SCT
 52.971	-1.310	Ilkeston	GB	ENG
-51.558	0.073	Ilford	GB	ENG
+51.558	0.073	London	GB	ENG
 50.860	-1.402	Hythe	GB	ENG
 53.451	-2.079	Hyde	GB	ENG
 53.411	-2.839	Huyton	GB	ENG
@@ -14109,23 +14089,23 @@ ZW.10	Harare
 53.033	-1.200	Hucknall	GB	ENG
 53.500	-1.450	Hoyland Nether	GB	ENG
 50.831	-0.167	Hove	GB	ENG
-51.468	-0.361	Hounslow	GB	ENG
+51.468	-0.361	London	GB	ENG
 54.840	-1.464	Houghton-Le-Spring	GB	ENG
 53.601	-2.550	Horwich	GB	ENG
 51.063	-0.328	Horsham	GB	ENG
 53.843	-1.638	Horsforth	GB	ENG
 51.174	-0.159	Horley	GB	ENG
-51.368	-0.306	Hook	GB	ENG
+51.368	-0.306	London	GB	ENG
 51.761	-0.011	Hoddesdon	GB	ENG
 51.949	-0.285	Hitchin	GB	ENG
 53.533	-2.583	Hindley	GB	ENG
 52.539	-1.376	Hinckley	GB	ENG
 51.629	-0.749	High Wycombe	GB	ENG
-51.550	-0.100	Highbury	GB	ENG
+51.550	-0.100	London	GB	ENG
 55.784	-4.100	High Blantyre	GB	SCT
 54.044	-2.893	Heysham	GB	ENG
 53.327	-3.096	Heswall	GB	ENG
-51.484	-0.376	Heston	GB	ENG
+51.484	-0.376	London	GB	ENG
 51.796	-0.079	Hertford	GB	ENG
 51.373	1.129	Herne Bay	GB	ENG
 52.057	-2.715	Hereford	GB	ENG
@@ -14135,8 +14115,8 @@ ZW.10	Harare
 53.014	-1.354	Heanor	GB	ENG
 53.383	-2.117	Hazel Grove	GB	ENG
 50.998	-0.103	Haywards Heath	GB	ENG
-51.516	-0.423	Hayes	GB	ENG
-51.378	0.017	Hayes	GB	ENG
+51.516	-0.423	London	GB	ENG
+51.378	0.017	London	GB	ENG
 53.467	-2.682	Haydock	GB	ENG
 53.185	-3.026	Hawarden	GB	WLS
 52.082	0.439	Haverhill	GB	ENG
@@ -14148,13 +14128,13 @@ ZW.10	Harare
 51.942	1.284	Harwich	GB	ENG
 51.387	0.304	Hartley	GB	ENG
 54.686	-1.210	Hartlepool	GB	ENG
-51.578	-0.332	Harrow	GB	ENG
+51.578	-0.332	London	GB	ENG
 53.991	-1.537	Harrogate	GB	ENG
 51.817	-0.357	Harpenden	GB	ENG
 51.777	0.112	Harlow	GB	ENG
-51.538	-0.250	Harlesden	GB	ENG
-51.433	-0.383	Hanworth	GB	ENG
-51.413	-0.367	Hampton	GB	ENG
+51.538	-0.250	London	GB	ENG
+51.433	-0.383	London	GB	ENG
+51.413	-0.367	London	GB	ENG
 55.767	-4.033	Hamilton	GB	SCT
 53.717	-1.850	Halifax	GB	ENG
 53.360	-2.831	Halewood	GB	ENG
@@ -14166,7 +14146,7 @@ ZW.10	Harare
 51.235	-0.574	Guildford	GB	ENG
 53.565	-0.076	Grimsby	GB	ENG
 55.948	-4.761	Greenock	GB	SCT
-51.529	-0.355	Greenford	GB	ENG
+51.529	-0.355	London	GB	ENG
 52.608	1.731	Great Yarmouth	GB	ENG
 52.663	-2.011	Great Wyrley	GB	ENG
 53.392	-2.640	Great Sankey	GB	ENG
@@ -14193,18 +14173,18 @@ ZW.10	Harare
 53.383	-0.767	Gainsborough	GB	ENG
 53.833	-2.917	Fylde	GB	ENG
 53.350	-1.550	Fulwood	GB	ENG
-51.480	-0.199	Fulham	GB	ENG
+51.480	-0.199	London	GB	ENG
 51.228	-2.322	Frome	GB	ENG
 51.831	1.244	Frinton-on-Sea	GB	ENG
-51.613	-0.159	Friern Barnet	GB	ENG
+51.613	-0.159	London	GB	ENG
 56.816	-5.112	Fort William	GB	SCT
 53.558	-3.070	Formby	GB	ENG
 51.082	1.167	Folkestone	GB	ENG
 53.245	-3.132	Flint	GB	WLS
 53.925	-3.011	Fleetwood	GB	ENG
 51.283	-0.833	Fleet	GB	ENG
-51.601	-0.195	Finchley	GB	ENG
-51.446	-0.414	Feltham	GB	ENG
+51.601	-0.195	London	GB	ENG
+51.446	-0.414	London	GB	ENG
 54.953	-1.572	Felling	GB	ENG
 51.964	1.351	Felixstowe	GB	ENG
 53.461	-2.929	Fazakerley	GB	ENG
@@ -14221,16 +14201,16 @@ ZW.10	Harare
 52.092	-1.949	Evesham	GB	ENG
 51.370	-0.367	Esher	GB	ENG
 51.331	-0.270	Epsom	GB	ENG
-51.671	-0.027	Enfield Lock	GB	ENG
-51.651	-0.085	Enfield Town	GB	ENG
+51.671	-0.027	London	GB	ENG
+51.651	-0.085	London	GB	ENG
 50.848	-0.937	Emsworth	GB	ENG
 52.400	0.262	Ely	GB	ENG
-51.451	0.052	Eltham	GB	ENG
+51.451	0.052	London	GB	ENG
 53.279	-2.901	Ellesmere Port Town	GB	ENG
 53.685	-1.839	Elland	GB	ENG
 57.649	-3.318	Elgin	GB	SCT
 51.432	-0.552	Egham	GB	ENG
-51.626	-0.058	Edmonton	GB	ENG
+51.626	-0.058	London	GB	ENG
 55.952	-3.196	Edinburgh	GB	SCT
 53.483	-2.333	Eccles	GB	ENG
 51.777	-3.208	Ebbw Vale	GB	WLS
@@ -14270,20 +14250,20 @@ ZW.10	Harare
 51.447	0.214	Dartford	GB	ENG
 54.524	-1.550	Darlington	GB	ENG
 55.733	-3.917	Dalserf	GB	SCT
-51.550	0.167	Dagenham	GB	ENG
+51.550	0.167	London	GB	ENG
 51.654	-3.023	Cwmbran	GB	WLS
 55.947	-3.991	Cumbernauld	GB	SCT
-51.383	-0.100	Croydon	GB	ENG
+51.383	-0.100	London	GB	ENG
 51.370	-0.792	Crowthorne	GB	ENG
 51.061	0.163	Crowborough	GB	ENG
-51.557	-0.215	Cricklewood	GB	ENG
+51.557	-0.215	London	GB	ENG
 53.098	-2.442	Crewe	GB	ENG
 51.113	-0.183	Crawley	GB	ENG
 55.087	-1.586	Cramlington	GB	ENG
 51.732	-1.206	Cowley	GB	ENG
 50.763	-1.298	Cowes	GB	ENG
 52.407	-1.512	Coventry	GB	ENG
-51.320	-0.141	Coulsdon	GB	ENG
+51.320	-0.141	London	GB	ENG
 52.496	-0.689	Corby	GB	ENG
 54.854	-1.832	Consett	GB	ENG
 53.482	-1.232	Conisbrough	GB	ENG
@@ -14305,14 +14285,14 @@ ZW.10	Harare
 51.719	-1.971	Cirencester	GB	ENG
 50.736	-1.781	Christchurch	GB	ENG
 53.650	-2.617	Chorley	GB	ENG
-51.417	0.069	Chislehurst	GB	ENG
+51.417	0.069	London	GB	ENG
 51.460	-2.125	Chippenham	GB	ENG
-51.630	0.001	Chingford	GB	ENG
+51.630	0.001	London	GB	ENG
 50.837	-0.780	Chichester	GB	ENG
 54.859	-1.574	Chester-le-Street	GB	ENG
 53.250	-1.417	Chesterfield	GB	ENG
 53.191	-2.892	Chester	GB	ENG
-51.362	-0.304	Chessington	GB	ENG
+51.362	-0.304	London	GB	ENG
 51.700	-0.030	Cheshunt	GB	ENG
 51.700	-0.600	Chesham	GB	ENG
 51.388	-0.508	Chertsey	GB	ENG
@@ -14322,12 +14302,12 @@ ZW.10	Harare
 51.379	0.528	Chatham	GB	ENG
 53.465	-1.472	Chapeltown	GB	ENG
 51.609	-0.556	Chalfont Saint Peter	GB	ENG
-51.445	-0.020	Catford	GB	ENG
+51.445	-0.020	London	GB	ENG
 51.282	-0.079	Caterham	GB	ENG
 54.574	-5.885	Castlereagh	GB	NIR
 53.726	-1.363	Castleford	GB	ENG
 51.759	-1.594	Carterton	GB	ENG
-51.368	-0.168	Carshalton	GB	ENG
+51.368	-0.168	London	GB	ENG
 54.716	-5.806	Carrickfergus	GB	NIR
 51.856	-4.305	Carmarthen	GB	WLS
 54.895	-2.938	Carlisle	GB	ENG
@@ -14398,7 +14378,7 @@ ZW.10	Harare
 51.017	-4.208	Bideford	GB	ENG
 53.117	-2.176	Biddulph	GB	ENG
 51.900	-1.154	Bicester	GB	ENG
-51.442	0.149	Bexley	GB	ENG
+51.442	0.149	London	GB	ENG
 50.850	0.471	Bexhill-on-Sea	GB	ENG
 53.846	-0.423	Beverley	GB	ENG
 51.760	-0.565	Berkhamsted	GB	ENG
@@ -14409,7 +14389,7 @@ ZW.10	Harare
 52.479	-1.469	Bedworth	GB	ENG
 55.131	-1.593	Bedlington	GB	ENG
 52.135	-0.466	Bedford	GB	ENG
-51.409	-0.025	Beckenham	GB	ENG
+51.409	-0.025	London	GB	ENG
 53.350	-3.017	Bebington	GB	ENG
 55.915	-4.333	Bearsden	GB	SCT
 53.703	-1.634	Batley	GB	ENG
@@ -14423,9 +14403,9 @@ ZW.10	Harare
 55.799	-4.393	Barrhead	GB	SCT
 51.080	-4.058	Barnstaple	GB	ENG
 53.550	-1.483	Barnsley	GB	ENG
-51.650	-0.200	Barnet	GB	ENG
-51.474	-0.248	Barnes	GB	ENG
-51.533	0.083	Barking	GB	ENG
+51.650	-0.200	London	GB	ENG
+51.474	-0.248	London	GB	ENG
+51.533	0.083	London	GB	ENG
 51.322	-0.207	Banstead	GB	ENG
 54.661	-5.668	Bangor	GB	NIR
 53.228	-4.129	Bangor	GB	WLS
@@ -14457,7 +14437,7 @@ ZW.10	Harare
 51.248	-0.764	Aldershot	GB	ENG
 55.866	-3.980	Airdrie	GB	SCT
 53.571	-1.185	Adwick le Street	GB	ENG
-51.509	-0.276	Acton	GB	ENG
+51.509	-0.276	London	GB	ENG
 53.754	-2.359	Accrington	GB	ENG
 51.671	-1.283	Abingdon	GB	ENG
 52.415	-4.083	Aberystwyth	GB	WLS
@@ -14466,7 +14446,7 @@ ZW.10	Harare
 51.622	-3.455	Tonypandy	GB	WLS
 51.668	-3.208	Blackwood	GB	WLS
 51.412	-2.201	Neston	GB	ENG
-51.541	-0.143	Camden Town	GB	ENG
+51.541	-0.143	London	GB	ENG
 52.677	-2.449	Telford	GB	ENG
 54.447	-6.387	Craigavon	GB	NIR
 51.681	-0.394	North Watford	GB	ENG
@@ -14476,29 +14456,29 @@ ZW.10	Harare
 51.586	-0.555	Gerrards Cross	GB	ENG
 55.901	-4.450	Erskine	GB	SCT
 53.378	-2.333	Hale	GB	ENG
-51.543	-0.150	Chalk Farm	GB	ENG
+51.543	-0.150	London	GB	ENG
 51.675	-0.607	Amersham on the Hill	GB	ENG
-51.511	-0.057	Shadwell	GB	ENG
-51.362	-0.094	South Croydon	GB	ENG
-51.391	-0.298	Surbiton	GB	ENG
+51.511	-0.057	London	GB	ENG
+51.362	-0.094	London	GB	ENG
+51.391	-0.298	London	GB	ENG
 53.505	-2.166	Failsworth	GB	ENG
 53.562	-2.325	Radcliffe	GB	ENG
 50.807	-1.900	Ferndown	GB	ENG
 52.577	-1.315	Earl Shilton	GB	ENG
 51.114	-0.862	Bordon	GB	ENG
 53.743	-2.997	Lytham St Annes	GB	ENG
-51.667	-0.170	Hadley Wood	GB	ENG
-51.591	-0.142	Muswell Hill	GB	ENG
+51.667	-0.170	London	GB	ENG
+51.591	-0.142	London	GB	ENG
 53.829	-1.538	Chapel Allerton	GB	ENG
-51.465	0.008	Blackheath	GB	ENG
+51.465	0.008	London	GB	ENG
 52.090	-0.499	Kempston Hardwick	GB	ENG
 51.427	-0.920	Lower Earley	GB	ENG
 52.435	-1.997	Bartley Green	GB	ENG
-51.487	0.107	Abbey Wood	GB	ENG
-51.514	-0.323	West Ealing	GB	ENG
-51.576	-0.200	Golders Green	GB	ENG
+51.487	0.107	London	GB	ENG
+51.514	-0.323	London	GB	ENG
+51.576	-0.200	London	GB	ENG
 51.522	0.581	Canvey Island	GB	ENG
-51.444	-0.185	Earlsfield	GB	ENG
+51.444	-0.185	London	GB	ENG
 53.414	-2.909	Old Swan	GB	ENG
 50.793	-0.007	Peacehaven	GB	ENG
 51.979	-0.227	Letchworth Garden City	GB	ENG
@@ -14509,18 +14489,18 @@ ZW.10	Harare
 53.368	-1.845	High Peak	GB	ENG
 50.784	-0.969	Hayling Island	GB	ENG
 58.219	-6.388	Isle of Lewis	GB	SCT
-51.582	-0.100	Harringay	GB	ENG
-51.514	0.019	Canning Town	GB	ENG
-51.549	0.049	Manor Park	GB	ENG
+51.582	-0.100	London	GB	ENG
+51.514	0.019	London	GB	ENG
+51.549	0.049	London	GB	ENG
 53.367	-2.894	Allerton	GB	ENG
 53.545	-2.140	Chadderton	GB	ENG
-51.504	0.120	Thamesmead	GB	ENG
-51.464	-0.037	Brockley	GB	ENG
+51.504	0.120	London	GB	ENG
+51.464	-0.037	London	GB	ENG
 55.796	-4.095	Blantyre	GB	SCT
 55.971	-4.579	Vale of Leven	GB	SCT
 55.827	-4.057	Viewpark	GB	SCT
 53.393	-1.458	Burngreave	GB	ENG
-51.567	-0.134	Archway	GB	ENG
+51.567	-0.134	London	GB	ENG
 52.882	-1.487	Sinfin	GB	ENG
 52.561	-0.109	Primrose Place	GB	ENG
 12.053	-61.752	Saint George's	GD	03
@@ -14977,142 +14957,142 @@ ZW.10	Harare
 6.249	-57.516	New Amsterdam	GY	13
 6.008	-58.307	Linden	GY	18
 6.804	-58.155	Georgetown	GY	12
-22.371	114.113	Tsuen Wan	HK	NTW
-22.433	114.033	Yuen Long San Hui	HK	NYL
-22.448	114.032	Yuen Long Kau Hui	HK	NYL
-22.445	114.026	Yuen Long	HK	NYL
-22.450	114.017	Yeung Uk Tsuen	HK	NTW
-22.296	114.236	Yau Tong	HK	KKT
-22.314	114.169	Yau Ma Tei	HK	KYT
-22.350	114.183	Wong Tai Sin	HK	KWT
-22.390	114.192	Wo Che	HK	NST
-22.340	114.187	Wang Tau Hom	HK	KKC
-22.281	114.173	Wan Chai	HK	HWC
-22.255	114.136	Wah Fu	HK	HSO
-22.399	113.976	Tuen Mun San Hui	HK	NTM
-22.392	113.972	Tuen Mun	HK	NTM
-22.352	114.200	Tsz Wan Shan	HK	KWT
-22.350	114.100	Tsing Yi Town	HK	NKT
-22.300	114.167	Tsim Sha Tsui	HK	KKC
-22.328	114.250	Tseung Kwan O	HK	NSK
-22.317	114.191	To Kwa Wan	HK	KKC
-22.299	114.251	Tiu Keng Leng	HK	KKT
-22.251	114.147	Tin Wan	HK	HSO
-22.457	114.002	Tin Shui Wai	HK	NYL
-22.370	114.079	Ting Kau	HK	NTW
-22.367	114.123	Tai Wo Hau	HK	NKT
-22.373	114.179	Tai Wai	HK	NST
-22.406	114.224	Tai Shui Hang	HK	NST
-22.450	114.169	Tai Po	HK	NTP
-22.474	114.235	Tai Mei Tuk	HK	NTP
-22.321	114.163	Tai Kok Tsui	HK	KYT
-22.382	114.213	Siu Lek Yuen	HK	NST
-22.468	114.208	Shuen Wan	HK	NTP
-22.517	114.117	Sheung Shui	HK	NNO
-22.233	114.251	Shek O	HK	HSO
-22.366	114.140	Shek Lei	HK	NKT
-22.331	114.168	Shek Kip Mei	HK	KSS
-22.378	114.198	Sha Tin Wai	HK	NST
-22.383	114.183	Sha Tin	HK	NST
-22.367	114.050	Sham Tseng	HK	NTW
-22.330	114.159	Sham Shui Po	HK	KSS
-22.320	114.235	Sau Mau Ping	HK	KKT
-22.372	114.184	San Tin	HK	NST
-22.502	114.069	San Tin	HK	NYL
-22.335	114.197	San Po Kong	HK	KWT
-22.284	114.223	Sai Wan Ho	HK	HEA
-22.383	114.267	Sai Kung	HK	NSK
-22.269	114.129	Pok Fu Lam	HK	HSO
-22.441	114.006	Ping Shan	HK	NYL
-22.279	113.943	San Tung Chung Hang	HK	NIS
-22.279	114.118	Mount Davis	HK	HCW
-22.319	114.171	Mong Kok	HK	KYT
-22.284	114.150	Mid Levels	HK	HCW
-22.321	114.187	Ma Tau Wai	HK	KKC
-22.406	114.241	Ma On Shan	HK	NST
-22.276	114.184	Leighton Hill	HK	HWC
-22.309	114.236	Lam Tin	HK	KKT
-22.312	114.222	Kwun Tong	HK	KKT
-22.368	114.139	Kwai Chung	HK	NKT
-22.333	114.180	Kowloon Tong	HK	KKC
-22.330	114.192	Kowloon City	HK	KKC
-22.283	114.130	Kennedy Town	HK	HCW
-22.441	114.060	Kam Tin	HK	NYL
-22.463	114.155	Hong Lok Yuen	HK	NTP
+22.371	114.113	Hong Kong	HK	
+22.433	114.033	Hong Kong	HK	
+22.448	114.032	Hong Kong	HK	
+22.445	114.026	Hong Kong	HK	
+22.450	114.017	Hong Kong	HK	
+22.296	114.236	Hong Kong	HK	
+22.314	114.169	Hong Kong	HK	
+22.350	114.183	Hong Kong	HK	
+22.390	114.192	Hong Kong	HK	
+22.340	114.187	Hong Kong	HK	
+22.281	114.173	Hong Kong	HK	
+22.255	114.136	Hong Kong	HK	
+22.399	113.976	Hong Kong	HK	
+22.392	113.972	Hong Kong	HK	
+22.352	114.200	Hong Kong	HK	
+22.350	114.100	Hong Kong	HK	
+22.300	114.167	Hong Kong	HK	
+22.328	114.250	Hong Kong	HK	
+22.317	114.191	Hong Kong	HK	
+22.299	114.251	Hong Kong	HK	
+22.251	114.147	Hong Kong	HK	
+22.457	114.002	Hong Kong	HK	
+22.370	114.079	Hong Kong	HK	
+22.367	114.123	Hong Kong	HK	
+22.373	114.179	Hong Kong	HK	
+22.406	114.224	Hong Kong	HK	
+22.450	114.169	Hong Kong	HK	
+22.474	114.235	Hong Kong	HK	
+22.321	114.163	Hong Kong	HK	
+22.382	114.213	Hong Kong	HK	
+22.468	114.208	Hong Kong	HK	
+22.517	114.117	Hong Kong	HK	
+22.233	114.251	Hong Kong	HK	
+22.366	114.140	Hong Kong	HK	
+22.331	114.168	Hong Kong	HK	
+22.378	114.198	Hong Kong	HK	
+22.383	114.183	Hong Kong	HK	
+22.367	114.050	Hong Kong	HK	
+22.330	114.159	Hong Kong	HK	
+22.320	114.235	Hong Kong	HK	
+22.372	114.184	Hong Kong	HK	
+22.502	114.069	Hong Kong	HK	
+22.335	114.197	Hong Kong	HK	
+22.284	114.223	Hong Kong	HK	
+22.383	114.267	Hong Kong	HK	
+22.269	114.129	Hong Kong	HK	
+22.441	114.006	Hong Kong	HK	
+22.279	113.943	Hong Kong	HK	
+22.279	114.118	Hong Kong	HK	
+22.319	114.171	Hong Kong	HK	
+22.284	114.150	Hong Kong	HK	
+22.321	114.187	Hong Kong	HK	
+22.406	114.241	Hong Kong	HK	
+22.276	114.184	Hong Kong	HK	
+22.309	114.236	Hong Kong	HK	
+22.312	114.222	Hong Kong	HK	
+22.368	114.139	Hong Kong	HK	
+22.333	114.180	Hong Kong	HK	
+22.330	114.192	Hong Kong	HK	
+22.283	114.130	Hong Kong	HK	
+22.441	114.060	Hong Kong	HK	
+22.463	114.155	Hong Kong	HK	
 22.278	114.175	Hong Kong	HK	
-22.316	114.182	Ho Man Tin	HK	KKC
-22.248	114.153	Aberdeen	HK	HSO
-22.447	113.992	Ha Tsuen	HK	NYL
-22.318	114.270	Hang Hau	HK	NSK
-22.398	114.193	Fo Tan	HK	NST
-22.495	114.139	Fanling	HK	NNO
-22.300	114.017	Discovery Bay	HK	NIS
-22.345	114.193	Chuk Yuen	HK	KWT
-22.211	114.028	Cheung Chau	HK	NIS
-22.218	114.212	Chek Chue	HK	HSO
-22.288	114.144	Victoria	HK	HCW
-22.289	114.194	Fortress Hill	HK	HEA
-22.305	114.170	Jordan	HK	KYT
-22.240	114.170	Wong Chuk Hang	HK	HSO
-22.284	114.216	Tai Koo	HK	HEA
-22.288	113.942	Tung Chung	HK	NIS
-22.325	114.191	Sung Wong Toi	HK	KKC
-22.341	114.157	So Uk	HK	KSS
-22.387	114.203	City One	HK	NST
-22.337	114.139	Mei Foo	HK	KSS
-22.322	114.176	Kadoorie	HK	KKC
-22.324	114.197	Kai Tak	HK	KKC
-22.262	114.156	The Peak	HK	HCW
-22.241	114.158	Lei Tung	HK	HSO
-22.376	114.196	Pok Hong	HK	NST
-22.372	114.198	Shui Chuen O	HK	NST
-22.324	114.179	Prince Edward	HK	KKC
-22.376	114.111	Discovery Park	HK	NTW
-22.328	114.154	Nam Cheong	HK	KSS
-22.319	114.157	Olympic	HK	KYT
-22.305	114.190	Whampoa	HK	KKC
-22.306	114.229	Laguna City	HK	KKT
-22.334	114.214	Choi Wan	HK	KWT
-22.371	114.187	Sun Tin Wai	HK	NST
-22.446	114.092	Pat Heung	HK	NYL
-22.376	113.963	Butterfly	HK	NTM
-22.467	114.048	Fairview Park	HK	NYL
-22.425	114.036	Shap Pat Heung	HK	NYL
-22.244	114.148	South Horizons	HK	HSO
-22.293	114.272	LOHAS Park	HK	NSK
-22.283	114.200	Braemar Hill	HK	HEA
-22.310	114.188	Hok Yuen	HK	KKC
-22.307	114.191	Laguna Verde	HK	KKC
-22.430	114.242	Wu Kai Sha	HK	NST
-22.426	114.241	Lee On	HK	NST
-22.423	114.237	Kam Ying	HK	NST
-22.381	113.979	Sam Shing	HK	NTM
-22.282	114.225	Aldrich Bay	HK	HEA
-22.290	114.193	City Garden	HK	HEA
-22.365	114.175	Keng Hau	HK	NST
-22.336	114.156	Un Chau Estate	HK	KSS
-22.337	114.167	Pak Tin Estate	HK	KSS
-22.334	114.165	Shek Kip Mei Estate	HK	KSS
-22.336	114.140	Mei Foo Sun Chuen	HK	KSS
-22.332	114.147	Hoi Lai Estate	HK	KSS
-22.329	114.154	Fu Cheong Estate	HK	KSS
-22.342	114.157	So Uk Estate	HK	KSS
-22.262	114.249	Siu Sai Wan Estate	HK	HEA
-22.286	114.219	Taikoo Shing	HK	HEA
-22.277	114.241	Heng Fa Chuen	HK	HEA
-22.278	114.223	Yiu Tung Estate	HK	HEA
-22.241	114.155	Lei Tung Estate	HK	HSO
-22.244	114.146	South Horizons (Estate)	HK	HSO
-22.305	114.189	Whampoa Garden	HK	KKC
-22.312	114.179	Oi Man Estate	HK	KKC
-22.330	114.203	Tak Long Estate	HK	KKC
-22.346	114.192	Chuk Yuen North Estate	HK	KWT
-22.332	114.193	Tung Tau Estate	HK	KWT
-22.336	114.206	Choi Hung Estate	HK	KWT
-22.333	114.213	Choi Wan Estate (I & II)	HK	KWT
-22.339	114.194	Lower Wong Tai Sin Estate (I & II)	HK	KWT
-22.351	114.201	Tsz Ching Estate	HK	KWT
-22.340	114.187	Wang Tau Hom Estate	HK	KWT
+22.316	114.182	Hong Kong	HK	
+22.248	114.153	Hong Kong	HK	
+22.447	113.992	Hong Kong	HK	
+22.318	114.270	Hong Kong	HK	
+22.398	114.193	Hong Kong	HK	
+22.495	114.139	Hong Kong	HK	
+22.300	114.017	Hong Kong	HK	
+22.345	114.193	Hong Kong	HK	
+22.211	114.028	Hong Kong	HK	
+22.218	114.212	Hong Kong	HK	
+22.288	114.144	Hong Kong	HK	
+22.289	114.194	Hong Kong	HK	
+22.305	114.170	Hong Kong	HK	
+22.240	114.170	Hong Kong	HK	
+22.284	114.216	Hong Kong	HK	
+22.288	113.942	Hong Kong	HK	
+22.325	114.191	Hong Kong	HK	
+22.341	114.157	Hong Kong	HK	
+22.387	114.203	Hong Kong	HK	
+22.337	114.139	Hong Kong	HK	
+22.322	114.176	Hong Kong	HK	
+22.324	114.197	Hong Kong	HK	
+22.262	114.156	Hong Kong	HK	
+22.241	114.158	Hong Kong	HK	
+22.376	114.196	Hong Kong	HK	
+22.372	114.198	Hong Kong	HK	
+22.324	114.179	Hong Kong	HK	
+22.376	114.111	Hong Kong	HK	
+22.328	114.154	Hong Kong	HK	
+22.319	114.157	Hong Kong	HK	
+22.305	114.190	Hong Kong	HK	
+22.306	114.229	Hong Kong	HK	
+22.334	114.214	Hong Kong	HK	
+22.371	114.187	Hong Kong	HK	
+22.446	114.092	Hong Kong	HK	
+22.376	113.963	Hong Kong	HK	
+22.467	114.048	Hong Kong	HK	
+22.425	114.036	Hong Kong	HK	
+22.244	114.148	Hong Kong	HK	
+22.293	114.272	Hong Kong	HK	
+22.283	114.200	Hong Kong	HK	
+22.310	114.188	Hong Kong	HK	
+22.307	114.191	Hong Kong	HK	
+22.430	114.242	Hong Kong	HK	
+22.426	114.241	Hong Kong	HK	
+22.423	114.237	Hong Kong	HK	
+22.381	113.979	Hong Kong	HK	
+22.282	114.225	Hong Kong	HK	
+22.290	114.193	Hong Kong	HK	
+22.365	114.175	Hong Kong	HK	
+22.336	114.156	Hong Kong	HK	
+22.337	114.167	Hong Kong	HK	
+22.334	114.165	Hong Kong	HK	
+22.336	114.140	Hong Kong	HK	
+22.332	114.147	Hong Kong	HK	
+22.329	114.154	Hong Kong	HK	
+22.342	114.157	Hong Kong	HK	
+22.262	114.249	Hong Kong	HK	
+22.286	114.219	Hong Kong	HK	
+22.277	114.241	Hong Kong	HK	
+22.278	114.223	Hong Kong	HK	
+22.241	114.155	Hong Kong	HK	
+22.244	114.146	Hong Kong	HK	
+22.305	114.189	Hong Kong	HK	
+22.312	114.179	Hong Kong	HK	
+22.330	114.203	Hong Kong	HK	
+22.346	114.192	Hong Kong	HK	
+22.332	114.193	Hong Kong	HK	
+22.336	114.206	Hong Kong	HK	
+22.333	114.213	Hong Kong	HK	
+22.339	114.194	Hong Kong	HK	
+22.351	114.201	Hong Kong	HK	
+22.340	114.187	Hong Kong	HK	
 15.826	-87.930	Puerto Cortez	HN	06
 15.138	-87.128	Yoro	HN	18
 15.067	-87.283	Yorito	HN	18
@@ -15266,7 +15246,6 @@ ZW.10	Harare
 46.683	21.100	Békéscsaba	HU	03
 46.767	21.133	Békés	HU	03
 47.617	21.350	Balmazújváros	HU	10
-47.190	20.005	Abony	HU	16
 46.837	16.844	Zalaegerszeg	HU	24
 47.093	17.911	Veszprém	HU	23
 47.646	19.295	Veresegyház	HU	16
@@ -15278,6 +15257,7 @@ ZW.10	Harare
 46.882	17.441	Tapolca	HU	23
 47.231	16.622	Szombathely	HU	22
 47.344	19.043	Szigetszentmiklós	HU	16
+47.322	19.003	Szigethalom	HU	16
 47.669	19.076	Szentendre	HU	16
 46.347	18.712	Szekszárd	HU	21
 47.190	18.410	Székesfehérvár	HU	08
@@ -15286,7 +15266,9 @@ ZW.10	Harare
 46.904	18.058	Siófok	HU	17
 47.254	16.935	Sárvár	HU	22
 48.099	19.803	Salgótarján	HU	14
+47.642	19.028	Pomáz	HU	16
 46.076	18.228	Pécs	HU	02
+47.490	19.342	Pécel	HU	16
 47.330	17.467	Pápa	HU	23
 46.622	18.856	Paks	HU	21
 47.487	18.312	Oroszlány	HU	12
@@ -15308,6 +15290,7 @@ ZW.10	Harare
 47.667	19.683	Hatvan	HU	11
 47.683	17.635	Győr	HU	09
 47.783	19.928	Gyöngyös	HU	11
+47.427	19.401	Gyömrő	HU	16
 47.384	19.221	Gyál	HU	16
 47.597	19.355	Gödöllő	HU	16
 47.683	19.134	Göd	HU	16
@@ -15322,6 +15305,8 @@ ZW.10	Harare
 47.173	19.800	Cegléd	HU	16
 47.498	19.040	Budapest	HU	05
 47.462	18.958	Budaörs	HU	16
+47.511	18.927	Budakeszi	HU	16
+47.471	18.819	Biatorbágy	HU	16
 46.183	18.953	Baja	HU	01
 47.102	17.559	Ajka	HU	23
 2.898	98.523	Tongging	ID	26
@@ -15635,7 +15620,7 @@ ZW.10	Harare
 -3.252	104.676	Indralaya	ID	32
 -7.601	110.819	Grogol	ID	07
 -7.154	112.656	Gresik	ID	08
-0.537	123.063	Gorontalo	ID	34
+0.537	123.062	Gorontalo	ID	34
 -8.175	112.636	Gongdanglegi Kulon	ID	08
 -7.607	109.514	Gombong	ID	07
 -7.770	110.294	Godean	ID	10
@@ -15670,7 +15655,7 @@ ZW.10	Harare
 -6.237	106.696	Ciputat	ID	30
 -6.872	107.543	Cimahi	ID	30
 -6.939	107.753	Cileunyi	ID	30
--6.395	106.959	Cileungsir	ID	30
+-6.395	106.959	Cileungsi	ID	30
 -6.014	106.054	Cilegon	ID	33
 -7.726	109.009	Cilacap	ID	07
 -6.261	107.153	Cikarang	ID	30
@@ -15734,6 +15719,7 @@ ZW.10	Harare
 -6.802	108.631	Astanajapura	ID	30
 -6.645	108.410	Arjawinangun	ID	30
 -2.418	115.249	Amuntai	ID	12
+-0.869	121.584	Ampana	ID	21
 -3.696	128.183	Ambon	ID	28
 -7.263	110.397	Ambarawa	ID	07
 -3.340	128.920	Amahai	ID	28
@@ -15793,7 +15779,7 @@ ZW.10	Harare
 52.654	-7.252	Kilkenny	IE	L
 53.141	-6.063	Greystones	IE	L
 53.272	-9.051	Galway	IE	C
-53.389	-6.297	Finglas	IE	L
+53.389	-6.297	Dublin	IE	L
 52.844	-8.986	Ennis	IE	M
 53.294	-6.136	Dún Laoghaire	IE	L
 54.000	-6.417	Dundalk	IE	L
@@ -18669,6 +18655,7 @@ ZW.10	Harare
 22.108	88.079	Monoharpur	IN	28
 34.074	74.853	Badāmibāgh	IN	12
 34.077	74.706	Soyībug	IN	12
+34.393	74.340	Hanjishart	IN	12
 32.644	74.911	Brāhmanān di Bāri	IN	12
 29.354	76.977	Kheri Nāngal	IN	10
 28.653	76.952	Jharoda Kalān	IN	07
@@ -19670,6 +19657,7 @@ ZW.10	Harare
 20.414	72.832	Nani Daman	IN	52
 23.166	88.589	Cooper's Camp	IN	28
 26.473	83.863	Baeiapur	IN	36
+34.393	74.340	Hanjishart	IN	12
 37.149	42.686	Zaxo	IQ	08
 30.036	47.920	Umm Qaşr	IQ	02
 34.888	44.633	Ţūz Khūrmātū	IQ	18
@@ -20004,7 +19992,7 @@ ZW.10	Harare
 29.579	50.517	Bandar-e Genāveh	IR	22
 36.727	53.809	Galūgāh	IR	35
 37.273	55.434	Gālīkesh	IR	37
-37.224	49.313	Fūman	IR	08
+37.224	49.312	Fūman	IR	08
 35.757	52.771	Fīrūzkūh	IR	26
 28.845	52.572	Fīrūzābād	IR	07
 35.516	51.623	Ferūnābād	IR	26
@@ -20348,7 +20336,7 @@ ZW.10	Harare
 41.718	13.614	Sora	IT	07
 46.169	9.871	Sondrio	IT	09
 40.873	14.439	Somma Vesuviana	IT	04
-40.846	14.193	Soccavo	IT	04
+40.846	14.193	Naples	IT	04
 43.318	11.331	Siena	IT	16
 41.500	13.062	Sezze	IT	07
 45.647	9.143	Seveso	IT	09
@@ -20361,7 +20349,7 @@ ZW.10	Harare
 43.716	13.209	Senigallia	IT	10
 45.576	9.126	Senago	IT	09
 45.492	9.298	Segrate	IT	09
-40.900	14.267	Secondigliano	IT	04
+40.900	14.267	Naples	IT	04
 45.713	11.357	Schio	IT	20
 43.754	11.188	Scandicci	IT	16
 44.598	10.696	Scandiano	IT	05
@@ -20395,7 +20383,7 @@ ZW.10	Harare
 41.706	15.728	San Giovanni Rotondo	IT	13
 45.382	11.045	San Giovanni Lupatoto	IT	20
 44.638	11.184	San Giovanni in Persiceto	IT	05
-40.838	14.306	San Giovanni a Teduccio	IT	04
+40.838	14.306	Naples	IT	04
 40.833	14.342	San Giorgio a Cremano	IT	04
 45.410	9.268	San Donato Milanese	IT	09
 45.630	12.568	San Donà di Piave	IT	20
@@ -20431,7 +20419,7 @@ ZW.10	Harare
 43.880	11.097	Prato	IT	16
 40.844	14.095	Pozzuoli	IT	04
 40.642	15.808	Potenza	IT	02
-40.813	14.200	Posillipo	IT	04
+40.813	14.200	Naples	IT	04
 40.834	8.405	Porto Torres	IT	14
 43.253	13.760	Porto Sant'Elpidio	IT	10
 43.178	13.794	Porto San Giorgio	IT	10
@@ -20439,23 +20427,23 @@ ZW.10	Harare
 43.305	13.721	Civitanova Marche	IT	10
 40.816	14.337	Portici	IT	04
 45.957	12.661	Pordenone	IT	06
-40.854	14.330	Ponticelli	IT	04
+40.854	14.330	Naples	IT	04
 43.661	10.631	Pontedera	IT	16
 40.746	14.497	Pompei	IT	04
 40.910	14.383	Pomigliano d'Arco	IT	04
 41.669	12.501	Pomezia	IT	07
-40.865	14.289	Poggioreale	IT	04
+40.865	14.289	Naples	IT	04
 40.801	14.541	Poggiomarino	IT	04
 43.471	11.148	Poggibonsi	IT	16
 43.931	10.924	Pistoia	IT	16
-40.893	14.234	Piscinola	IT	04
+40.893	14.234	Naples	IT	04
 43.709	10.404	Pisa	IT	16
 44.988	7.460	Piossasco	IT	12
 42.926	10.526	Piombino	IT	16
 45.501	9.331	Pioltello	IT	09
 44.885	7.331	Pinerolo	IT	12
 43.960	10.228	Pietrasanta	IT	16
-40.859	14.173	Pianura	IT	04
+40.859	14.173	Naples	IT	04
 45.052	9.693	Piacenza	IT	05
 42.458	14.203	Pescara	IT	01
 43.909	12.916	Pesaro	IT	10
@@ -20518,7 +20506,7 @@ ZW.10	Harare
 45.435	12.129	Mira Taglio	IT	20
 41.263	13.746	Minturno	IT	07
 45.464	9.190	Milan	IT	09
-40.888	14.253	Miano	IT	04
+40.888	14.253	Naples	IT	04
 45.492	12.245	Mestre	IT	20
 40.559	17.808	Mesagne	IT	13
 46.668	11.160	Merano	IT	17
@@ -20554,7 +20542,7 @@ ZW.10	Harare
 43.544	10.326	Livorno	IT	16
 45.612	9.240	Lissone	IT	09
 45.600	9.125	Limbiate	IT	09
-41.732	12.277	Lido di Ostia	IT	07
+41.732	12.277	Rome	IT	07
 45.410	12.366	Lido	IT	20
 45.598	8.915	Legnano	IT	09
 45.194	11.302	Legnago	IT	20
@@ -20599,7 +20587,7 @@ ZW.10	Harare
 45.660	8.792	Gallarate	IT	09
 40.174	18.170	Galatina	IT	13
 41.214	13.571	Gaeta	IT	07
-40.833	14.200	Fuorigrotta	IT	04
+40.833	14.200	Naples	IT	04
 41.640	13.341	Frosinone	IT	07
 40.956	14.272	Frattaminore	IT	04
 40.941	14.276	Frattamaggiore	IT	04
@@ -20700,7 +20688,7 @@ ZW.10	Harare
 44.782	10.878	Carpi	IT	05
 44.850	7.720	Carmagnola	IT	12
 40.946	14.295	Cardito	IT	04
-41.067	16.867	Carbonara di Bari	IT	13
+41.067	16.867	Bari	IT	13
 45.676	9.237	Carate Brianza	IT	09
 41.105	14.213	Capua	IT	04
 43.842	10.573	Capannori	IT	16
@@ -20734,11 +20722,11 @@ ZW.10	Harare
 40.609	14.982	Battipaglia	IT	04
 43.064	12.546	Bastia umbra	IT	18
 45.767	11.727	Bassano del Grappa	IT	20
-40.843	14.318	Barra	IT	04
+40.843	14.318	Naples	IT	04
 41.314	16.282	Barletta	IT	13
 41.121	16.870	Bari	IT	13
 45.479	8.998	Bareggio	IT	09
-40.813	14.168	Bagnoli	IT	04
+40.813	14.168	Naples	IT	04
 40.797	14.073	Bacoli	IT	04
 42.029	13.426	Avezzano	IT	01
 40.973	14.207	Aversa	IT	04
@@ -20771,7 +20759,7 @@ ZW.10	Harare
 41.003	16.872	Adelfia	IT	13
 44.676	8.469	Acqui Terme	IT	12
 40.897	16.843	Acquaviva delle Fonti	IT	13
-41.763	12.331	Acilia-Castel Fusano-Ostia Antica	IT	07
+41.763	12.331	Rome	IT	07
 40.945	14.371	Acerra	IT	04
 45.398	8.917	Abbiategrasso	IT	09
 45.358	11.787	Abano Terme	IT	20
@@ -20796,14 +20784,15 @@ ZW.10	Harare
 44.143	12.472	Bellaria-Igea Marina	IT	05
 41.964	12.756	Villanova	IT	07
 41.554	12.541	Marina di Ardea-Tor San Lorenzo	IT	07
-41.125	16.793	San Paolo	IT	13
+41.125	16.793	Bari	IT	13
 40.869	14.083	Monterusciello	IT	04
 45.423	9.107	Romano Banco	IT	09
 38.025	12.548	Casa Santa	IT	15
 40.889	14.320	Arpino	IT	04
 40.522	17.274	Paolo VI	IT	13
 39.627	16.514	Corigliano Scalo	IT	03
-41.779	12.442	Spinaceto	IT	07
+41.994	12.485	Rome	IT	07
+41.779	12.442	Rome	IT	07
 49.188	-2.105	Saint Helier	JE	3237864
 17.991	-76.957	Spanish Town	JM	10
 18.219	-78.133	Savanna-la-Mar	JM	16
@@ -21439,7 +21428,7 @@ ZW.10	Harare
 35.300	135.117	Fukuchiyama	JP	22
 36.100	139.450	Fukiage-fujimi	JP	34
 36.200	139.283	Fukayachō	JP	34
-35.670	139.815	Tōyō	JP	40
+35.670	139.815	Tokyo	JP	40
 35.349	139.477	Fujisawa	JP	19
 36.250	139.650	Fujioka	JP	38
 36.246	139.072	Fujioka	JP	10
@@ -21449,7 +21438,7 @@ ZW.10	Harare
 34.574	133.235	Fuchūchō	JP	11
 35.700	138.733	Enzan	JP	46
 35.167	136.200	Echigawa	JP	35
-35.595	139.665	Den’enchōfu	JP	40
+35.595	139.665	Tokyo	JP	40
 34.714	135.620	Daitō	JP	32
 35.659	139.548	Chōfu	JP	40
 35.000	137.033	Chiryū	JP	01
@@ -21466,7 +21455,7 @@ ZW.10	Harare
 33.700	135.417	Asso	JP	43
 34.728	135.303	Ashiya	JP	13
 36.333	139.450	Ashikaga	JP	38
-35.702	139.637	Asagaya-minami	JP	40
+35.702	139.637	Tokyo	JP	40
 33.183	129.900	Arita	JP	33
 37.001	138.226	Arai	JP	29
 34.683	137.567	Arai	JP	37
@@ -21840,29 +21829,29 @@ ZW.10	Harare
 33.513	130.524	Dazaifu	JP	07
 32.459	130.193	Amakusa	JP	21
 37.409	139.813	Aizu-misato Machi	JP	08
-35.030	135.757	Kamigyō-ku	JP	22
+35.030	135.757	Kyoto	JP	22
 33.612	131.130	Buzen	JP	07
 33.699	130.920	Miyako	JP	07
 40.524	141.306	Hakurōmachi	JP	03
 40.748	141.249	Toyota	JP	03
-35.733	139.850	Katsushika	JP	40
-35.753	139.733	Kita	JP	40
-35.561	139.716	Ōta	JP	40
+35.733	139.850	Tokyo	JP	40
+35.753	139.733	Tokyo	JP	40
+35.561	139.716	Tokyo	JP	40
 40.401	141.273	Nanaku	JP	03
 36.000	139.625	Shinden	JP	34
 36.099	139.660	Washinomiya	JP	34
 35.914	139.580	Sashiōgi	JP	34
-35.765	139.589	Ōizumi-gakuenchō	JP	40
-35.765	139.602	Ōizumimachi	JP	40
-35.721	139.581	Sekimachi-minami	JP	40
-35.784	139.632	Narimasu	JP	40
-35.723	139.606	Kamiigusa	JP	40
-35.721	139.622	Shimoigusa	JP	40
-35.613	139.703	Ebara	JP	40
+35.765	139.589	Tokyo	JP	40
+35.765	139.602	Tokyo	JP	40
+35.721	139.581	Tokyo	JP	40
+35.784	139.632	Tokyo	JP	40
+35.723	139.606	Tokyo	JP	40
+35.721	139.622	Tokyo	JP	40
+35.613	139.703	Tokyo	JP	40
 35.622	139.561	Noborito	JP	19
 31.755	131.130	Mochibaru	JP	25
 34.739	138.143	Maruobara	JP	37
-35.704	139.669	Nakano	JP	40
+35.704	139.669	Tokyo	JP	40
 33.421	130.614	Yamaguma	JP	07
 36.199	139.495	Ōwa	JP	10
 36.457	138.995	Ogura	JP	10
@@ -21905,13 +21894,13 @@ ZW.10	Harare
 37.042	140.094	Nasu	JP	38
 26.402	127.745	Yomitan	JP	47
 35.570	139.545	Azamino	JP	19
-35.720	139.702	Shimo’ochiai	JP	40
+35.720	139.702	Tokyo	JP	40
 35.840	139.899	Minaminagareyama	JP	04
-35.748	139.781	Machiya	JP	40
+35.748	139.781	Tokyo	JP	40
 35.919	139.811	Matsubushi	JP	34
-35.767	139.771	Ōgi	JP	40
-35.794	139.796	Takenotsuka	JP	40
-35.774	139.817	Aoi	JP	40
+35.767	139.771	Tokyo	JP	40
+35.794	139.796	Tokyo	JP	40
+35.774	139.817	Tokyo	JP	40
 35.833	139.544	Miyoshidai	JP	34
 35.376	139.617	Sugita	JP	19
 42.894	141.576	Eniwa	JP	12
@@ -22063,8 +22052,8 @@ ZW.10	Harare
 35.873	137.975	Minamiminowa	JP	26
 35.628	138.535	Shōwa	JP	46
 35.609	138.465	Minamiarupusu	JP	46
-35.670	139.775	Chūō	JP	40
-35.658	139.751	Minato City	JP	40
+35.670	139.775	Tokyo	JP	40
+35.658	139.751	Tokyo	JP	40
 -1.781	37.629	Wote	KE	32
 0.600	34.771	Webuye	KE	12
 -3.353	40.021	Watamu	KE	23
@@ -22215,6 +22204,7 @@ ZW.10	Harare
 42.829	74.108	Belovodskoye	KG	02
 41.038	72.746	Bazar-Korgon	KG	03
 40.060	70.819	Batken	KG	09
+41.338	72.929	Arslanbab	KG	03
 41.410	71.486	Ala-Buka	KG	03
 41.874	72.942	Toktogul	KG	03
 40.632	73.592	Kara-Kulja	KG	08
@@ -22569,7 +22559,7 @@ ZW.10	Harare
 45.413	79.917	Sarqant	KZ	12510144
 49.802	72.832	Saran	KZ	12
 52.972	63.111	Rudnyy	KZ	13
-44.853	65.509	Kyzylorda	KZ	14
+44.853	65.509	Qyzylorda	KZ	14
 53.214	63.625	Kostanay	KZ	13
 43.180	70.459	Karatau	KZ	17
 43.867	77.063	Konayev	KZ	01
@@ -22611,6 +22601,7 @@ ZW.10	Harare
 49.635	72.865	Abay	KZ	12
 41.347	68.950	Abay	KZ	10
 52.351	71.882	Stepnogorsk	KZ	03
+42.486	69.409	Shubarsu	KZ	10
 17.967	102.600	Vientiane	LA	24
 20.416	104.045	Xam Nua	LA	03
 16.570	104.762	Savannakhet	LA	20
@@ -23008,7 +22999,7 @@ ZW.10	Harare
 33.863	-6.930	Mers El Kheir	MA	04
 33.888	-6.968	Aïn Attig	MA	04
 34.685	-6.003	Souk El Arbaa	MA	04
-43.737	7.421	Monaco	MC	00
+43.737	7.421	Monaco	MC	
 48.173	27.301	Edineţ	MD	73
 47.210	27.800	Ungheni	MD	92
 46.843	29.628	Tiraspol	MD	58
@@ -23064,7 +23055,7 @@ ZW.10	Harare
 -18.633	47.700	Sadabe	MG	11
 -15.550	47.667	Boriziny	MG	42
 -20.583	48.533	Nosy Varika	MG	27
--20.289	44.318	Morondava	MG	54
+-20.292	44.276	Morondava	MG	54
 -21.745	43.361	Morombe	MG	51
 -18.949	48.230	Moramanga	MG	33
 -19.529	45.456	Miandrivazo	MG	54
@@ -23424,17 +23415,17 @@ ZW.10	Harare
 43.571	104.425	Dalandzadgad	MN	14
 48.073	114.533	Choibalsan	MN	06
 44.882	110.116	Saynshand	MN	07
-48.813	103.535	Bulgan	MN	21
+48.812	103.535	Bulgan	MN	21
 46.194	100.718	Bayanhongor	MN	02
 46.681	113.279	Baruun-Urt	MN	17
 46.264	102.775	Arvayheer	MN	15
 47.707	106.953	Zuunmod	MN	18
-22.156	113.557	Taipa	MO	11875159
-22.201	113.546	Macau	MO	
-22.120	113.551	Lai Chi Van	MO	11875161
-22.118	113.552	Luhuan	MO	11875161
-22.161	113.556	Zhuojiacun	MO	11875159
-22.191	113.547	Sé	MO	
+22.156	113.557	Macau	MO	02
+22.201	113.546	Macau	MO	02
+22.120	113.551	Macau	MO	02
+22.118	113.552	Macau	MO	02
+22.161	113.556	Macau	MO	02
+22.191	113.547	Macau	MO	02
 15.212	145.755	Saipan	MP	110
 14.671	-61.039	Saint-Joseph	MQ	MQ
 14.784	-60.992	Sainte-Marie	MQ	MQ
@@ -23531,13 +23522,13 @@ ZW.10	Harare
 18.686	-99.246	Xoxocotla	MX	17
 19.405	-99.530	Xonacatlán	MX	15
 18.782	-99.231	Xochitepec	MX	17
-19.255	-99.104	Xochimilco	MX	09
+19.255	-99.104	Mexico City	MX	09
 20.276	-97.961	Xicotepec de Juárez	MX	21
 19.422	-97.008	Xico	MX	30
 19.279	-98.943	Xico	MX	15
 19.213	-98.382	Santa Ana Xalmimilulco	MX	21
 17.986	-92.939	Villahermosa	MX	27
-19.494	-99.111	Gustavo Adolfo Madero	MX	09
+19.494	-99.111	Mexico City	MX	09
 16.234	-93.270	Villaflores	MX	05
 19.181	-96.143	Veracruz	MX	30
 16.339	-92.563	Venustiano Carranza	MX	05
@@ -23552,15 +23543,15 @@ ZW.10	Harare
 20.081	-98.368	Tulancingo	MX	13
 20.056	-99.344	Tula de Allende	MX	13
 18.702	-99.182	Santa Rosa Treinta	MX	17
-19.203	-99.142	San Miguel Topilejo	MX	09
+19.203	-99.142	Mexico City	MX	09
 19.288	-99.653	Toluca	MX	15
 19.029	-98.277	San Bernardino Tlaxcalancingo	MX	21
 18.633	-99.163	Tlaquiltenango	MX	17
 17.546	-98.582	Tlapa de Comonfort	MX	12
 19.963	-97.211	Tlapacoyan	MX	30
-19.295	-99.162	Tlalpan	MX	09
+19.295	-99.162	Mexico City	MX	09
 19.540	-99.195	Tlalnepantla	MX	15
-19.287	-99.005	Tláhuac	MX	09
+19.287	-99.005	Mexico City	MX	09
 21.143	-88.152	Tizimín	MX	31
 19.842	-98.981	Tizayuca	MX	13
 17.567	-99.398	Tixtla de Guerrero	MX	12
@@ -23611,12 +23602,12 @@ ZW.10	Harare
 19.357	-99.657	San Pablo Autopan	MX	15
 19.285	-99.735	San Miguel Zinacantepec	MX	15
 19.451	-98.874	San Miguel Coatlinchán	MX	15
-19.222	-99.202	San Miguel Ajusco	MX	09
+19.222	-99.202	Mexico City	MX	09
 19.264	-99.529	San Mateo Atenco	MX	15
 19.284	-98.439	San Martin Texmelucan de Labastida	MX	21
 19.243	-98.191	Teolocholco	MX	29
 19.810	-99.147	San Juan Zitlaltepec	MX	15
-19.232	-98.999	San Juan Ixtayopan	MX	09
+19.232	-98.999	Mexico City	MX	09
 20.389	-99.996	San Juan del Río	MX	22
 18.088	-96.125	Tuxtepec	MX	20
 19.293	-99.768	San Francisco Tlalcilalcalpan	MX	15
@@ -23647,7 +23638,7 @@ ZW.10	Harare
 17.509	-91.981	Palenque	MX	05
 20.117	-98.733	Pachuca de Soto	MX	13
 19.037	-98.795	Ozumba de Alzate	MX	15
-19.187	-99.074	San Pablo Oztotepec	MX	09
+19.187	-99.074	Mexico City	MX	09
 20.307	-89.418	Oxkutzkab	MX	31
 18.852	-97.100	Orizaba	MX	30
 16.686	-98.405	Ometepec	MX	12
@@ -23670,7 +23661,7 @@ ZW.10	Harare
 19.930	-96.852	Misantla	MX	30
 22.361	-97.900	Miramar	MX	28
 18.000	-94.557	Minatitlán	MX	30
-19.193	-99.023	Milpa Alta	MX	09
+19.193	-99.023	Mexico City	MX	09
 16.329	-96.596	Miahuatlán de Porfirio Díaz	MX	20
 19.252	-99.605	Metepec	MX	15
 20.967	-89.623	Mérida	MX	31
@@ -23678,7 +23669,7 @@ ZW.10	Harare
 25.880	-97.504	Heroica Matamoros	MX	28
 20.071	-97.061	Martínez de la Torre	MX	30
 15.434	-92.900	Mapastepec	MX	05
-19.332	-99.211	Magdalena Contreras	MX	09
+19.332	-99.211	Mexico City	MX	09
 17.761	-92.595	Macuspana	MX	27
 19.774	-98.983	Los Reyes Acozac	MX	15
 19.358	-98.977	Los Reyes Acaquilpan	MX	15
@@ -23707,9 +23698,9 @@ ZW.10	Harare
 16.561	-95.104	Ixtepec	MX	20
 18.845	-99.676	Ixtapan de la Sal	MX	15
 19.313	-98.884	Ixtapaluca	MX	15
-19.355	-99.062	Iztapalapa	MX	09
+19.355	-99.062	Mexico City	MX	09
 18.854	-97.062	Ixtaczoquitlán	MX	30
-19.395	-99.098	Iztacalco	MX	09
+19.395	-99.098	Mexico City	MX	09
 20.484	-99.218	Ixmiquilpan	MX	13
 20.055	-97.052	Villa Independencia	MX	30
 18.345	-99.538	Iguala de la Independencia	MX	12
@@ -23723,7 +23714,7 @@ ZW.10	Harare
 19.149	-96.968	Huatusco	MX	30
 17.808	-97.780	Ciudad de Huajuapan de León	MX	20
 15.660	-92.142	Frontera Comalapa	MX	05
-18.543	-92.645	Frontera	MX	27
+18.535	-92.646	Frontera	MX	27
 18.908	-97.000	Fortín de las Flores	MX	30
 19.578	-88.045	Felipe Carrillo Puerto	MX	23
 18.609	-90.745	Escárcega	MX	04
@@ -23738,10 +23729,10 @@ ZW.10	Harare
 18.813	-98.955	Cuautla	MX	17
 19.665	-99.179	Cuautitlán	MX	15
 20.036	-98.310	Cuautepec	MX	13
-19.369	-99.291	Delegación Cuajimalpa de Morelos	MX	09
+19.369	-99.291	Mexico City	MX	09
 20.500	-86.943	Cozumel	MX	23
 19.776	-99.208	Coyotepec	MX	15
-19.347	-99.162	Coyoacán	MX	09
+19.347	-99.162	Mexico City	MX	09
 17.999	-94.636	Cosoleacaque	MX	30
 19.073	-97.047	Coscomatepec de Bravo	MX	30
 18.368	-95.799	Cosamaloapan	MX	30
@@ -23789,7 +23780,7 @@ ZW.10	Harare
 14.994	-92.166	Cacahoatán	MX	05
 16.799	-93.272	Berriozábal	MX	05
 19.589	-96.937	Banderilla	MX	30
-19.487	-99.186	Azcapotzalco	MX	09
+19.487	-99.186	Mexico City	MX	09
 16.965	-99.098	Ayutla de los Libres	MX	12
 18.502	-98.753	Axochiapan	MX	17
 18.908	-98.436	Atlixco	MX	21
@@ -23840,9 +23831,9 @@ ZW.10	Harare
 19.356	-99.625	San Andrés Cuexcontitlán	MX	15
 19.327	-99.605	San Mateo Otzacatipan	MX	15
 19.312	-99.573	San Pedro Totoltepec	MX	15
-19.398	-99.158	Benito Juarez	MX	09
-19.434	-99.200	Miguel Hidalgo	MX	09
-19.445	-99.146	Cuauhtémoc	MX	09
+19.398	-99.158	Mexico City	MX	09
+19.434	-99.200	Mexico City	MX	09
+19.445	-99.146	Mexico City	MX	09
 19.360	-99.350	Huixquilucan	MX	15
 19.710	-99.143	Melchor Ocampo	MX	15
 19.681	-99.256	Huilango	MX	15
@@ -24115,7 +24106,7 @@ ZW.10	Harare
 19.345	-99.592	San José Guadalupe Otzacatipan	MX	15
 20.564	-103.302	Las Pintitas	MX	14
 19.344	-98.975	Emiliano Zapata	MX	15
-19.218	-98.988	San Antonio Tecómitl	MX	09
+19.218	-98.988	Mexico City	MX	09
 24.657	-107.545	Licenciado Benito Juárez	MX	25
 19.690	-98.861	Teotihuacán de Arista	MX	15
 19.375	-99.294	Jesús del Monte	MX	15
@@ -24237,7 +24228,7 @@ ZW.10	Harare
 2.461	101.860	Kampung Teluk Kemang	MY	05
 2.470	102.230	Tampin	MY	05
 2.380	102.209	Alor Gajah	MY	04
-2.313	102.281	Durian Tunggal	MY	04
+2.312	102.281	Durian Tunggal	MY	04
 2.265	102.280	Kampung Ayer Keroh	MY	04
 2.269	102.143	Sungai Udang	MY	04
 2.196	102.240	Malacca	MY	04
@@ -24281,7 +24272,7 @@ ZW.10	Harare
 3.141	101.687	Kuala Lumpur	MY	14
 3.207	101.727	Setapak	MY	12
 3.238	101.682	Batu Caves	MY	12
-3.150	101.767	Ampang	MY	14
+3.150	101.767	Kuala Lumpur	MY	14
 3.114	101.814	Hulu Langat	MY	12
 3.877	100.933	Hutan Melintang	MY	07
 3.675	100.987	Sungai Besar	MY	12
@@ -24347,8 +24338,8 @@ ZW.10	Harare
 5.443	100.430	Sungai Dua	MY	09
 3.033	101.717	Seri Kembangan	MY	12
 1.167	110.567	Serian	MY	11
-3.117	101.683	Seputeh	MY	14
-3.183	101.683	Sentul	MY	14
+3.117	101.683	Kuala Lumpur	MY	14
+3.183	101.683	Kuala Lumpur	MY	14
 5.331	100.283	Relau	MY	09
 3.000	101.617	Puchong	MY	12
 5.463	100.381	Permatang Kuching	MY	09
@@ -24360,7 +24351,7 @@ ZW.10	Harare
 5.404	100.457	Kubang Semang	MY	09
 3.259	101.554	Kuang	MY	12
 5.600	100.650	Kuala Ketil	MY	02
-3.214	101.640	Kepong	MY	14
+3.214	101.640	Kuala Lumpur	MY	14
 2.219	102.200	Klebang Besar	MY	04
 1.532	103.755	Kampung Kangkar Teberau	MY	01
 2.267	102.200	Kampung Tanjung Minyak	MY	04
@@ -24389,7 +24380,7 @@ ZW.10	Harare
 6.184	100.378	Anak Bukit	MY	02
 5.390	100.319	Jelutong	MY	09
 5.215	100.492	Jawi	MY	09
-3.108	101.726	Cheras	MY	12
+3.108	101.726	Kuala Lumpur	MY	14
 5.346	100.439	Bukit Tengah	MY	09
 5.272	100.460	Bukit Tambun	MY	09
 2.259	102.184	Bukit Rambai	MY	04
@@ -24420,7 +24411,7 @@ ZW.10	Harare
 1.750	103.277	Kawasan Penempatan Ulu Benut Tiga	MY	01
 1.744	103.321	Kawasan Penempatan Ulu Benut Lima	MY	01
 2.903	102.888	Bandar Tun Razak	MY	06
-3.069	101.690	Sri Petaling	MY	14
+3.069	101.690	Kuala Lumpur	MY	14
 4.199	100.670	Seri Manjung	MY	07
 3.255	101.667	Selayang Baru Utara	MY	12
 2.683	101.970	Taman Seremban Jaya	MY	05
@@ -24430,31 +24421,31 @@ ZW.10	Harare
 1.393	103.623	Iskandar Puteri	MY	01
 2.994	101.573	Putra Heights	MY	12
 2.994	101.789	Kajang	MY	12
-3.147	101.710	Bukit Bintang	MY	14
+3.147	101.710	Kuala Lumpur	MY	14
 3.239	101.428	Bandar Puncak Alam	MY	12
 3.155	101.580	Kota Damansara	MY	12
 3.199	101.592	Damansara Damai	MY	12
 5.373	103.021	Kuala Nerus	MY	13
 3.190	101.611	Bandar Sri Damansara	MY	12
 2.525	112.325	Selangau	MY	11
-3.199	101.650	Taman Petaling	MY	14
+3.199	101.650	Kuala Lumpur	MY	14
 3.185	101.525	Elmina	MY	12
 3.160	101.515	Denai Alam	MY	12
 3.142	101.591	Tropicana Indah	MY	12
 3.232	101.705	Taman Greenwood	MY	12
-3.221	101.723	Taman Melati	MY	14
+3.221	101.723	Kuala Lumpur	MY	14
 3.119	101.587	Ara Damansara	MY	12
-3.186	101.629	Desa Parkcity	MY	14
+3.186	101.629	Kuala Lumpur	MY	14
 3.242	101.533	Kampung Setia	MY	12
-3.169	101.651	Mont Kiara	MY	14
-3.073	101.676	Taman OUG	MY	14
-3.145	101.626	Taman Tun Dr Ismail	MY	14
-3.129	101.670	Bangsar	MY	14
+3.169	101.651	Kuala Lumpur	MY	14
+3.073	101.676	Kuala Lumpur	MY	14
+3.145	101.626	Kuala Lumpur	MY	14
+3.129	101.670	Kuala Lumpur	MY	14
 2.690	101.908	Seremban 2	MY	05
 1.480	103.660	Bukit Indah	MY	01
-3.201	101.740	Wangsa Maju	MY	14
+3.201	101.740	Kuala Lumpur	MY	14
 2.948	101.847	Seminyih	MY	12
-3.085	101.691	Kuchai Lama	MY	14
+3.085	101.691	Kuala Lumpur	MY	14
 5.298	100.211	Bukit Gemuroh	MY	09
 3.211	101.748	Taman Melawati	MY	12
 1.481	103.684	Perling	MY	01
@@ -24466,31 +24457,31 @@ ZW.10	Harare
 2.240	111.971	Sibu Jaya	MY	11
 5.912	116.050	Petagas	MY	16
 3.102	101.456	Setia Alam	MY	12
-3.187	101.651	Taman Sri Sinar	MY	14
+3.187	101.651	Kuala Lumpur	MY	14
 3.049	101.642	Bandar Kinrara	MY	12
 3.087	101.433	Bandar Bukit Raja	MY	12
 3.011	101.421	Pandamaran	MY	12
 2.674	101.872	Bandar Sri Sendayan	MY	05
 3.328	101.531	Bandar Country Homes	MY	12
-3.060	101.741	Alam Damai	MY	14
-3.120	101.622	SS2	MY	14
+3.060	101.741	Kuala Lumpur	MY	14
+3.120	101.622	Kuala Lumpur	MY	14
 5.198	100.492	Sungai Jawi	MY	09
 3.207	101.477	Bandar Saujana Utama	MY	12
 3.217	101.561	Bukit Rahman Putra	MY	12
 1.546	103.718	Setia Tropika	MY	01
 3.285	101.474	Bandar Tasik Puteri	MY	12
-3.084	101.709	Desa Petaling	MY	14
-3.106	101.668	Bukit Kerinchi	MY	14
-3.178	101.703	Titiwangsa	MY	14
+3.084	101.709	Kuala Lumpur	MY	14
+3.106	101.668	Kuala Lumpur	MY	14
+3.178	101.703	Kuala Lumpur	MY	14
 1.458	103.646	Horizon Hills	MY	01
 1.650	103.627	Bandar Putra Kulai	MY	01
 1.512	103.917	Taman Scientex	MY	01
 1.504	103.875	Bandar Seri Alam	MY	01
 3.375	102.943	FELDA Chini	MY	06
 2.812	101.736	Bandar Baru Salak Tinggi	MY	12
-3.148	101.614	Bandar Utama	MY	14
-3.049	101.680	Bukit Jalil	MY	14
-3.106	101.687	Taman Desa	MY	14
+3.148	101.614	Kuala Lumpur	MY	14
+3.049	101.680	Kuala Lumpur	MY	14
+3.106	101.687	Kuala Lumpur	MY	14
 -25.052	33.644	Xai-Xai	MZ	02
 -18.676	34.073	Gorongosa	MZ	05
 -22.000	35.317	Vilankulo	MZ	03
@@ -24657,6 +24648,7 @@ ZW.10	Harare
 8.729	5.756	Patigi	NG	30
 9.325	9.435	Pankshin	NG	49
 5.958	6.853	Ozubulu	NG	25
+4.773	6.199	Ozezebiri	NG	52
 7.854	3.932	Oyo	NG	32
 8.050	4.767	Oyan	NG	42
 7.196	5.587	Owo	NG	48
@@ -24789,6 +24781,7 @@ ZW.10	Harare
 11.083	13.696	Gwoza	NG	27
 11.916	7.934	Gwarzo	NG	29
 11.277	9.884	Gwaram	NG	39
+8.943	7.082	Gwagwalada	NG	11
 13.358	5.238	Gwadabawa	NG	51
 12.170	6.664	Gusau	NG	57
 12.145	5.118	Gummi	NG	57
@@ -24946,7 +24939,7 @@ ZW.10	Harare
 51.974	5.342	Wijk bij Duurstede	NL	09
 51.809	5.725	Wijchen	NL	03
 52.359	6.593	Wierden	NL	15
-52.307	5.042	Weesp	NL	07
+52.307	5.042	Amsterdam	NL	07
 51.252	5.707	Weert	NL	05
 52.146	4.403	Wassenaar	NL	11
 51.970	5.667	Wageningen	NL	03
@@ -24991,7 +24984,7 @@ ZW.10	Harare
 52.077	4.299	The Hague	NL	11
 51.623	5.432	Schijndel	NL	06
 51.919	4.389	Schiedam	NL	11
-52.105	4.276	Scheveningen	NL	11
+52.105	4.276	The Hague	NL	11
 52.788	4.799	Schagen	NL	07
 52.225	4.522	Sassenheim	NL	11
 51.922	4.479	Rotterdam	NL	11
@@ -25045,7 +25038,7 @@ ZW.10	Harare
 53.163	6.376	Leek	NL	04
 52.499	4.763	Krommenie	NL	07
 51.917	4.603	Krimpen aan den IJssel	NL	11
-50.866	6.063	Kerkrade	NL	05
+50.866	6.062	Kerkrade	NL	05
 52.203	4.399	Katwijk aan Zee	NL	11
 52.555	5.911	Kampen	NL	15
 52.890	4.740	Julianadorp	NL	07
@@ -25054,7 +25047,7 @@ ZW.10	Harare
 52.299	5.242	Huizen	NL	07
 51.938	5.933	Huissen	NL	03
 52.642	5.060	Hoorn	NL	07
-51.863	4.362	Hoogvliet	NL	11
+51.863	4.362	Rotterdam	NL	11
 53.162	6.761	Hoogezand	NL	04
 52.722	6.476	Hoogeveen	NL	01
 52.303	4.689	Hoofddorp	NL	07
@@ -25113,7 +25106,7 @@ ZW.10	Harare
 51.941	6.132	Didam	NL	03
 52.255	6.164	Deventer	NL	15
 52.960	4.759	Den Helder	NL	07
-52.082	5.036	De Meern	NL	09
+52.082	5.036	Utrecht	NL	09
 53.330	6.918	Delfzijl	NL	04
 52.007	4.356	Delft	NL	11
 52.512	6.257	Dalfsen	NL	15
@@ -25146,7 +25139,7 @@ ZW.10	Harare
 52.337	4.785	Badhoevedorp	NL	07
 52.212	5.287	Baarn	NL	09
 52.468	4.743	Assendelft	NL	07
-52.997	6.563	Assen	NL	01
+52.997	6.562	Assen	NL	01
 51.980	5.911	Arnhem	NL	03
 52.210	5.969	Apeldoorn	NL	03
 52.374	4.890	Amsterdam	NL	07
@@ -25159,7 +25152,7 @@ ZW.10	Harare
 51.866	4.661	Alblasserdam	NL	11
 51.925	6.581	Aalten	NL	03
 51.993	4.479	Berkel en Rodenrijs	NL	11
-52.041	4.370	Ypenburg	NL	11
+52.041	4.370	The Hague	NL	11
 52.433	4.662	Velserbroek	NL	07
 69.969	23.272	Alta	NO	05
 63.430	10.395	Trondheim	NO	21
@@ -25176,7 +25169,7 @@ ZW.10	Harare
 59.131	10.217	Sandefjord	NO	20
 59.141	9.656	Porsgrunn	NO	17
 59.913	10.746	Oslo	NO	12
-60.318	5.353	Nesttun	NO	46
+60.318	5.353	Bergen	NO	46
 59.434	10.658	Moss	NO	13
 62.738	7.159	Molde	NO	08
 66.313	14.143	Mo i Rana	NO	09
@@ -25199,7 +25192,7 @@ ZW.10	Harare
 67.283	14.375	Bodø	NO	09
 60.393	5.324	Bergen	NO	46
 59.833	10.437	Asker	NO	01
-60.474	5.325	Åsane	NO	46
+60.474	5.325	Bergen	NO	46
 58.462	8.773	Arendal	NO	42
 62.472	6.155	Ålesund	NO	08
 27.984	83.759	Wāliṅ	NP	4
@@ -25265,8 +25258,8 @@ ZW.10	Harare
 -39.067	174.083	New Plymouth	NZ	F9
 -41.271	173.284	Nelson	NZ	F5
 -39.493	176.912	Napier	NZ	F2
--36.993	174.880	Manukau City	NZ	E7
--36.968	174.799	Mangere	NZ	E7
+-36.993	174.880	Auckland	NZ	E7
+-36.968	174.799	Auckland	NZ	E7
 -41.217	174.917	Lower Hutt	NZ	G2
 -41.284	174.741	Karori	NZ	G2
 -46.400	168.350	Invercargill	NZ	F8
@@ -25274,25 +25267,25 @@ ZW.10	Harare
 -37.783	175.283	Hamilton	NZ	G1
 -45.874	170.504	Dunedin	NZ	F7
 -43.533	172.633	Christchurch	NZ	E9
--36.883	174.700	Avondale	NZ	E7
+-36.883	174.700	Auckland	NZ	E7
 -36.849	174.763	Auckland	NZ	E7
 -40.633	175.275	Levin	NZ	F3
 -38.653	178.004	Gisborne	NZ	F1
 -40.960	175.657	Masterton	NZ	G2
 -37.686	176.167	Tauranga	NZ	E8
--37.065	174.942	Papakura	NZ	E7
+-37.065	174.942	Auckland	NZ	E7
 -37.959	176.985	Whakatane	NZ	E8
 -43.898	171.730	Ashburton	NZ	E9
 -43.304	172.584	Rangiora	NZ	E9
 -35.732	174.324	Whangarei	NZ	F6
--37.039	174.928	Takanini	NZ	E7
--36.968	174.840	Papatoetoe	NZ	E7
--36.938	174.840	Otahuhu	NZ	E7
--37.018	174.880	Manurewa	NZ	E7
--36.948	174.870	Otara	NZ	E7
--36.907	174.687	New Lynn	NZ	E7
--36.882	174.762	Mount Eden	NZ	E7
--36.880	174.798	Remuera	NZ	E7
+-37.039	174.928	Auckland	NZ	E7
+-36.968	174.840	Auckland	NZ	E7
+-36.938	174.840	Auckland	NZ	E7
+-37.018	174.880	Auckland	NZ	E7
+-36.948	174.870	Auckland	NZ	E7
+-36.907	174.687	Auckland	NZ	E7
+-36.882	174.762	Auckland	NZ	E7
+-36.880	174.798	Auckland	NZ	E7
 -37.878	175.440	Cambridge	NZ	G1
 -38.139	176.245	Rotorua	NZ	E8
 -41.516	173.953	Blenheim	NZ	F4
@@ -26002,6 +25995,7 @@ ZW.10	Harare
 16.489	121.645	Aglipay	PH	02
 10.747	125.011	Abuyog	PH	08
 14.733	120.534	Abucay	PH	03
+14.564	121.134	San Juan	PH	40
 14.663	121.033	Bagong Pagasa	PH	NCR
 7.161	124.475	Malingao	PH	12
 8.877	117.504	Jose Rizal	PH	41
@@ -26009,6 +26003,7 @@ ZW.10	Harare
 14.706	121.108	Bagong Silangan	PH	NCR
 14.587	121.061	Pasig City	PH	NCR
 14.379	121.025	Poblacion	PH	NCR
+14.293	121.003	General Mariano Alvarez	PH	40
 17.415	121.442	Tabuk	PH	15
 11.745	122.100	Pandan	PH	06
 10.341	123.903	Apas	PH	07
@@ -26037,6 +26032,7 @@ ZW.10	Harare
 25.363	69.742	Umarkot	PK	05
 28.164	69.731	Ubauro	PK	05
 26.001	63.048	Turbat	PK	02
+26.101	62.366	Tump	PK	02
 33.990	72.286	Tordher	PK	03
 34.070	72.621	Topi	PK	03
 30.971	72.483	Toba Tek Singh	PK	04
@@ -26086,6 +26082,7 @@ ZW.10	Harare
 32.905	73.755	Sarai Alamgir	PK	04
 31.717	73.383	Sangla Hill	PK	04
 26.047	68.949	Sanghar	PK	05
+30.244	66.918	Samungli	PK	02
 32.478	74.353	Sambrial	PK	04
 26.138	68.274	Sakrand	PK	05
 31.974	72.331	Sahiwal	PK	04
@@ -26107,6 +26104,7 @@ ZW.10	Harare
 27.588	68.001	Kambar	PK	05
 30.292	71.672	Qadirpur Ran	PK	04
 30.178	73.065	Qabula	PK	04
+25.124	62.067	Pishukan	PK	02
 30.582	66.994	Pishin	PK	02
 30.767	72.435	Pir Mahal	PK	04
 33.241	72.265	Pindi Gheb	PK	04
@@ -26125,11 +26123,13 @@ ZW.10	Harare
 34.010	71.794	Pabbi	PK	03
 30.810	73.452	Okara	PK	04
 29.552	66.023	Nushki	PK	02
+32.904	70.534	Nurar	PK	03
 28.827	62.750	Nok Kundi	PK	02
 33.148	73.752	New Mirpur City	PK	06
 26.239	68.404	Nawabshah	PK	05
 26.840	68.123	Naushahro Firoz	PK	05
 31.963	73.971	Naushahra Virkan	PK	04
+30.241	66.891	Nohsar	PK	02
 27.667	68.361	Naudero	PK	05
 27.381	67.916	Nasirabad	PK	05
 32.102	74.873	Narowal	PK	04
@@ -26183,6 +26183,7 @@ ZW.10	Harare
 32.530	73.975	Kunjah	PK	04
 32.458	71.479	Kundian	PK	04
 31.931	70.460	Kulachi	PK	03
+30.352	66.940	Kuchlagh	PK	02
 28.552	70.468	Kot Samaba	PK	04
 25.366	68.308	Kotri	PK	05
 31.171	74.101	Kot Radha Kishan	PK	04
@@ -26209,6 +26210,7 @@ ZW.10	Harare
 29.581	72.238	Khairpur Tamewah	PK	04
 28.064	69.704	Khairpur	PK	05
 28.057	67.979	Garhi Khairo	PK	05
+30.342	66.922	Katir	PK	02
 31.119	74.450	Kasur	PK	04
 28.433	69.584	Kashmor	PK	05
 31.225	70.952	Karor	PK	04
@@ -26292,6 +26294,7 @@ ZW.10	Harare
 31.416	73.090	Faisalabad	PK	04
 32.042	74.260	Eminabad	PK	04
 35.000	72.452	Dursh Khela	PK	03
+25.884	67.303	Dureji	PK	02
 29.803	71.743	Dunyapur	PK	04
 29.750	73.243	Dunga Bunga	PK	04
 31.834	71.436	Dullewala	PK	04
@@ -26365,6 +26368,7 @@ ZW.10	Harare
 33.073	71.932	Talagang	PK	04
 33.855	72.394	Kamra	PK	04
 33.998	71.998	Nowshera Cantonment	PK	03
+25.064	66.958	Sakran	PK	02
 30.678	71.743	Ahmadpur Sial	PK	04
 27.342	68.032	New Badah	PK	05
 25.941	68.818	Kurkali Sindh Pakistan	PK	05
@@ -26385,28 +26389,29 @@ ZW.10	Harare
 26.325	66.296	Arif Wala	PK	02
 33.264	73.785	Chaksawari	PK	06
 30.877	74.055	Alahabad	PK	04
+29.177	71.354	Zahir Peer Mamay Wala	PK	04
 25.026	66.885	Hub	PK	02
 34.792	72.285	Kabal	PK	03
 52.049	20.446	Żyrardów	PL	78
-52.269	20.986	Żoliborz	PL	78
+52.269	20.986	Warsaw	PL	78
 52.304	21.160	Zielonka	PL	78
 50.723	23.252	Zamość	PL	75
 52.986	22.243	Zambrów	PL	81
 52.293	21.105	Ząbki	PL	78
 52.593	21.458	Wyszków	PL	78
 52.340	21.242	Wołomin	PL	78
-52.235	20.960	Wola	PL	78
-52.179	20.946	Włochy	PL	78
+52.235	20.960	Warsaw	PL	78
+52.179	20.946	Warsaw	PL	78
 49.987	20.065	Wieliczka	PL	77
-52.255	21.224	Wesoła	PL	78
-52.197	21.178	Wawer	PL	78
+52.255	21.224	Warsaw	PL	78
+52.197	21.178	Warsaw	PL	78
 52.230	21.012	Warsaw	PL	78
-52.195	20.884	Ursus	PL	78
+52.195	20.884	Warsaw	PL	78
 51.531	20.009	Tomaszów Mazowiecki	PL	74
 50.448	23.416	Tomaszów Lubelski	PL	75
 50.014	20.987	Tarnów	PL	77
 50.573	21.679	Tarnobrzeg	PL	80
-52.292	21.048	Targówek	PL	78
+52.292	21.048	Warsaw	PL	78
 53.563	20.987	Szczytno	PL	85
 51.219	22.696	Świdnik	PL	75
 54.112	22.931	Suwałki	PL	81
@@ -26414,7 +26419,7 @@ ZW.10	Harare
 50.563	21.166	Staszów	PL	84
 51.037	21.071	Starachowice	PL	84
 50.583	22.053	Stalowa Wola	PL	80
-52.229	21.016	Śródmieście	PL	78
+52.229	21.016	Warsaw	PL	78
 52.407	22.253	Sokołów Podlaski	PL	78
 53.407	23.502	Sokółka	PL	81
 52.229	20.238	Sochaczew	PL	78
@@ -26426,7 +26431,7 @@ ZW.10	Harare
 50.683	21.749	Sandomierz	PL	84
 50.041	21.999	Rzeszów	PL	80
 50.052	21.609	Ropczyce	PL	80
-52.261	21.164	Rembertów	PL	78
+52.261	21.164	Warsaw	PL	78
 51.764	20.255	Rawa Mazowiecka	PL	74
 51.783	22.617	Radzyń Podlaski	PL	75
 51.403	21.147	Radom	PL	78
@@ -26448,13 +26453,13 @@ ZW.10	Harare
 51.376	20.278	Opoczno	PL	74
 53.784	20.493	Olsztyn	PL	85
 54.034	22.507	Olecko	PL	85
-52.221	20.985	Ochota	PL	78
+52.221	20.985	Warsaw	PL	78
 49.478	20.032	Nowy Targ	PL	77
 49.622	20.697	Nowy Sącz	PL	77
 52.430	20.717	Nowy Dwór Mazowiecki	PL	78
 50.520	22.140	Nisko	PL	80
 53.864	21.305	Mrągowo	PL	85
-52.193	21.035	Mokotów	PL	78
+52.193	21.035	Warsaw	PL	78
 53.113	20.384	Mława	PL	78
 52.179	21.573	Mińsk Mazowiecki	PL	78
 52.119	20.672	Milanówek	PL	78
@@ -26502,13 +26507,13 @@ ZW.10	Harare
 49.969	20.606	Brzesko	PL	77
 49.969	20.430	Bochnia	PL	77
 50.541	22.722	Biłgoraj	PL	75
-50.088	20.028	Bieńczyce	PL	77
+50.088	20.028	Kraków	PL	77
 52.765	23.186	Bielsk Podlaski	PL	81
-52.292	20.935	Bielany	PL	78
+52.292	20.935	Warsaw	PL	78
 53.133	23.164	Białystok	PL	81
-52.321	20.972	Białołeka	PL	78
+52.321	20.972	Warsaw	PL	78
 52.032	23.117	Biała Podlaska	PL	75
-52.255	20.908	Bemowo	PL	78
+52.255	20.908	Warsaw	PL	78
 54.254	20.808	Bartoszyce	PL	85
 53.843	22.980	Augustów	PL	81
 49.685	19.192	Żywiec	PL	83
@@ -26599,7 +26604,7 @@ ZW.10	Harare
 50.034	19.210	Oświęcim	PL	77
 51.655	17.807	Ostrów Wielkopolski	PL	86
 53.697	19.965	Ostróda	PL	85
-54.431	18.467	Osowa	PL	82
+54.431	18.467	Gdańsk	PL	82
 50.156	18.779	Orzesze	PL	83
 50.671	17.926	Opole	PL	79
 50.281	19.565	Olkusz	PL	77
@@ -26663,7 +26668,7 @@ ZW.10	Harare
 52.799	18.264	Inowrocław	PL	73
 53.596	19.568	Iława	PL	85
 51.950	14.728	Gubin	PL	76
-50.064	19.968	Grzegórzki	PL	77
+50.064	19.968	Kraków	PL	77
 53.252	14.488	Gryfino	PL	87
 53.916	15.200	Gryfice	PL	87
 53.484	18.754	Grudziądz	PL	73
@@ -26678,7 +26683,7 @@ ZW.10	Harare
 50.298	18.677	Gliwice	PL	83
 54.519	18.532	Gdynia	PL	82
 54.352	18.649	Gdańsk	PL	82
-53.148	18.170	Fordon	PL	73
+53.148	18.170	Bydgoszcz	PL	73
 54.152	19.409	Elbląg	PL	85
 50.728	16.651	Dzierżoniów	PL	72
 50.334	19.205	Dąbrowa Górnicza	PL	83
@@ -26711,26 +26716,26 @@ ZW.10	Harare
 50.326	19.126	Będzin	PL	83
 49.855	19.338	Andrychów	PL	77
 51.820	19.304	Aleksandrów Łódzki	PL	74
-52.151	21.050	Ursynów	PL	78
-52.254	21.035	Praga Północ	PL	78
-52.244	21.085	Praga Południe	PL	78
+52.151	21.050	Warsaw	PL	78
+52.254	21.035	Warsaw	PL	78
+52.244	21.085	Warsaw	PL	78
 51.021	17.316	Jelcz Laskowice	PL	72
-51.096	17.002	Gajowice	PL	72
-51.127	16.970	Gądów-Popowice Południowe	PL	72
-51.131	16.977	Pilczyce-Kozanów-Popowice Północne	PL	72
-51.080	17.040	Gaj	PL	72
-51.089	17.041	Huby	PL	72
-51.064	17.002	Krzyki-Partynice	PL	72
-51.093	17.021	Osiedle Powstańców Śląskich	PL	72
-51.102	17.048	Przedmieście Oławskie	PL	72
-51.137	17.043	Karłowice-Różanka	PL	72
-51.148	17.114	Psie Pole Zawidawie	PL	72
-51.116	17.010	Szczepin	PL	72
-51.108	17.091	Biskupin-Sępolno-Dąbie-Bartoszowice	PL	72
-51.125	17.031	Nadodrze	PL	72
-51.121	17.053	Ołbin	PL	72
-54.412	18.598	Przymorze Wielkie	PL	82
-54.324	18.603	Ujeścisko-Łostowice	PL	82
+51.096	17.002	Wrocław	PL	72
+51.127	16.970	Wrocław	PL	72
+51.131	16.977	Wrocław	PL	72
+51.080	17.040	Wrocław	PL	72
+51.089	17.041	Wrocław	PL	72
+51.064	17.002	Wrocław	PL	72
+51.093	17.021	Wrocław	PL	72
+51.102	17.048	Wrocław	PL	72
+51.137	17.043	Wrocław	PL	72
+51.148	17.114	Wrocław	PL	72
+51.116	17.010	Wrocław	PL	72
+51.108	17.091	Wrocław	PL	72
+51.125	17.031	Wrocław	PL	72
+51.121	17.053	Wrocław	PL	72
+54.412	18.598	Gdańsk	PL	82
+54.324	18.603	Gdańsk	PL	82
 46.779	-56.177	Saint-Pierre	PM	97502
 -25.066	-130.101	Adamstown	PN	
 18.427	-67.154	Aguadilla	PR	005
@@ -26803,10 +26808,10 @@ ZW.10	Harare
 39.476	-8.543	Torres Novas	PT	18
 39.602	-8.409	Tomar	PT	18
 37.127	-7.649	Tavira	PT	09
-38.801	-9.378	Sintra	PT	14
+38.476	-9.388	Sintra	PT	14
 38.445	-9.101	Sesimbra	PT	19
 38.524	-8.888	Setúbal	PT	19
-38.741	-9.161	Sete Rios	PT	14
+38.741	-9.161	Lisbon	PT	14
 32.645	-16.938	São Martinho	PT	10
 38.824	-9.097	São João da Talha	PT	14
 38.702	-9.341	São Domingos de Rana	PT	14
@@ -26832,7 +26837,7 @@ ZW.10	Harare
 38.569	-8.901	Palmela	PT	19
 38.696	-9.291	Paço de Arcos	PT	14
 38.771	-9.250	Olival	PT	14
-38.770	-9.107	Olivais	PT	14
+38.770	-9.107	Lisbon	PT	14
 37.029	-7.841	Olhão	PT	09
 38.691	-9.311	Oeiras	PT	14
 38.793	-9.184	Odivelas	PT	14
@@ -26842,9 +26847,9 @@ ZW.10	Harare
 39.462	-8.712	Monsanto	PT	18
 38.651	-8.990	Moita	PT	19
 38.753	-9.281	Massamá	PT	14
-38.740	-9.102	Marvila	PT	14
+38.740	-9.102	Lisbon	PT	14
 39.748	-8.932	Marinha Grande	PT	13
-38.775	-9.156	Lumiar	PT	14
+38.775	-9.156	Lisbon	PT	14
 38.831	-9.168	Loures	PT	14
 37.138	-8.020	Loulé	PT	09
 38.725	-9.150	Lisbon	PT	14
@@ -26865,25 +26870,25 @@ ZW.10	Harare
 38.620	-9.194	Charneca de Caparica	PT	19
 39.824	-7.491	Castelo Branco	PT	06
 38.697	-9.421	Cascais	PT	14
-38.767	-9.183	Carnide	PT	14
+38.767	-9.183	Lisbon	PT	14
 38.727	-9.247	Carnaxide	PT	14
 38.691	-9.322	Carcavelos	PT	14
 38.662	-9.200	Caparica	PT	19
 32.651	-16.837	Caniço	PT	10
-38.755	-9.167	Campo Grande	PT	14
+38.755	-9.167	Lisbon	PT	14
 38.804	-9.128	Camarate	PT	14
 32.650	-16.977	Câmara de Lobos	PT	10
 39.403	-9.138	Caldas da Rainha	PT	13
 38.767	-9.298	Cacém	PT	14
-38.733	-9.200	Buraca	PT	14
-38.751	-9.203	Benfica	PT	14
-38.699	-9.193	Belém	PT	14
+38.733	-9.200	Lisbon	PT	14
+38.751	-9.203	Lisbon	PT	14
+38.699	-9.193	Lisbon	PT	14
 38.777	-9.264	Belas	PT	14
 38.015	-7.863	Beja	PT	03
 38.663	-9.072	Barreiro	PT	19
 39.070	-8.868	Azambuja	PT	14
 38.625	-9.102	Arrentela	PT	19
-38.741	-9.138	Areeiro	PT	14
+38.741	-9.138	Lisbon	PT	14
 38.630	-9.116	Amora	PT	19
 38.754	-9.231	Amadora	PT	14
 38.679	-9.157	Almada	PT	19
@@ -26921,13 +26926,13 @@ ZW.10	Harare
 41.767	-8.584	Ponte de Lima	PT	20
 41.411	-8.749	Pedroso	PT	17
 41.205	-8.331	Paredes	PT	17
-41.173	-8.599	Paranhos	PT	17
+41.173	-8.599	Porto	PT	17
 40.859	-8.625	Ovar	PT	02
 41.125	-8.585	Oliveira do Douro	PT	17
 42.079	-8.481	Monção	PT	20
 41.182	-8.689	Matosinhos	PT	17
 41.236	-8.620	Maia	PT	17
-41.151	-8.648	Lordelo do Ouro	PT	17
+41.151	-8.648	Porto	PT	17
 41.212	-8.634	Leça do Bailio	PT	17
 41.191	-8.700	Leça da Palmeira	PT	17
 40.602	-8.670	Ílhavo	PT	02
@@ -26949,7 +26954,7 @@ ZW.10	Harare
 40.207	-8.420	Coimbra	PT	07
 41.740	-7.469	Chaves	PT	21
 41.123	-8.647	Canidelo	PT	17
-41.157	-8.575	Campanhã	PT	17
+41.157	-8.575	Porto	PT	17
 41.514	-7.989	Cabeceiras de Basto	PT	04
 41.807	-6.759	Bragança	PT	05
 41.551	-8.423	Braga	PT	04
@@ -26962,15 +26967,15 @@ ZW.10	Harare
 40.931	-8.245	Arouca	PT	02
 41.847	-8.419	Arcos de Valdevez	PT	20
 41.237	-8.525	Alfena	PT	17
-41.167	-8.669	Aldoar	PT	17
+41.167	-8.669	Porto	PT	17
 41.210	-8.576	Águas Santas	PT	17
 41.144	-8.646	Afurada de Baixo	PT	17
 38.565	-9.043	Quinta Do Conde	PT	19
 38.732	-9.219	Alfragide	PT	14
-38.753	-9.144	Alvalade	PT	14
+38.753	-9.144	Lisbon	PT	14
 37.740	-25.669	Ponta Delgada	PT	23
 38.519	-9.014	Azeitão	PT	19
-38.769	-9.096	Parque das Nações	PT	14
+38.769	-9.096	Lisbon	PT	14
 7.501	134.624	Ngerulmud	PW	07
 -22.966	-56.541	Yby Yaú	PY	07
 -25.507	-57.566	Villeta	PY	06
@@ -27058,7 +27063,7 @@ ZW.10	Harare
 45.617	25.711	Săcele	RO	09
 44.117	24.983	Roșiorii de Vede	RO	35
 46.921	26.926	Roman	RO	28
-45.583	25.450	Râşnov	RO	09
+45.583	25.450	Râșnov	RO	09
 45.100	24.367	Râmnicu Vâlcea	RO	39
 45.383	27.050	Râmnicu Sărat	RO	11
 45.301	21.889	Reşiţa	RO	12
@@ -27282,7 +27287,7 @@ ZW.10	Harare
 61.069	42.099	Vel’sk	RU	06
 60.762	46.314	Velikiy Ustyug	RU	85
 56.341	30.544	Velikiye Luki	RU	60
-55.884	37.691	Vatutino	RU	48
+55.884	37.691	Moscow	RU	48
 50.197	38.117	Valuyki	RU	09
 57.977	33.252	Valday	RU	52
 53.984	38.160	Uzlovaya	RU	76
@@ -27310,7 +27315,7 @@ ZW.10	Harare
 44.101	39.083	Tuapse	RU	38
 47.648	42.093	Tsimlyansk	RU	61
 52.580	33.766	Trubchevsk	RU	10
-55.656	37.485	Troparëvo	RU	48
+55.656	37.485	Moscow	RU	48
 43.307	44.984	Troitskaya	RU	19
 55.485	37.307	Troitsk	RU	48
 59.540	30.878	Tosno	RU	42
@@ -27378,7 +27383,7 @@ ZW.10	Harare
 59.210	38.511	Sheksna	RU	85
 50.413	36.925	Shebekino	RU	09
 51.876	36.905	Shchigry	RU	41
-55.498	37.558	Shcherbinka	RU	48
+55.498	37.558	Moscow	RU	48
 55.925	37.972	Shchyolkovo	RU	47
 54.007	37.506	Shchëkino	RU	76
 55.573	39.534	Shatura	RU	47
@@ -27448,6 +27453,7 @@ ZW.10	Harare
 46.048	38.179	Primorsko-Akhtarsk	RU	38
 51.683	39.068	Pridonskoy	RU	86
 51.198	42.246	Povorino	RU	86
+69.415	33.115	Port-Vladimir	RU	49
 67.366	32.498	Polyarnyye Zori	RU	49
 69.203	33.437	Polyarnyy	RU	49
 55.918	39.172	Pokrov	RU	83
@@ -27467,7 +27473,7 @@ ZW.10	Harare
 56.905	59.944	Pervouralsk	RU	71
 58.010	56.250	Perm	RU	90
 56.739	38.860	Pereslavl’-Zalesskiy	RU	88
-55.645	37.336	Novo-Peredelkino	RU	48
+55.645	37.336	Moscow	RU	48
 53.196	45.011	Penza	RU	57
 65.147	57.224	Pechora	RU	34
 55.782	38.650	Pavlovskiy Posad	RU	47
@@ -27516,7 +27522,7 @@ ZW.10	Harare
 54.038	39.748	Novomichurinsk	RU	62
 53.097	49.940	Novokuybyshevsk	RU	65
 45.113	41.036	Novokubansk	RU	38
-55.867	37.500	Novokhovrino	RU	48
+55.867	37.500	Moscow	RU	48
 64.416	40.817	Novodvinsk	RU	06
 47.422	40.094	Novocherkassk	RU	61
 56.111	47.478	Novocheboksarsk	RU	16
@@ -27530,7 +27536,7 @@ ZW.10	Harare
 56.329	44.002	Nizhniy Novgorod	RU	51
 53.530	43.677	Nizhniy Lomov	RU	57
 55.638	51.815	Nizhnekamsk	RU	73
-55.669	37.466	Nikulino	RU	48
+55.669	37.466	Moscow	RU	48
 59.701	30.785	Nikol’skoye	RU	42
 53.719	46.071	Nikol’sk	RU	57
 50.028	45.461	Nikolayevsk	RU	84
@@ -27802,7 +27808,7 @@ ZW.10	Harare
 56.001	38.365	Chernogolovka	RU	47
 44.224	42.046	Cherkessk	RU	27
 59.133	37.900	Cherepovets	RU	85
-55.665	37.561	Cherëmushki	RU	48
+55.665	37.561	Moscow	RU	48
 55.146	37.462	Chekhov	RU	47
 43.567	43.585	Chegem	RU	22
 56.132	47.246	Cheboksary	RU	16
@@ -27896,7 +27902,7 @@ ZW.10	Harare
 44.756	44.992	Neftekumsk	RU	70
 43.043	44.220	Alagir	RU	68
 47.527	39.419	Persianovka	RU	61
-55.583	37.262	Annino	RU	48
+55.583	37.262	Moscow	RU	48
 55.524	37.589	Drozhzhino	RU	47
 43.670	39.669	Dagomys	RU	38
 50.417	36.917	Gorod Shebekino	RU	09
@@ -27908,8 +27914,8 @@ ZW.10	Harare
 48.584	45.734	Znamensk	RU	07
 53.133	46.583	Zarechnyy	RU	57
 44.644	41.845	Kochubeyevskoye	RU	70
-55.612	37.296	Vnukovo	RU	48
-55.599	37.355	Moskovskiy	RU	48
+55.612	37.296	Moscow	RU	48
+55.599	37.355	Moscow	RU	48
 66.009	57.531	Usinsk	RU	34
 43.544	44.596	Staryy Malgobek	RU	19
 56.503	66.547	Zavodoukovsk	RU	78
@@ -28180,9 +28186,9 @@ ZW.10	Harare
 61.720	75.368	Pokachi	RU	32
 60.979	76.924	Izluchinsk	RU	32
 53.738	52.939	Krasnaya Glinka	RU	55
-55.880	37.558	Vostochnoe Degunino	RU	48
+55.880	37.558	Moscow	RU	48
 55.627	37.858	Dzerzhinsky	RU	47
-55.659	37.523	Obruchevo	RU	48
+55.659	37.523	Moscow	RU	48
 61.606	73.714	Fedorovskiy	RU	32
 54.050	57.817	Mezgor'e	RU	08
 42.986	47.404	Semender	RU	17
@@ -28420,7 +28426,7 @@ ZW.10	Harare
 55.430	13.820	Ystad	SE	27
 57.641	18.296	Visby	SE	05
 56.878	14.809	Växjö	SE	12
-57.647	11.929	Västra Frölunda	SE	28
+57.647	11.929	Gothenburg	SE	28
 57.758	16.637	Västervik	SE	09
 59.616	16.553	Västerås	SE	25
 57.186	14.040	Värnamo	SE	08
@@ -28445,7 +28451,7 @@ ZW.10	Harare
 59.196	17.625	Södertälje	SE	26
 58.391	13.845	Skövde	SE	28
 60.617	16.767	Sandviken	SE	03
-59.387	17.928	Rinkeby	SE	26
+59.387	17.928	Stockholm	SE	26
 57.739	12.106	Partille	SE	28
 63.179	14.636	Östersund	SE	07
 57.265	16.448	Oskarshamn	SE	09
@@ -28466,7 +28472,7 @@ ZW.10	Harare
 60.150	15.188	Ludvika	SE	10
 56.833	13.941	Ljungby	SE	12
 58.411	15.622	Linköping	SE	16
-55.583	12.950	Limhamn	SE	27
+55.583	12.950	Malmö	SE	27
 58.505	13.158	Lidköping	SE	28
 59.367	18.133	Lidingö	SE	26
 57.771	12.269	Lerum	SE	28
@@ -28506,42 +28512,42 @@ ZW.10	Harare
 59.404	18.024	Danderyd	SE	26
 60.486	15.437	Borlänge	SE	10
 57.721	12.940	Borås	SE	28
-57.767	11.833	Björlanda	SE	28
+57.767	11.833	Gothenburg	SE	28
 56.243	12.862	Ängelholm	SE	27
 57.930	12.533	Alingsås	SE	28
 59.479	18.300	Åkersberga	SE	26
-1.391	103.851	Yio Chu Kang	SG	
-1.397	103.747	Yew Tee	SG	
-1.333	103.933	Ulu Bedok	SG	
-1.438	103.827	Sungai Simpang	SG	
+1.391	103.851	Singapore	SG	
+1.397	103.747	Singapore	SG	
+1.333	103.933	Singapore	SG	
+1.438	103.827	Singapore	SG	
 1.290	103.850	Singapore	SG	
-1.451	103.829	Sembawang Estate	SG	
-1.414	103.907	Punggol	SG	
-1.399	103.903	Matilda Estate	SG	
-1.433	103.774	Marsiling	SG	
-1.378	103.744	Keat Hong Village	SG	
-1.378	103.932	Kampong Pasir Ris	SG	
-1.378	103.959	Kampong Loyang	SG	
-1.328	103.791	Bukit Timah	SG	
-1.311	103.694	Boon Lay	SG	
-1.329	103.740	Jurong East	SG	
-1.334	103.723	Jurong Town	SG	
-1.350	103.723	Jurong West	SG	
-1.327	103.884	MacPherson	SG	
-1.433	103.831	Yishun New Town	SG	
-1.438	103.789	Woodlands	SG	
-1.376	103.902	Kangkar	SG	
-1.303	103.908	Marine Parade	SG	
-1.380	103.840	Ang Mo Kio New Town	SG	
-1.380	103.765	Bukit Panjang New Town	SG	
-1.326	103.942	Bedok New Town	SG	
-1.294	103.802	Queenstown Estate	SG	
-1.383	103.750	Choa Chu Kang New Town	SG	
-1.317	103.844	Novena	SG	
-1.323	103.898	Eunos	SG	
-1.392	103.894	Sengkang New Town	SG	
-1.341	103.773	Anak Bukit	SG	
-1.380	103.752	Teck Whye	SG	
+1.451	103.829	Singapore	SG	
+1.414	103.907	Singapore	SG	
+1.399	103.903	Singapore	SG	
+1.433	103.774	Singapore	SG	
+1.378	103.744	Singapore	SG	
+1.378	103.932	Singapore	SG	
+1.378	103.959	Singapore	SG	
+1.328	103.791	Singapore	SG	
+1.311	103.694	Singapore	SG	
+1.329	103.740	Singapore	SG	
+1.334	103.723	Singapore	SG	
+1.350	103.723	Singapore	SG	
+1.327	103.884	Singapore	SG	
+1.433	103.831	Singapore	SG	
+1.438	103.789	Singapore	SG	
+1.376	103.902	Singapore	SG	
+1.303	103.908	Singapore	SG	
+1.380	103.840	Singapore	SG	
+1.380	103.765	Singapore	SG	
+1.326	103.942	Singapore	SG	
+1.294	103.802	Singapore	SG	
+1.383	103.750	Singapore	SG	
+1.317	103.844	Singapore	SG	
+1.323	103.898	Singapore	SG	
+1.392	103.894	Singapore	SG	
+1.341	103.773	Singapore	SG	
+1.380	103.752	Singapore	SG	
 -15.925	-5.718	Jamestown	SH	02
 46.154	15.052	Trbovlje	SI	D3
 46.357	15.113	Velenje	SI	D7
@@ -29020,13 +29026,13 @@ ZW.10	Harare
 16.650	103.300	Nong Kung Si	TH	23
 17.267	103.225	Ban Nong Wua So	TH	76
 7.204	100.545	Ban Mai	TH	68
-13.636	100.377	Ban Khlong Bang Bon	TH	40
+13.636	100.377	Bangkok	TH	40
 14.983	102.650	Ban Huai Thalaeng	TH	27
 13.642	100.833	Ban Khlong Bang Sao Thong	TH	42
 17.307	102.189	Na Klang	TH	79
 15.794	104.145	Yasothon	TH	72
 6.866	101.369	Yaring	TH	69
-13.696	100.542	Yan Nawa	TH	40
+13.696	100.542	Bangkok	TH	40
 6.540	101.281	Yala	TH	70
 14.595	100.338	Wiset Chaichan	TH	35
 15.658	101.106	Wichian Buri	TH	14
@@ -29040,14 +29046,14 @@ ZW.10	Harare
 17.416	102.786	Udon Thani	TH	76
 15.238	104.849	Ubon Ratchathani	TH	75
 12.244	102.515	Trat	TH	49
-13.725	100.485	Thon Buri	TH	40
+13.725	100.485	Bangkok	TH	40
 12.958	99.906	Tha Yang	TH	56
 14.567	100.726	Tha Ruea	TH	36
 16.160	100.597	Thap Khlo	TH	13
 12.622	102.005	Tha Mai	TH	48
 17.850	102.581	Tha Bo	TH	17
 16.221	100.420	Taphan Hin	TH	13
-13.777	100.457	Taling Chan	TH	40
+13.777	100.457	Bangkok	TH	40
 6.259	102.055	Tak Bai	TH	31
 14.882	103.494	Surin	TH	29
 14.474	100.122	Suphan Buri	TH	51
@@ -29066,25 +29072,25 @@ ZW.10	Harare
 13.548	100.274	Samut Sakhon	TH	55
 13.598	100.597	Samut Prakan	TH	42
 13.727	100.215	Sam Phran	TH	53
-13.737	100.512	Samphanthawong	TH	40
+13.737	100.512	Bangkok	TH	40
 17.161	104.147	Sakon Nakhon	TH	20
 13.814	102.072	Sa Kaeo	TH	80
 6.639	100.423	Sadao	TH	68
 16.057	103.653	Roi Et	TH	25
 12.681	101.258	Rayong	TH	47
-13.682	100.506	Rat Burana	TH	40
+13.682	100.506	Bangkok	TH	40
 7.778	100.321	Ranot	TH	68
 6.297	101.728	Ra-ngae	TH	31
 14.606	103.121	Prakhon Chai	TH	28
 14.050	101.369	Prachin Buri	TH	74
 14.064	101.516	Prachantakham	TH	74
-13.758	100.513	Pom Prap Sattru Phai	TH	40
+13.758	100.513	Bangkok	TH	40
 16.884	101.885	Phu Kradueng	TH	18
 16.377	102.129	Phu Khiao	TH	26
 13.659	100.534	Phra Pradaeng	TH	42
 14.726	100.796	Phra Phutthabat	TH	37
 14.352	100.577	Phra Nakhon Si Ayutthaya	TH	36
-13.702	100.602	Phra Khanong	TH	40
+13.702	100.602	Bangkok	TH	40
 18.146	100.141	Phrae	TH	07
 18.033	103.167	Phon Charoen	TH	17
 16.825	100.259	Phitsanulok	TH	12
@@ -29092,7 +29098,7 @@ ZW.10	Harare
 15.245	105.229	Phibun Mangsahan	TH	75
 16.419	101.161	Phetchabun	TH	14
 7.618	100.078	Phatthalung	TH	66
-13.715	100.437	Phasi Charoen	TH	40
+13.715	100.437	Bangkok	TH	40
 13.470	101.093	Phan Thong	TH	46
 13.749	101.349	Phanom Sarakham	TH	44
 13.447	101.185	Phanat Nikhom	TH	46
@@ -29106,7 +29112,7 @@ ZW.10	Harare
 15.180	102.257	Non Sung	TH	27
 15.990	101.062	Nong Phai	TH	14
 17.878	102.742	Nong Khai	TH	17
-13.706	100.349	Nong Khaem	TH	40
+13.706	100.349	Bangkok	TH	40
 14.340	100.867	Nong Khae	TH	37
 13.856	100.862	Nong Chok	TH	40
 17.204	102.441	Nong Bua Lamphu	TH	79
@@ -29135,7 +29141,7 @@ ZW.10	Harare
 16.447	102.833	Khon Kaen	TH	22
 14.525	102.246	Khon Buri	TH	27
 11.777	102.887	Khlong Yai	TH	49
-13.730	100.509	Khlong San	TH	40
+13.730	100.509	Bangkok	TH	40
 14.065	100.646	Khlong Luang	TH	39
 16.700	104.090	Khao Wong	TH	23
 12.354	102.434	Khao Saming	TH	49
@@ -29148,7 +29154,7 @@ ZW.10	Harare
 16.109	102.258	Kaeng Khro	TH	26
 13.951	101.717	Kabin Buri	TH	74
 7.008	100.477	Hat Yai	TH	68
-13.777	100.520	Dusit	TH	40
+13.777	100.520	Bangkok	TH	40
 14.906	105.078	Det Udom	TH	75
 17.984	100.052	Den Chai	TH	07
 15.209	101.771	Dan Khun Thot	TH	27
@@ -29164,10 +29170,10 @@ ZW.10	Harare
 14.994	103.104	Buri Ram	TH	28
 15.586	102.426	Bua Yai	TH	27
 5.774	101.072	Betong	TH	70
-13.637	100.441	Ban Tha Kham	TH	40
+13.637	100.441	Bangkok	TH	40
 16.017	103.950	Ban Selaphum	TH	25
 13.996	101.221	Ban Sang	TH	74
-13.590	100.387	Ban Samae Dam	TH	40
+13.590	100.387	Bangkok	TH	40
 14.095	101.389	Ban Phra	TH	74
 12.628	101.438	Ban Phe	TH	47
 12.933	100.883	Pattaya	TH	46
@@ -29178,10 +29184,10 @@ ZW.10	Harare
 14.116	101.782	Na Di	TH	74
 14.616	100.726	Ban Mo	TH	37
 13.977	100.778	Ban Lam Luk Ka	TH	39
-13.719	100.681	Ban Khlong Prawet	TH	40
-13.767	100.433	Ban Khlong Bang Ramat	TH	40
+13.719	100.681	Bangkok	TH	40
+13.767	100.433	Bangkok	TH	40
 16.758	100.117	Bang Rakam	TH	12
-13.731	100.524	Bang Rak	TH	40
+13.731	100.524	Bangkok	TH	40
 14.892	100.317	Bang Racham	TH	33
 13.543	100.993	Bang Pakong	TH	44
 14.228	100.576	Bang Pa-in	TH	36
@@ -29190,64 +29196,64 @@ ZW.10	Harare
 13.047	100.929	Bang Lamung	TH	46
 13.805	100.473	Bang Kruai	TH	38
 16.578	100.300	Bang Krathum	TH	12
-13.723	100.476	Bangkok Yai	TH	40
-13.763	100.478	Bangkok Noi	TH	40
-13.663	100.434	Bang Khun Thian	TH	40
-13.699	100.512	Bang Khlo	TH	40
-13.765	100.647	Bang Kapi	TH	40
+13.723	100.476	Bangkok	TH	40
+13.763	100.478	Bangkok	TH	40
+13.663	100.434	Bangkok	TH	40
+13.699	100.512	Bangkok	TH	40
+13.765	100.647	Bangkok	TH	40
 13.918	100.424	Bang Bua Thong	TH	38
 14.374	100.485	Bang Ban	TH	36
 17.699	103.260	Ban Dung	TH	76
 12.725	101.055	Ban Chang	TH	47
 13.312	101.113	Ban Bueng	TH	46
 13.071	101.003	Ban Talat Bueng	TH	46
-13.794	100.504	Bang Phlat	TH	40
-13.667	100.642	Bang Na	TH	40
+13.794	100.504	Bangkok	TH	40
+13.667	100.642	Bangkok	TH	40
 13.999	100.550	Ban Bang Kadi	TH	39
 13.583	100.817	Bang Bo District	TH	42
-13.783	100.483	Ban Bang Bamru	TH	40
+13.783	100.483	Bangkok	TH	40
 13.340	100.930	Ban Ang Sila	TH	46
 13.693	102.501	Aranyaprathet	TH	80
 15.859	104.629	Amnat Charoen	TH	77
 13.088	100.884	Laem Chabang	TH	46
 14.899	101.708	Amphoe Sikhiu	TH	27
-13.790	100.570	Din Daeng	TH	40
+13.790	100.570	Bangkok	TH	40
 7.889	98.385	Wichit	TH	62
-13.811	100.531	Bang Sue	TH	40
-13.710	100.582	Khlong Toei	TH	40
+13.811	100.531	Bangkok	TH	40
+13.710	100.582	Bangkok	TH	40
 13.722	100.785	Lat Krabang	TH	40
-13.693	100.408	Bang Khae	TH	40
-13.693	100.501	Bang Kho Laem	TH	40
-13.785	100.670	Bueng Kum	TH	40
-13.829	100.559	Chatuchak	TH	40
-13.677	100.484	Chom Thong	TH	40
-13.777	100.579	Huai Khwang	TH	40
-13.826	100.677	Khan Na Yao	TH	40
-13.887	100.579	Lak Si	TH	40
-13.803	100.607	Lat Phrao	TH	40
-13.737	100.523	Pathum Wan	TH	40
-13.780	100.543	Phaya Thai	TH	40
-13.759	100.534	Ratchathewi	TH	40
-13.921	100.646	Sai Mai	TH	40
-13.770	100.685	Saphan Sung	TH	40
-13.709	100.526	Sathon	TH	40
-13.730	100.651	Suan Luang	TH	40
-13.783	100.378	Thawi Watthana	TH	40
-13.628	100.510	Thung Khru	TH	40
-13.785	100.612	Wang Thonglang	TH	40
-13.730	100.585	Watthana	TH	40
+13.693	100.408	Bangkok	TH	40
+13.693	100.501	Bangkok	TH	40
+13.785	100.670	Bangkok	TH	40
+13.829	100.559	Bangkok	TH	40
+13.677	100.484	Bangkok	TH	40
+13.777	100.579	Bangkok	TH	40
+13.826	100.677	Bangkok	TH	40
+13.887	100.579	Bangkok	TH	40
+13.803	100.607	Bangkok	TH	40
+13.737	100.523	Bangkok	TH	40
+13.780	100.543	Bangkok	TH	40
+13.759	100.534	Bangkok	TH	40
+13.921	100.646	Bangkok	TH	40
+13.770	100.685	Bangkok	TH	40
+13.709	100.526	Bangkok	TH	40
+13.730	100.651	Bangkok	TH	40
+13.783	100.378	Bangkok	TH	40
+13.628	100.510	Bangkok	TH	40
+13.785	100.612	Bangkok	TH	40
+13.730	100.585	Bangkok	TH	40
 7.845	98.339	Ban Chalong	TH	62
 7.910	98.402	Ban Ratsada	TH	62
-13.689	100.398	Ban Lak Song	TH	40
-13.692	100.404	Khwaeng Bang Khae	TH	40
+13.689	100.398	Bangkok	TH	40
+13.692	100.404	Bangkok	TH	40
 13.888	101.405	Si Mahosot	TH	74
 17.302	101.954	Erawan	TH	18
 16.826	100.285	Ban Aranyik	TH	12
-13.662	100.396	Bang Bon	TH	40
-13.765	100.499	Phra Nakhon	TH	40
-13.777	100.551	Sam Sen Nai	TH	40
-13.871	100.737	Khlong Sam Wa	TH	40
-13.827	100.555	Chatuchak subdistrict	TH	40
+13.662	100.396	Bangkok	TH	40
+13.765	100.499	Bangkok	TH	40
+13.777	100.551	Bangkok	TH	40
+13.871	100.737	Bangkok	TH	40
+13.827	100.555	Bangkok	TH	40
 38.314	69.038	Yovon	TJ	02
 37.805	69.645	Hulbuk	TJ	02
 37.715	68.835	Vakhsh	TJ	02
@@ -29298,7 +29304,7 @@ ZW.10	Harare
 39.245	55.515	Bereket	TM	02
 38.436	56.284	Magtymguly	TM	02
 39.631	54.238	Jebel	TM	02
-38.054	58.197	Abadan	TM	01
+38.054	58.197	Büzmeýin	TM	S
 38.220	58.016	Ahal	TM	01
 38.436	57.432	Bäherden	TM	01
 37.950	58.383	Ashgabat	TM	S
@@ -29326,6 +29332,7 @@ ZW.10	Harare
 37.797	61.549	Çaşgyn	TM	05
 39.073	63.579	Türkmenabat	TM	04
 37.619	62.167	Bayramaly	TM	05
+41.833	60.129	Şabat	TM	
 41.187	61.404	Gazojak	TM	04
 35.786	10.627	Zaouiet Sousse	TN	23
 36.403	10.143	Zaghouan	TN	37
@@ -29397,6 +29404,7 @@ ZW.10	Harare
 34.945	8.568	Feriana	TN	02
 33.466	9.020	Douz	TN	31
 37.167	9.750	Douar Tindja	TN	18
+37.096	9.807	Douar Dahmani	TN	18
 36.468	10.752	Dar Chabanne	TN	19
 35.944	8.828	Dahmani	TN	14
 33.138	11.220	Ben Gardane	TN	28
@@ -29678,6 +29686,7 @@ ZW.10	Harare
 36.207	36.157	Antakya	TR	31
 39.920	32.854	Ankara	TR	68
 36.075	32.837	Anamur	TR	32
+39.217	26.790	Altınova	TR	10
 38.800	26.972	Aliağa	TR	35
 38.351	28.517	Alaşehir	TR	45
 36.544	32.000	Alanya	TR	07
@@ -29698,19 +29707,19 @@ ZW.10	Harare
 36.766	28.803	Dalaman	TR	48
 41.451	31.793	Zonguldak	TR	85
 40.303	35.886	Zile	TR	60
-40.994	28.904	Zeytinburnu	TR	34
-41.198	29.030	Zekeriya	TR	34
+40.994	28.904	Istanbul	TR	34
+41.198	29.030	Istanbul	TR	34
 40.953	39.855	Yomra	TR	61
 40.264	29.653	Yenişehir	TR	16
 40.767	29.783	Körfez	TR	41
 40.655	29.277	Yalova	TR	92
-40.989	28.676	Yakuplu	TR	34
+40.989	28.676	Istanbul	TR	34
 41.144	35.455	Vezirköprü	TR	55
 41.046	39.276	Vakfıkebir	TR	61
 41.269	26.686	Uzunköprü	TR	22
-41.023	29.014	Üsküdar	TR	34
+41.023	29.014	Istanbul	TR	34
 41.140	37.289	Ünye	TR	52
-41.016	29.125	Ümraniye	TR	34
+41.016	29.125	Istanbul	TR	34
 40.388	36.081	Turhal	TR	60
 41.005	39.727	Trabzon	TR	61
 41.015	34.040	Tosya	TR	37
@@ -29726,7 +29735,7 @@ ZW.10	Harare
 40.906	40.128	Sürmene	TR	61
 40.167	34.374	Sungurlu	TR	19
 40.831	35.648	Suluova	TR	05
-41.060	28.987	Şişli	TR	34
+41.060	28.987	Istanbul	TR	34
 42.027	35.163	Sinop	TR	57
 41.074	28.246	Silivri	TR	34
 41.179	29.611	Şile	TR	34
@@ -29748,11 +29757,11 @@ ZW.10	Harare
 40.375	28.884	Mudanya	TR	16
 41.015	28.561	Mimarsinan	TR	34
 40.873	35.463	Merzifon	TR	05
-40.936	29.155	Maltepe	TR	34
+40.936	29.155	Istanbul	TR	34
 40.891	26.902	Malkara	TR	59
 41.402	27.357	Lüleburgaz	TR	39
 40.874	37.264	Kumru	TR	52
-40.991	28.771	Küçükçekmece	TR	34
+40.991	28.771	Istanbul	TR	34
 40.825	37.347	Korgan	TR	52
 41.053	30.853	Kocaali	TR	54
 40.470	32.651	Kızılcahamam	TR	68
@@ -29783,7 +29792,7 @@ ZW.10	Harare
 41.213	27.107	Hayrabolu	TR	59
 40.971	35.662	Havza	TR	55
 40.219	29.195	Gürsu	TR	16
-40.992	28.603	Gürpınar	TR	34
+40.992	28.603	Istanbul	TR	34
 40.790	37.601	Gürgentepe	TR	52
 40.460	39.472	Gümüşhane	TR	69
 40.231	28.840	Görükle	TR	16
@@ -29798,9 +29807,9 @@ ZW.10	Harare
 40.803	29.431	Gebze	TR	41
 40.941	30.486	Ferizli	TR	54
 41.029	37.500	Fatsa	TR	52
-41.023	28.941	Fatih	TR	34
-41.027	28.677	Esenyurt	TR	34
-41.044	28.876	Esenler	TR	34
+41.023	28.941	Istanbul	TR	34
+41.027	28.677	Istanbul	TR	34
+41.044	28.876	Istanbul	TR	34
 41.283	31.418	Ereğli	TR	85
 40.400	27.793	Erdek	TR	10
 40.669	36.568	Erbaa	TR	60
@@ -29827,17 +29836,17 @@ ZW.10	Harare
 40.142	29.979	Bilecik	TR	11
 40.228	27.242	Biga	TR	17
 40.167	31.921	Beypazarı	TR	68
-41.144	29.091	Beykoz	TR	34
+41.144	29.091	Istanbul	TR	34
 41.052	39.233	Beşikdüzü	TR	61
 40.256	40.223	Bayburt	TR	77
 41.636	32.337	Bartın	TR	87
 40.352	27.977	Bandırma	TR	10
-41.039	28.857	Bağcılar	TR	34
+41.039	28.857	Istanbul	TR	34
 41.568	35.903	Bafra	TR	55
 41.428	27.097	Babaeski	TR	39
 41.182	41.822	Artvin	TR	08
 40.953	39.927	Arsin	TR	61
-41.184	28.740	Arnavutköy	TR	34
+41.184	28.740	Istanbul	TR	34
 41.351	41.305	Arhavi	TR	08
 41.191	40.979	Ardeşen	TR	53
 41.109	42.702	Ardahan	TR	86
@@ -29854,24 +29863,25 @@ ZW.10	Harare
 40.947	38.703	Espiye	TR	28
 37.017	27.267	Turgutreis	TR	48
 36.715	28.704	Sarigerme	TR	48
-40.983	29.117	Ataşehir	TR	34
-41.106	28.791	Başakşehir	TR	34
-40.982	28.640	Beylikdüzü	TR	34
+40.983	29.117	Istanbul	TR	34
+41.106	28.791	Istanbul	TR	34
+40.982	28.640	Istanbul	TR	34
 41.021	28.585	Büyükçekmece	TR	34
 39.918	32.863	Çankaya	TR	68
 38.305	38.238	Yakınca	TR	44
-41.002	28.860	Bahçelievler	TR	34
-41.107	28.868	Sultangazi	TR	34
-40.961	29.271	Sultanbeyli	TR	34
-41.002	29.232	Sancaktepe	TR	34
+41.001	28.863	Istanbul	TR	34
+41.107	28.868	Istanbul	TR	34
+40.961	29.271	Istanbul	TR	34
+41.002	29.232	Istanbul	TR	34
 38.382	27.132	Karabağlar	TR	35
 36.550	32.060	Oba	TR	07
 36.554	32.030	Cikcilli	TR	07
 36.892	30.765	Muratpaşa	TR	07
-41.104	29.083	Çubuklu	TR	34
+41.104	29.083	Istanbul	TR	34
 40.214	28.916	Nilüfer	TR	16
 37.805	29.042	Merkezefendi	TR	20
 37.741	38.229	Altınşehir	TR	02
+40.094	26.395	Kepez	TR	17
 10.652	-61.389	Tunapuna	TT	TUP
 11.182	-60.735	Scarborough	TT	11
 10.587	-61.130	Sangre Grande	TT	SGE
@@ -30342,7 +30352,7 @@ ZW.10	Harare
 48.527	37.706	Kostyantynivka	UA	05
 51.233	33.200	Konotop	UA	21
 49.591	36.522	Slobozhanske	UA	07
-48.525	25.037	Kolomyia	UA	06
+48.525	25.037	Kolomyya	UA	06
 48.150	38.359	Khrestivka	UA	05
 48.638	38.643	Holubivka	UA	14
 48.508	32.266	Kropyvnytskyi	UA	10
@@ -30407,7 +30417,7 @@ ZW.10	Harare
 50.511	30.791	Brovary	UA	13
 50.089	25.146	Brody	UA	15
 50.319	30.297	Boyarka	UA	13
-50.385	30.695	Bortnychi	UA	12
+50.385	30.695	Kyiv	UA	12
 50.351	30.953	Boryspil	UA	13
 49.290	23.429	Boryslav	UA	15
 45.678	28.618	Bolhrad	UA	17
@@ -30423,7 +30433,7 @@ ZW.10	Harare
 51.147	34.311	Bilopillia	UA	21
 45.057	34.604	Bilohirsk	UA	11
 50.390	30.227	Bilohorodka	UA	13
-50.465	30.347	Bilychi	UA	12
+50.465	30.347	Kyiv	UA	12
 49.074	27.674	Bar	UA	23
 47.936	29.622	Balta	UA	17
 49.456	36.844	Balakliya	UA	07
@@ -30448,7 +30458,7 @@ ZW.10	Harare
 46.433	30.712	Cheremushky	UA	17
 45.454	28.277	Reni	UA	17
 50.409	30.359	Sofiivska Borschahivka	UA	13
-50.401	30.535	Saperna Slobidka	UA	12
+50.401	30.535	Kyiv	UA	12
 48.095	38.042	Khanzhonkivskyi	UA	05
 3.465	31.247	Yumbe	UG	N
 0.728	32.512	Wobulenzi	UG	C
@@ -30626,7 +30636,7 @@ ZW.10	Harare
 30.739	-88.079	Prichard	US	AL
 32.407	-87.021	Selma	US	AL
 33.436	-86.106	Talladega	US	AL
-30.590	-88.171	Tillmans Corner	US	AL
+30.589	-88.182	Tillmans Corner	US	AL
 31.809	-85.970	Troy	US	AL
 33.620	-86.609	Trussville	US	AL
 33.210	-87.569	Tuscaloosa	US	AL
@@ -30681,7 +30691,7 @@ ZW.10	Harare
 27.425	-82.590	Bayshore Gardens	US	FL
 26.685	-80.668	Belle Glade	US	FL
 30.462	-87.315	Bellview	US	FL
-27.894	-82.240	Bloomingdale	US	FL
+27.891	-82.254	Bloomingdale	US	FL
 26.345	-80.147	Boca Del Mar	US	FL
 26.359	-80.083	Boca Raton	US	FL
 26.340	-81.779	Bonita Springs	US	FL
@@ -30764,7 +30774,7 @@ ZW.10	Harare
 24.555	-81.782	Key West	US	FL
 28.156	-82.621	Keystone	US	FL
 28.305	-81.417	Kissimmee	US	FL
-28.502	-81.541	Lake Butler	US	FL
+28.501	-81.568	Lake Butler	US	FL
 28.074	-82.472	Lake Magdalene	US	FL
 28.759	-81.318	Lake Mary	US	FL
 27.901	-81.586	Lake Wales	US	FL
@@ -30951,7 +30961,7 @@ ZW.10	Harare
 33.970	-84.222	Peachtree Corners	US	GA
 32.458	-83.732	Perry	US	GA
 32.115	-81.247	Pooler	US	GA
-33.745	-84.132	Redan	US	GA
+33.737	-84.157	Redan	US	GA
 33.573	-84.413	Riverdale	US	GA
 34.257	-85.165	Rome	US	GA
 34.023	-84.362	Roswell	US	GA
@@ -31163,7 +31173,7 @@ ZW.10	Harare
 39.348	-76.770	Milford Mill	US	MD
 39.177	-77.195	Montgomery Village	US	MD
 39.045	-77.119	North Bethesda	US	MD
-39.083	-77.265	North Potomac	US	MD
+39.101	-77.244	North Potomac	US	MD
 39.084	-76.700	Odenton	US	MD
 39.153	-77.067	Olney	US	MD
 39.420	-76.780	Owings Mills	US	MD
@@ -31178,7 +31188,7 @@ ZW.10	Harare
 39.470	-76.832	Reisterstown	US	MD
 39.084	-77.153	Rockville	US	MD
 39.320	-76.516	Rosedale	US	MD
-39.338	-76.480	Rossville	US	MD
+39.337	-76.488	Rossville	US	MD
 38.603	-76.939	Saint Charles	US	MD
 38.361	-75.599	Salisbury	US	MD
 39.145	-76.900	Scaggsville	US	MD
@@ -31595,6 +31605,7 @@ ZW.10	Harare
 30.047	-99.140	Kerrville	US	TX
 31.117	-97.728	Killeen	US	TX
 27.516	-97.856	Kingsville	US	TX
+30.048	-95.532	Klein	US	TX
 29.989	-97.877	Kyle	US	TX
 29.369	-94.971	La Marque	US	TX
 29.666	-95.019	La Porte	US	TX
@@ -31758,7 +31769,7 @@ ZW.10	Harare
 37.271	-76.707	Williamsburg	US	VA
 39.186	-78.163	Winchester	US	VA
 38.940	-77.286	Wolf Trap	US	VA
-38.717	-77.133	Woodlawn	US	VA
+38.731	-77.117	Woodlawn	US	VA
 37.778	-81.188	Beckley	US	WV
 38.350	-81.633	Charleston	US	WV
 39.281	-80.345	Clarksburg	US	WV
@@ -32472,8 +32483,8 @@ ZW.10	Harare
 42.099	-75.918	Binghamton	US	NY
 40.781	-73.246	Brentwood	US	NY
 43.148	-77.551	Brighton	US	NY
-40.850	-73.866	The Bronx	US	NY
-40.650	-73.950	Brooklyn	US	NY
+40.850	-73.866	New York City	US	NY
+40.650	-73.950	New York City	US	NY
 42.886	-78.878	Buffalo	US	NY
 40.858	-73.100	Centereach	US	NY
 40.791	-73.202	Central Islip	US	NY
@@ -32494,7 +32505,7 @@ ZW.10	Harare
 40.673	-73.437	East Massapequa	US	NY
 40.877	-73.325	East Northport	US	NY
 40.767	-72.996	East Patchogue	US	NY
-40.941	-73.106	East Setauket	US	NY
+40.939	-73.103	East Setauket	US	NY
 42.963	-78.804	Eggertsville	US	NY
 42.090	-76.808	Elmira	US	NY
 40.701	-73.713	Elmont	US	NY
@@ -32534,7 +32545,7 @@ ZW.10	Harare
 40.588	-73.658	Long Beach	US	NY
 40.655	-73.672	Lynbrook	US	NY
 40.949	-73.733	Mamaroneck	US	NY
-40.783	-73.966	Manhattan	US	NY
+40.783	-73.966	New York City	US	NY
 40.681	-73.474	Massapequa	US	NY
 40.680	-73.455	Massapequa Park	US	NY
 40.802	-72.841	Mastic	US	NY
@@ -32568,7 +32579,7 @@ ZW.10	Harare
 41.002	-73.666	Port Chester	US	NY
 40.826	-73.698	Port Washington	US	NY
 41.700	-73.921	Poughkeepsie	US	NY
-40.681	-73.837	Queens	US	NY
+40.681	-73.837	New York City	US	NY
 43.377	-73.613	Queensbury	US	NY
 43.155	-77.616	Rochester	US	NY
 40.659	-73.641	Rockville Centre	US	NY
@@ -32586,7 +32597,7 @@ ZW.10	Harare
 40.801	-72.868	Shirley	US	NY
 40.856	-73.201	Smithtown	US	NY
 41.113	-74.044	Spring Valley	US	NY
-40.562	-74.140	Staten Island	US	NY
+40.562	-74.140	New York City	US	NY
 40.826	-73.502	Syosset	US	NY
 43.048	-76.147	Syracuse	US	NY
 42.728	-73.692	Troy	US	NY
@@ -33626,6 +33637,7 @@ ZW.10	Harare
 38.607	-76.925	St. Charles	US	MD
 38.847	-76.926	Suitland-Silver Hill	US	MD
 37.706	-92.157	Fort Leonard Wood	US	MO
+42.395	-83.296	Redford DUPLICATE OF https://www.geonames.org/5006917/redford.html	US	MI
 43.460	-84.007	Saginaw Township North	US	MI
 42.569	-83.384	West Bloomfield Township	US	MI
 27.983	-82.379	East Lake-Orient Park	US	FL
@@ -33764,7 +33776,7 @@ ZW.10	Harare
 39.905	66.266	Kattaqo’rg’on Shahri	UZ	10
 39.038	65.585	Koson	UZ	08
 39.533	63.833	Karakul’	UZ	02
-39.727	64.555	Kogon Shahri	UZ	02
+39.727	64.555	Kogon	UZ	02
 38.621	66.252	G‘uzor	UZ	08
 39.716	66.664	Juma Shahri	UZ	10
 38.267	67.899	Denov	UZ	12
@@ -34083,7 +34095,6 @@ ZW.10	Harare
 20.900	105.583	Xuân Mai	VN	01
 10.933	107.233	Xuân Lộc	VN	75
 10.617	107.067	Xóm Mỹ Xuân	VN	79
-9.800	105.100	Xóm Cái Nước	VN	91
 8.857	104.812	Cái Đôi Vàm	VN	96
 10.954	107.006	Trảng Bom	VN	75
 10.387	107.239	Xã Long Hải	VN	79
@@ -34111,8 +34122,8 @@ ZW.10	Harare
 10.596	104.937	Tịnh Biên	VN	91
 21.331	107.405	Thị Trấn Tiên Yên	VN	22
 21.093	105.732	Thượng Cát	VN	01
-10.849	106.772	Thủ Đức	VN	79
-10.980	106.652	Thủ Dầu Một	VN	79
+10.849	106.772	Ho Chi Minh City	VN	79
+10.980	106.652	Ho Chi Minh City	VN	79
 21.046	106.079	Thuận Thanh	VN	24
 10.272	105.534	Thốt Nốt	VN	92
 10.065	105.559	Thới Lai	VN	92
@@ -34166,7 +34177,7 @@ ZW.10	Harare
 12.492	109.125	Ninh Hòa	VN	56
 20.258	105.980	Hoa Lư	VN	37
 12.245	109.194	Nha Trang	VN	56
-10.697	106.740	Nhà Bè	VN	79
+10.697	106.740	Ho Chi Minh City	VN	79
 19.327	105.821	Nghi Sơn	VN	38
 21.600	104.517	Nghĩa Lộ	VN	15
 21.050	105.800	Nghĩa Đô	VN	01
@@ -34217,7 +34228,7 @@ ZW.10	Harare
 15.917	108.133	Hải Châu	VN	48
 22.823	104.984	Hà Giang	VN	08
 20.971	105.779	Hà Đông	VN	01
-10.817	106.683	Gò Vấp	VN	79
+10.817	106.683	Ho Chi Minh City	VN	79
 10.367	106.667	Gò Công	VN	82
 9.234	105.458	Giá Rai	VN	96
 12.004	107.691	Gia Nghĩa	VN	68
@@ -34232,7 +34243,7 @@ ZW.10	Harare
 21.386	103.023	Dien Bien Phu	VN	11
 15.889	108.254	Điện Bàn	VN	48
 21.033	105.800	Dịch Vọng	VN	01
-10.907	106.769	Dĩ An	VN	79
+10.907	106.769	Ho Chi Minh City	VN	79
 10.491	107.270	Thị Trấn Đất Đỏ	VN	79
 21.089	105.662	Đan Phượng	VN	01
 16.068	108.221	Da Nang	VN	48
@@ -34241,7 +34252,7 @@ ZW.10	Harare
 21.634	105.638	Thị Trấn Đại Từ	VN	19
 20.988	105.767	Dại Mỗ	VN	01
 15.882	108.121	Đại Lộc	VN	48
-10.973	106.493	Củ Chi	VN	79
+10.973	106.493	Ho Chi Minh City	VN	79
 10.350	105.017	Cô Tô	VN	91
 10.094	105.429	Cờ Đỏ	VN	92
 21.117	105.867	Cổ Lóa	VN	01
@@ -34271,6 +34282,7 @@ ZW.10	Harare
 12.952	108.296	Buôn Hồ	VN	66
 12.778	108.071	Ea Pốc	VN	66
 17.584	106.534	Hoàn Lão	VN	44
+21.450	106.200	Bố Hạ	VN	24
 10.074	105.740	Bình Thủy	VN	92
 20.078	105.860	Bỉm Sơn	VN	38
 10.945	106.824	Biên Hòa	VN	75
@@ -34344,12 +34356,12 @@ ZW.10	Harare
 9.814	105.821	Ngã Bảy	VN	92
 9.842	105.536	Ấp Một	VN	92
 9.077	104.979	Trần Văn Thời	VN	96
-10.767	106.706	Quận Bốn	VN	79
-10.747	106.649	Quận Sáu	VN	79
-10.756	106.667	Quận Năm	VN	79
-10.764	106.644	Quận Mười Một	VN	79
-10.768	106.666	Quận Mười	VN	79
-10.775	106.686	Quận Ba	VN	79
+10.767	106.706	Ho Chi Minh City	VN	79
+10.747	106.649	Ho Chi Minh City	VN	79
+10.756	106.667	Ho Chi Minh City	VN	79
+10.764	106.644	Ho Chi Minh City	VN	79
+10.768	106.666	Ho Chi Minh City	VN	79
+10.775	106.686	Ho Chi Minh City	VN	79
 21.020	105.939	Gia Lâm	VN	01
 9.028	105.421	Gành Hào	VN	96
 21.021	105.852	Cửa Nam	VN	01
@@ -34359,7 +34371,7 @@ ZW.10	Harare
 10.287	104.010	Phú Quốc	VN	91
 16.751	107.183	thị xã Quảng Trị	VN	44
 21.189	105.773	Quang Minh	VN	01
-10.924	106.714	Thuận An	VN	79
+10.924	106.714	Ho Chi Minh City	VN	79
 21.021	105.825	Ô Chợ Dừa	VN	01
 21.024	105.804	Láng Thượng	VN	01
 10.242	105.155	Óc Eo	VN	91
